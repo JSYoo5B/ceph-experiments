@@ -1,0 +1,13 @@
+{
+  "timeout": "25m",
+  "runs": [
+    {"role": "affected", "image": "quay.io/ceph/ceph:v19.2.6", "want": {"mgr_pg_merge_primary_override": "REPRODUCED"}},
+    {"role": "fixed", "image": "quay.io/ceph/ceph:v19.2.7", "want": {"mgr_pg_merge_primary_override": "NOT_REPRODUCED"}},
+    {"role": "affected", "image": "quay.io/ceph/ceph:v20.2.4", "want": {"mgr_pg_merge_primary_override": "REPRODUCED"}},
+    {"role": "fixed", "image": "quay.io/ceph/ceph:v20.2.5", "want": {"mgr_pg_merge_primary_override": "NOT_REPRODUCED"}},
+    {"role": "fixed", "image": "quay.io/ceph/ceph:v21.2.0", "want": {"mgr_pg_merge_primary_override": "NOT_REPRODUCED"}}
+  ],
+  "unavailable": {
+    "before": "Reef 18.0.0 lacks pg-upmap-primary. Reef 18.1.0 introduced the command when the manager already ignored primary overrides during merges."
+  }
+}
