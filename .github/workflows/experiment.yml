@@ -1,0 +1,45 @@
+name: Experiment
+
+on:
+  workflow_dispatch:
+    inputs:
+      name:
+        description: Directory under experiments
+        required: true
+        type: string
+      role:
+        description: Run only the versions of this role
+        type: choice
+        default: all
+        options: [all, before, affected, fixed, observe]
+      image:
+        description: Run this image instead of the listed versions, without judging it
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    name: ${{ inputs.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Run
+        env:
+          NAME: ${{ inputs.name }}
+          ROLE: ${{ inputs.role }}
+          IMAGE: ${{ inputs.image }}
+        run: |
+          args=()
+          if [ -n "$IMAGE" ]; then
+            args+=(-image "$IMAGE")
+          elif [ "$ROLE" != all ]; then
+            args+=(-role "$ROLE")
+          fi
+          go run ./cmd/experiment run "${args[@]}" "$NAME"
