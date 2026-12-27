@@ -72,7 +72,9 @@ policy change must reach the destination before writes.
 ## Evidence and interpretation
 
 Every defect and network has its own result. Only S3 `NoSuchKey` counts as
-absence, and a replica must have the exact source bytes.
+absence, and a replica must have the exact source bytes. While polling for a
+replica the test retries a 5xx status, a connection error or a timeout. In
+the reads that decide a result each of them fails the run.
 
 For `priority_tags_owner_class`:
 
