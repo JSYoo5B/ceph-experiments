@@ -1,0 +1,12 @@
+{
+  "timeout": "20m",
+  "runs": [
+    {"role": "affected", "image": "quay.io/ceph/ceph:v19.2.7", "want": {"cephfs_reclaim_closing_open": "REPRODUCED"}},
+    {"role": "affected", "image": "quay.io/ceph/ceph:v19.2.8", "want": {"cephfs_reclaim_closing_open": "REPRODUCED"}},
+    {"role": "affected", "image": "quay.io/ceph/ceph:v20.2.2", "want": {"cephfs_reclaim_closing_open": "REPRODUCED"}},
+    {"role": "fixed", "image": "quay.io/ceph/ceph:v20.2.3", "want": {"cephfs_reclaim_closing_open": "NOT_REPRODUCED"}}
+  ],
+  "unavailable": {
+    "before": "v13.2.10 lacks Client::start_reclaim. By v14.2.0 the reclaim API and duplicate UUID check coexist without a closing-session wait (src/client/Client.cc and src/mds/Server.cc)."
+  }
+}
