@@ -457,26 +457,45 @@ func (l *leaseLapse) catchUpAfterRestart(round *leaseLapseRound, restarted time.
 
 func (l *leaseLapse) observeCatchUp(round *leaseLapseRound, since time.Time, bound time.Duration, restarting bool) (leaseLapseSeen, time.Duration, bool) {
 	l.t.Helper()
-	seen, err := harness.Observe(l.ctx, bound, time.Minute, 5*time.Second, func(probe context.Context) (leaseLapseSeen, bool, error) {
+	// Keep the measurement deadline separate from the per-probe timeout.
+	// ZoneAdmin derives a command timeout from its context. Passing the
+	// last fraction of the observation window can kill a healthy command.
+	deadline := since.Add(bound)
+	for {
+		started := time.Now()
+		probe, cancel := context.WithTimeout(l.ctx, time.Minute)
 		seen := l.see(probe, round)
-		if seen.Err != "" && !restarting {
-			return seen, false, fmt.Errorf("observe replication: %s", seen.Err)
+		probeErr := probe.Err()
+		cancel()
+		finished := time.Now()
+		if probeErr != nil {
+			l.t.Fatal(probeErr)
 		}
-		return seen, seen.done(), nil
-	})
-	if err != nil {
-		if restarting || seen.Value.Err != "" || l.ctx.Err() != nil || time.Since(since) < bound {
+		if seen.Err != "" && !restarting {
+			l.t.Fatal(seen.Err)
+		}
+		ready, expired, err := sampleWindow(started, finished, deadline, seen.done())
+		if err != nil {
 			l.t.Fatal(err)
 		}
-		seen.Value = l.see(l.ctx, round)
-		if seen.Value.Err != "" {
-			l.t.Fatal(seen.Value.Err)
+		if ready || expired {
+			if seen.Err != "" {
+				l.t.Fatal(seen.Err)
+			}
+			return seen, finished.Sub(since).Round(time.Millisecond), ready
 		}
-		if seen.Value.done() {
-			l.t.Fatal("catch-up at deadline is ambiguous")
-		}
+		l.wait(min(5*time.Second, max(0, time.Until(deadline))))
 	}
-	return seen.Value, time.Since(since).Round(time.Millisecond), err == nil
+}
+
+// Only a complete sample inside the window proves timely catch-up.
+// For persistent lag, require a fresh sample started at or after the
+// deadline, even if the previous sample straddled it.
+func sampleWindow(start, finish, deadline time.Time, done bool) (ready, expired bool, err error) {
+	if done && finish.After(deadline) {
+		return false, false, fmt.Errorf("catch-up at deadline is ambiguous")
+	}
+	return done, !start.Before(deadline), nil
 }
 
 // pids returns the process of each zone's gateway.

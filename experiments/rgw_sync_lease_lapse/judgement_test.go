@@ -101,3 +101,26 @@ func TestCanceledPass(t *testing.T) {
 		t.Fatalf("trace %+v", tr)
 	}
 }
+
+func TestSampleWindow(t *testing.T) {
+	deadline := time.Unix(180, 0)
+	for _, tc := range []struct {
+		name                       string
+		start, finish              time.Duration
+		done, ready, expired, fail bool
+	}{
+		{"on time", -time.Second, 0, true, true, false, false},
+		{"still polling", -time.Second, -time.Millisecond, false, false, false, false},
+		{"lag straddles deadline", -time.Second, time.Second, false, false, false, false},
+		{"late success", -time.Second, time.Second, true, false, false, true},
+		{"confirmed lag", 0, time.Second, false, false, true, false},
+		{"late recovery", time.Second, 2 * time.Second, true, false, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ready, expired, err := sampleWindow(deadline.Add(tc.start), deadline.Add(tc.finish), deadline, tc.done)
+			if ready != tc.ready || expired != tc.expired || (err != nil) != tc.fail {
+				t.Fatalf("ready %v expired %v error %v", ready, expired, err)
+			}
+		})
+	}
+}
