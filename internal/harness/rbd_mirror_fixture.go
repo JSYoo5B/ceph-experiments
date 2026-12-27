@@ -33,8 +33,10 @@ func RBDMirrorSite(t *testing.T, ctx context.Context, image, pool string) (*ceph
 	return cluster, client
 }
 
+// RBDMultiClusterExec returns the exit code and both output streams
+// interleaved, so that a caller which retries can report why a command failed.
 func RBDMultiClusterExec(ctx context.Context, client testcontainers.Container, args ...string) (int, []byte, error) {
-	code, out, err := execContainer(ctx, client, args...)
+	code, out, err := execContainer(ctx, client, true, args...)
 	return code, []byte(out), err
 }
 

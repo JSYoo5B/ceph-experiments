@@ -20,7 +20,6 @@ func TestRBDPerfDataPool(t *testing.T) {
 	out := harness.ExecOutput(t, ctx, client, "python3", "-c", probe)
 	t.Log(out)
 	var got observation
-	// Container exec multiplexes diagnostic stderr with the probe's stdout.
 	for line := range strings.Lines(out) {
 		if payload, ok := strings.CutPrefix(line, "SAMPLES "); ok {
 			if got.Samples != nil {
