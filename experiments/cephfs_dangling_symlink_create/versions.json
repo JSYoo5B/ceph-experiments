@@ -1,0 +1,6 @@
+{
+  "timeout": "10m",
+  "runs": [
+    {"role": "observe", "image": "quay.io/ceph/ceph:v20.2.6"}
+  ]
+}
