@@ -154,7 +154,7 @@ func TestMultiClusterRGWZonegroupRedirectEndpoint(t *testing.T) {
 	}
 	buckets := []owned{{"tc-redirect-us", us, eu}, {"tc-redirect-eu", eu, us}}
 	for _, b := range buckets {
-		c.must(b.owner.Name, http.MethodPut, "/"+b.bucket, []byte(`<CreateBucketConfiguration><LocationConstraint>`+b.owner.APIName+`</LocationConstraint></CreateBucketConfiguration>`), http.StatusOK)
+		c.must(b.owner.Name, http.MethodPut, "/"+b.bucket, nil, http.StatusOK)
 		c.must(b.owner.Name, http.MethodPut, "/"+b.bucket+"/"+redirectKey, payload, http.StatusOK)
 		if got := c.must(b.owner.Name, http.MethodGet, "/"+b.bucket+"/"+redirectKey, nil, http.StatusOK); !bytes.Equal(got, payload) {
 			t.Fatalf("condition not established: the zonegroup %s does not serve the object of its bucket %s", b.owner.Name, b.bucket)

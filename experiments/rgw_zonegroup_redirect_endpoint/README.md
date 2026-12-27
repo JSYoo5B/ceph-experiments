@@ -6,12 +6,10 @@ Reef v18.2.8 looks up the bucket's zonegroup. Squid v19.2.0 selects the
 local site instead. This affects Squid 19.2.5 and Tentacle 20.2.4.
 Tentacle 20.2.5 and Umbrella 21.2.0 select the owner again.
 
-The two-way control requires a signed CreateBucket with a LocationConstraint
-through the non-master gateway. In Reef v18.2.8,
-`src/rgw/driver/rados/rgw_sal_rados.cc` forwards an empty buffer to the
-metadata master. Quincy v17.2.8 does the same in `src/rgw/rgw_sal_rados.cc`.
-This prevents the control from running on those pre-regression releases.
-The forwarding change in Squid v19.2.3 comes after the redirect regression.
+Each signed CreateBucket uses an empty body so the receiving gateway
+selects its own zonegroup. This also works when Reef forwards an empty
+buffer to the metadata master. Both gateways must independently confirm
+the resulting ownership through GET ?location.
 
 Run `go run ./cmd/experiment run rgw_zonegroup_redirect_endpoint` from
 the repository root. Docker must accommodate two single-OSD clusters
