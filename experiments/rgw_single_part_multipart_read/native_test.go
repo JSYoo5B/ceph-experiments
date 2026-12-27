@@ -3,12 +3,19 @@ package rgw_single_part_multipart_read_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"encoding/xml"
+	"errors"
 	"fmt"
+	"io"
 	"math/rand/v2"
+	"net/http"
+	"net/http/httptrace"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -20,19 +27,13 @@ import (
 
 func TestRGWSinglePartMultipartNumberedRead(t *testing.T) {
 	image := experiment.Image(t)
-	const prefix = "quay.io/ceph/ceph:v"
-	switch image {
-	case prefix + "19.2.0", prefix + "20.2.5", prefix + "21.2.0":
-	default:
-		t.Fatalf("unsupported compatibility image %q", image)
-	}
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Minute)
 	defer cancel()
 	cluster, admin := harness.NewSingleImageCluster(t, ceph.Run, image, ceph.WithClusterConfig(ceph.ClusterConfig{}.WithOSDCount(1)))
 	version := harness.ExecOutput(t, ctx, admin, "ceph", "--version")
 	t.Log(version)
-	if !strings.HasPrefix(version, "ceph version "+strings.TrimPrefix(image, prefix)+" ") {
-		t.Fatal("unexpected Ceph version")
+	if err := checkVersion(image, version); err != nil {
+		t.Fatal(err)
 	}
 	cert, roots := harness.RGWTestCertificate(t)
 	gateway, err := rgw.Start(ctx, cluster, rgw.Config{TLS: cert})
@@ -61,17 +62,35 @@ func TestRGWSinglePartMultipartNumberedRead(t *testing.T) {
 		return b
 	}
 	check := func(name string, parts ...[]byte) bool {
-		return t.Run(name, func(t *testing.T) {
+		passed := false
+		ok := t.Run(name, func(t *testing.T) {
 			path := "/" + bucket + "/" + name
 			upload(t, ctx, client, path, parts)
+			stat := harness.RGWBackendAdmin(t, ctx, gateway, "object", "stat", "--bucket", bucket, "--object", name)
+			if err := checkManifest(stat); err != nil {
+				t.Fatal(err)
+			}
 			read := func(method, suffix string) harness.RGWBackendResponse {
 				t.Helper()
 				t.Logf("%s %s%s", method, path, suffix)
-				r := harness.RGWBackendSigned(t, ctx, client, "s3", method, path+suffix, nil, nil)
+				req, err := http.NewRequestWithContext(ctx, method, client.Endpoint+path+suffix, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				harness.S3FeatureSign(req, client, nil, time.Now().UTC(), "s3")
+				r, err := sendRead(client.HTTP, req)
+				if err != nil {
+					t.Fatalf("%s %s%s: %v", method, path, suffix, err)
+				}
 				t.Logf("HTTP %d length=%q parts=%q received=%d", r.Code, r.Headers.Get("Content-Length"), r.Headers.Get("X-Amz-Mp-Parts-Count"), len(r.Body))
 				return r
 			}
-			if err := checkWhole(read("GET", ""), parts); err != nil {
+			whole := read("GET", "")
+			if err := checkWhole(whole, parts); err != nil {
+				t.Fatal(err)
+			}
+			metadata := read("HEAD", "")
+			if err := checkMetadata(whole, metadata); err != nil {
 				t.Fatal(err)
 			}
 			for i, part := range parts {
@@ -82,19 +101,24 @@ func TestRGWSinglePartMultipartNumberedRead(t *testing.T) {
 					t.Fatalf("part %d: %v", i+1, err)
 				}
 			}
-			if len(parts) == 2 {
-				r := read("GET", "?partNumber=3")
-				if err := checkOutOfRange(r.Code, harness.RGWBackendErrorCode(r.Body)); err != nil {
-					t.Fatal(err)
-				}
+			next := len(parts) + 1
+			r := read("GET", "?partNumber="+strconv.Itoa(next))
+			if err := checkOutOfRange(r); err != nil {
+				t.Fatalf("part %d: %v", next, err)
 			}
+			passed = true
 		})
+		return ok && passed
 	}
 	if !check("control", data(5<<20), data(64<<10)) {
 		t.Fatal("two-part control failed, single-part reads omitted")
 	}
-	check("single-small", data(64<<10))
-	check("single-large", data(9<<20))
+	if !check("single-small", data(64<<10)) {
+		t.Fatal("small object check failed or omitted")
+	}
+	if !check("single-large", data(9<<20)) {
+		t.Fatal("large object check failed or omitted")
+	}
 }
 
 func upload(t *testing.T, ctx context.Context, client harness.S3HTTPClient, path string, parts [][]byte) {
@@ -153,6 +177,18 @@ func checkWhole(r harness.RGWBackendResponse, parts [][]byte) error {
 	return nil
 }
 
+func checkMetadata(whole, head harness.RGWBackendResponse) error {
+	if head.Code != 200 || len(head.Body) != 0 {
+		return errors.New("expected HTTP 200 and no body for whole HEAD")
+	}
+	for _, key := range []string{"ETag", "Content-Length"} {
+		if head.Headers.Get(key) == "" || head.Headers.Get(key) != whole.Headers.Get(key) {
+			return fmt.Errorf("whole HEAD: missing or mismatched %s", key)
+		}
+	}
+	return nil
+}
+
 func checkPart(get, head harness.RGWBackendResponse, want []byte, count int) error {
 	checkHeaders := func(method string, r harness.RGWBackendResponse) error {
 		if r.Code != 200 && r.Code != 206 {
@@ -178,9 +214,71 @@ func checkPart(get, head harness.RGWBackendResponse, want []byte, count int) err
 	return nil
 }
 
-func checkOutOfRange(status int, code string) error {
-	if status != 400 || code != "InvalidPart" {
-		return fmt.Errorf("part 3: HTTP %d %q, want 400 InvalidPart", status, code)
+func checkOutOfRange(r harness.RGWBackendResponse) error {
+	result, err := harness.RGWClassifyResultBody(r.Body, "")
+	if r.Code != 400 || err != nil || !result.Error || result.Code != "InvalidPart" {
+		return fmt.Errorf("HTTP %d %q, want 400 InvalidPart", r.Code, result.Code)
 	}
 	return nil
+}
+
+func checkManifest(stat []byte) error {
+	var object struct {
+		Manifest struct {
+			Rules []struct {
+				Val struct {
+					StartPart int `json:"start_part_num"`
+				}
+			}
+		}
+	}
+	if err := json.Unmarshal(stat, &object); err != nil {
+		return fmt.Errorf("object stat: %w", err)
+	}
+	if len(object.Manifest.Rules) == 0 || object.Manifest.Rules[0].Val.StartPart != 1 {
+		return errors.New("expected a multipart manifest starting at part 1")
+	}
+	return nil
+}
+
+var numericTag = regexp.MustCompile(`^[0-9]+[.][0-9]+[.][0-9]+$`)
+
+// Allow local image names while checking the build before starting RGW.
+func checkVersion(image, version string) error {
+	var major, minor, patch uint
+	if n, _ := fmt.Sscanf(version, "ceph version %d.%d.%d", &major, &minor, &patch); n != 3 || major < 19 || major == 19 && minor < 2 {
+		return errors.New("expected a Ceph build from 19.2.0 or later")
+	}
+	if tag, official := strings.CutPrefix(image, "quay.io/ceph/ceph:v"); official {
+		if numericTag.MatchString(tag) && tag != fmt.Sprintf("%d.%d.%d", major, minor, patch) {
+			return errors.New("Ceph version differs from image tag")
+		}
+	}
+	return nil
+}
+
+func sendRead(client *http.Client, req *http.Request) (harness.RGWBackendResponse, error) {
+	var written atomic.Bool
+	trace := &httptrace.ClientTrace{WroteRequest: func(info httptrace.WroteRequestInfo) {
+		if info.Err == nil {
+			written.Store(true)
+		}
+	}}
+	resp, err := client.Do(req.WithContext(httptrace.WithClientTrace(req.Context(), trace)))
+	if err != nil {
+		phase := "before confirmed write"
+		if written.Load() {
+			phase = "after write, before response headers"
+		}
+		return harness.RGWBackendResponse{}, fmt.Errorf("transport %s: %w", phase, err)
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return harness.RGWBackendResponse{}, fmt.Errorf("transport reading HTTP %d body after %d bytes: %w", resp.StatusCode, len(body), err)
+	}
+	if resp.StatusCode == 0 {
+		return harness.RGWBackendResponse{}, errors.New("missing HTTP status")
+	}
+	return harness.RGWBackendResponse{Code: resp.StatusCode, Headers: resp.Header, Body: body}, nil
 }
