@@ -1,6 +1,8 @@
 {
   "timeout": "20m",
   "runs": [
+    {"role": "affected", "image": "quay.io/ceph/ceph:v18.2.4", "want": {"rbd_group_image_namespace/add": "REPRODUCED", "rbd_group_image_namespace/remove": "REPRODUCED"}},
+    {"role": "fixed", "image": "quay.io/ceph/ceph:v18.2.5", "want": {"rbd_group_image_namespace/add": "NOT_REPRODUCED", "rbd_group_image_namespace/remove": "NOT_REPRODUCED"}},
     {"role": "affected", "image": "quay.io/ceph/ceph:v19.2.0", "want": {"rbd_group_image_namespace/add": "REPRODUCED", "rbd_group_image_namespace/remove": "REPRODUCED"}},
     {"role": "fixed", "image": "quay.io/ceph/ceph:v19.2.1", "want": {"rbd_group_image_namespace/add": "NOT_REPRODUCED", "rbd_group_image_namespace/remove": "NOT_REPRODUCED"}}
   ],
