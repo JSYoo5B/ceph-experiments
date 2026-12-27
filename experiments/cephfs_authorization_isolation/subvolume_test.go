@@ -1,6 +1,7 @@
 package cephfs_authorization_isolation_test
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"strings"
@@ -24,8 +25,7 @@ func tenantBytes(group string) string { return "bytes-of-" + group }
 // observeSameNamedSubvolumes checks whether namespace-isolated subvolumes that
 // have one name in two groups also share one RADOS namespace, which lets the
 // reader of each read the file data of the other.
-func observeSameNamedSubvolumes(t *testing.T, f fixture) ([]string, error) {
-	ctx := t.Context()
+func observeSameNamedSubvolumes(t *testing.T, ctx context.Context, f fixture) ([]string, error) {
 	type tenant struct {
 		tenantObservation
 		path, object string
@@ -53,7 +53,7 @@ func observeSameNamedSubvolumes(t *testing.T, f fixture) ([]string, error) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		seeded := probe[struct{ Object string }](t, f.admin, tenantSeed, f.fsA.FilesystemName, volume.Path, tenantBytes(name))
+		seeded := probe[struct{ Object string }](t, ctx, f.admin, tenantSeed, f.fsA.FilesystemName, volume.Path, tenantBytes(name))
 		tenants = append(tenants, &tenant{
 			tenantObservation: tenantObservation{Group: name, Pool: info.DataPool, Namespace: info.PoolNamespace, OSDCaps: caps.OSD},
 			path:              volume.Path, object: seeded.Object, reader: reader,
@@ -63,7 +63,7 @@ func observeSameNamedSubvolumes(t *testing.T, f fixture) ([]string, error) {
 	for i, own := range tenants {
 		other := tenants[1-i]
 		identity := own.reader.Client
-		reads := probe[struct{ OwnFile, OwnObject, OtherObject string }](t, f.client(t, identity), tenantProbe,
+		reads := probe[struct{ OwnFile, OwnObject, OtherObject string }](t, ctx, f.client(t, ctx, identity), tenantProbe,
 			identity.User(), identity.KeyringPath(), f.fsA.FilesystemName, own.path, own.Pool,
 			own.Namespace, own.object, other.Namespace, other.object)
 		own.OwnFile, own.OwnObject, own.OtherObject = reads.OwnFile, reads.OwnObject, reads.OtherObject

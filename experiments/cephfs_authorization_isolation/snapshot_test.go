@@ -1,6 +1,7 @@
 package cephfs_authorization_isolation_test
 
 import (
+	"context"
 	"fmt"
 	"testing"
 
@@ -13,17 +14,17 @@ const payload = "dir1-child-bytes"
 // observeDeletedDirectorySnapshot checks whether a principal restricted to
 // /dir1 can still read a file in a snapshot of /dir1 after it deleted the live
 // directory that contained the file.
-func observeDeletedDirectorySnapshot(t *testing.T, f fixture) ([]string, error) {
+func observeDeletedDirectorySnapshot(t *testing.T, ctx context.Context, f fixture) ([]string, error) {
 	const name = CephFSIsolationFSB
-	identity := f.principal(t, "iso-dir1", ceph.ClientCaps{
+	identity := f.principal(t, ctx, "iso-dir1", ceph.ClientCaps{
 		Mon: "allow r",
 		MDS: mdsClause("rw", name) + " path=/dir1",
 		OSD: "allow rw tag cephfs data=" + name,
 	})
-	client := f.client(t, identity)
-	harness.ExecOutput(t, t.Context(), f.admin, "python3", "-c", CephFSIsolationPreamble+snapshotSeed, name, payload)
+	client := f.client(t, ctx, identity)
+	harness.ExecOutput(t, ctx, f.admin, "python3", "-c", CephFSIsolationPreamble+snapshotSeed, name, payload)
 	observe := func(phase string) snapshotObservation {
-		return probe[snapshotObservation](t, client, snapshotProbe, identity.User(), identity.KeyringPath(), name, phase)
+		return probe[snapshotObservation](t, ctx, client, snapshotProbe, identity.User(), identity.KeyringPath(), name, phase)
 	}
 	before := observe("before")
 	return judgeSnapshot(before, observe("delete"))

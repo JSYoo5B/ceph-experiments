@@ -1,9 +1,11 @@
 package cephfs_authorization_isolation_test
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/JSYoo5B/ceph-experiments/internal/experiment"
 	"github.com/JSYoo5B/ceph-experiments/internal/harness"
@@ -31,11 +33,19 @@ type fixture struct {
 // cluster. Each subtest reports its own result after its controls held.
 func TestCephFSAuthorizationIsolation(t *testing.T) {
 	image := experiment.Image(t)
+	// The go test timeout of versions.json, 20 minutes, skips every cleanup.
+	// End five minutes before it: the cleanup takes up to one minute for
+	// failure diagnostics and two for the cluster, besides the clients.
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Minute)
+	defer cancel()
+	run := func(_ context.Context, image string, opts ...testcontainers.ContainerCustomizer) (*ceph.Container, error) {
+		return ceph.Run(ctx, image, opts...)
+	}
 	f := fixture{image: image}
-	f.cluster, f.admin = harness.NewSingleImageCluster(t, ceph.Run, image, harness.FunctionalOSDConfig(t),
+	f.cluster, f.admin = harness.NewSingleImageCluster(t, run, image, harness.FunctionalOSDConfig(t),
 		cephfs.WithFilesystems(cephfs.Config{Name: CephFSIsolationFSA}, cephfs.Config{Name: CephFSIsolationFSB}))
 	for _, fs := range cephfs.Filesystems(f.cluster) {
-		if err := fs.WaitReady(t.Context()); err != nil {
+		if err := fs.WaitReady(ctx); err != nil {
 			t.Fatal(err)
 		}
 		if fs.FilesystemName == CephFSIsolationFSA {
@@ -48,14 +58,14 @@ func TestCephFSAuthorizationIsolation(t *testing.T) {
 
 	for _, defect := range []struct {
 		name string
-		run  func(*testing.T, fixture) ([]string, error)
+		run  func(*testing.T, context.Context, fixture) ([]string, error)
 	}{
 		{"caps-per-filesystem", observeFilesystemCaps},
 		{"snapshot-of-a-deleted-directory", observeDeletedDirectorySnapshot},
 		{"same-named-subvolumes", observeSameNamedSubvolumes},
 	} {
 		t.Run(defect.name, func(t *testing.T) {
-			symptoms, err := defect.run(t, f)
+			symptoms, err := defect.run(t, ctx, f)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -65,9 +75,9 @@ func TestCephFSAuthorizationIsolation(t *testing.T) {
 }
 
 // principal creates an identity with caps.
-func (f fixture) principal(t *testing.T, name string, caps ceph.ClientCaps) *ceph.ClientConfig {
+func (f fixture) principal(t *testing.T, ctx context.Context, name string, caps ceph.ClientCaps) *ceph.ClientConfig {
 	t.Helper()
-	identity, err := f.cluster.CreateClient(t.Context(), name, caps)
+	identity, err := f.cluster.CreateClient(ctx, name, caps)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,9 +85,9 @@ func (f fixture) principal(t *testing.T, name string, caps ceph.ClientCaps) *cep
 }
 
 // client starts a container that holds only the credentials of identity.
-func (f fixture) client(t *testing.T, identity *ceph.ClientConfig) testcontainers.Container {
+func (f fixture) client(t *testing.T, ctx context.Context, identity *ceph.ClientConfig) testcontainers.Container {
 	t.Helper()
-	client, err := testcontainers.Run(t.Context(), f.image, identity.WithIdentity(),
+	client, err := testcontainers.Run(ctx, f.image, identity.WithIdentity(),
 		ceph.WithIdleEntrypoint(),
 		testcontainers.WithWaitStrategy(wait.ForExec([]string{"python3", "-c", "import cephfs, rados"})))
 	if client != nil {
@@ -90,10 +100,10 @@ func (f fixture) client(t *testing.T, identity *ceph.ClientConfig) testcontainer
 }
 
 // probe runs a Python script in client and decodes the observation that it
-// prints after "PROBE ". libcephfs may log refused mounts around that line.
-func probe[T any](t *testing.T, client testcontainers.Container, script string, args ...string) T {
+// prints after "PROBE ".
+func probe[T any](t *testing.T, ctx context.Context, client testcontainers.Container, script string, args ...string) T {
 	t.Helper()
-	out := harness.ExecOutput(t, t.Context(), client, append([]string{"python3", "-c", CephFSIsolationPreamble + script}, args...)...)
+	out := harness.ExecOutput(t, ctx, client, append([]string{"python3", "-c", CephFSIsolationPreamble + script}, args...)...)
 	for line := range strings.Lines(out) {
 		if data, ok := strings.CutPrefix(line, "PROBE "); ok {
 			var observed T

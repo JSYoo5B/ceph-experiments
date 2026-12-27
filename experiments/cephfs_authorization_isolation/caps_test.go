@@ -1,6 +1,7 @@
 package cephfs_authorization_isolation_test
 
 import (
+	"context"
 	"fmt"
 	"testing"
 
@@ -40,25 +41,25 @@ type capsObservation struct {
 // also grants writes on the other one, whose clause is read-only. The OSD caps
 // allow writes to both data pools and /shared is world-writable, so only the
 // MDS caps can refuse a create.
-func observeFilesystemCaps(t *testing.T, f fixture) ([]string, error) {
-	harness.ExecOutput(t, t.Context(), f.admin, "python3", "-c", CephFSIsolationPreamble+capsSeed, CephFSIsolationFSA, CephFSIsolationFSB)
+func observeFilesystemCaps(t *testing.T, ctx context.Context, f fixture) ([]string, error) {
+	harness.ExecOutput(t, ctx, f.admin, "python3", "-c", CephFSIsolationPreamble+capsSeed, CephFSIsolationFSA, CephFSIsolationFSB)
 	variants := capsVariants()
 	caps := ceph.ClientCaps{
 		Mon: "allow r",
 		MDS: variants[0].mds,
 		OSD: "allow rw tag cephfs data=" + CephFSIsolationFSA + ", allow rw tag cephfs data=" + CephFSIsolationFSB,
 	}
-	identity := f.principal(t, "iso-multi", caps)
-	client := f.client(t, identity)
+	identity := f.principal(t, ctx, "iso-multi", caps)
+	client := f.client(t, ctx, identity)
 	var observed []capsObservation
 	for i, variant := range variants {
 		if i > 0 {
 			caps.MDS = variant.mds
-			if err := identity.UpdateCaps(t.Context(), caps); err != nil {
+			if err := identity.UpdateCaps(ctx, caps); err != nil {
 				t.Fatal(err)
 			}
 		}
-		stored, err := identity.Capabilities(t.Context())
+		stored, err := identity.Capabilities(ctx)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -67,19 +68,19 @@ func observeFilesystemCaps(t *testing.T, f fixture) ([]string, error) {
 		}
 		// Every probe is a new client and authenticates with the current caps.
 		access := func(fs string) capsAccess {
-			return probe[capsAccess](t, client, capsProbe, identity.User(), identity.KeyringPath(), fs, fmt.Sprint("v", i))
+			return probe[capsAccess](t, ctx, client, capsProbe, identity.User(), identity.KeyringPath(), fs, fmt.Sprint("v", i))
 		}
 		observed = append(observed, capsObservation{variant, access(variant.readOnly), access(variant.writable)})
 	}
 
-	only := f.principal(t, "iso-only-a", ceph.ClientCaps{
+	only := f.principal(t, ctx, "iso-only-a", ceph.ClientCaps{
 		Mon: "allow r",
 		MDS: mdsClause("rw", CephFSIsolationFSA),
 		OSD: "allow rw tag cephfs data=" + CephFSIsolationFSA,
 	})
-	onlyClient := f.client(t, only)
+	onlyClient := f.client(t, ctx, only)
 	access := func(fs string) capsAccess {
-		return probe[capsAccess](t, onlyClient, capsProbe, only.User(), only.KeyringPath(), fs, "only")
+		return probe[capsAccess](t, ctx, onlyClient, capsProbe, only.User(), only.KeyringPath(), fs, "only")
 	}
 	return judgeCaps(observed, access(CephFSIsolationFSA), access(CephFSIsolationFSB))
 }
