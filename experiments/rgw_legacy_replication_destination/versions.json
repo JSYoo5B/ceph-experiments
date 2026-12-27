@@ -1,0 +1,8 @@
+{
+  "timeout": "20m",
+  "runs": [
+    {"role": "before", "image": "quay.io/ceph/ceph:v19.2.5", "want": {"rgw_legacy_replication_destination": "NOT_REPRODUCED"}},
+    {"role": "affected", "image": "quay.io/ceph/ceph:v20.2.2", "want": {"rgw_legacy_replication_destination": "REPRODUCED"}},
+    {"role": "fixed", "image": "quay.io/ceph/ceph:v20.2.3", "want": {"rgw_legacy_replication_destination": "NOT_REPRODUCED"}}
+  ]
+}
