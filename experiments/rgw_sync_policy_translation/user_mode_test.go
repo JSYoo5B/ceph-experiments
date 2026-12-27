@@ -83,6 +83,12 @@ func runUserMode(t *testing.T, ctx context.Context, f *syncFixture, image, netwo
 	if err := group.Remove(ctx); err != nil {
 		t.Fatal(err)
 	}
+	// Removing the policy stops later replication only.
+	for _, path := range []string{denied, readable} {
+		if got, found := readObject(t, ctx, f.destB, output+path); !found || !bytes.Equal(got, payload(path)) {
+			t.Fatalf("removing the sync group changed the replica of %s: found=%t, %d bytes", path, found, len(got))
+		}
+	}
 	symptoms, err := judgeUserMode(o)
 	if err != nil {
 		t.Fatal(err)

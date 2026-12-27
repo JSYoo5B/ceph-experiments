@@ -105,6 +105,7 @@ For `ordinary_user_denial_grant`, the only pipe runs as B:
   the native bucket checkpoint, which covers its log entry.
 - A then grants B the data of the first object and changes nothing else. It
   must now be at the destination.
+- Remove the bucket group. Both replicas must keep their exact bytes.
 
 The first object at the destination before the grant gives `REPRODUCED`. Its
 absence until the grant gives `NOT_REPRODUCED`.
