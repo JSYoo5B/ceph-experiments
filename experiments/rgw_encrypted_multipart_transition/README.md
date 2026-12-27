@@ -2,8 +2,17 @@
 
 RGW encrypts each part separately. A transition to another pool replaces
 the multipart manifest with a flat one. Without the original part lengths
-RGW reads the copy as one encrypted stream and can return incorrect bytes
-near the part boundary despite a complete, successful GET (Ceph Tracker 23264).
+RGW decrypts the copy as one encrypted stream (Ceph Tracker 23264). A GET
+still succeeds with the right length, but the plaintext is wrong from the end
+of the first part onward.
+
+`AES_256_CBC` in `v20.2.1 src/rgw/rgw_crypt.cc` encrypts every 4 KiB chunk on
+its own and derives its IV from the offset in the part. The bytes of an
+incomplete last 16-byte block are encrypted differently. The first part here
+ends 15 bytes into such a block. In one stream those 15 bytes are taken for a
+part of a full block, and no later cipher block starts where RGW expects it.
+The rest of the first part decrypts correctly. Part lengths that end on a
+block or chunk boundary were not examined.
 
 The first Nautilus release already copies the data in
 `v14.2.0 src/rgw/rgw_rados.cc` (`RGWRados::transition_obj`). The transition
