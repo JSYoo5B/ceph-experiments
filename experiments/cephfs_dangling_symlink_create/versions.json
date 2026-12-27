@@ -1,6 +1,9 @@
 {
   "timeout": "10m",
   "runs": [
-    {"role": "observe", "image": "quay.io/ceph/ceph:v20.2.6"}
+    {"role": "observe", "image": "quay.io/ceph/ceph:v19.2.2"},
+    {"role": "observe", "image": "quay.io/ceph/ceph:v19.2.3"},
+    {"role": "observe", "image": "quay.io/ceph/ceph:v20.2.6"},
+    {"role": "observe", "image": "quay.io/ceph/ceph:v21.2.0"}
   ]
 }

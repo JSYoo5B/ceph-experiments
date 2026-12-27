@@ -10,6 +10,8 @@ Run from the repository root with Go and Docker:
 go run ./cmd/experiment run cephfs_dangling_symlink_create
 ```
 
+The runner checks Ceph 19.2.2, 19.2.3, 20.2.6 and 21.2.0 in sequence.
+Each run uses the same official image for the cluster and the client.
 The test mounts a disposable CephFS through the Python libcephfs bindings.
 It creates two regular files, `target` and `source`, and a relative link
 `alias` pointing to `target` in one private directory. It tries to create a
