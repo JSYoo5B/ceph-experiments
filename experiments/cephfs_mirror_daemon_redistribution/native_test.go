@@ -86,11 +86,26 @@ func testDaemonRedistribution(t *testing.T, network string, host bool) {
 	mirror, err := cephfsmirror.Run(ctx, image, cephfsmirror.WithConfig(config))
 	if mirror != nil {
 		t.Cleanup(func() {
-			cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 2*time.Minute)
-			defer cleanupCancel()
-			if err := mirror.Terminate(cleanupCtx); err != nil {
-				t.Errorf("terminate CephFS mirror daemon topology: %v", err)
-			}
+			harness.ReleaseAfterDiagnostics(t, 2*time.Minute, func(ctx context.Context) {
+				for _, daemon := range mirror.Daemons() {
+					harness.LogContainer(t, ctx, "cephfs-mirror "+daemon.DaemonName, daemon.Container)
+				}
+				// The source MGR assigns the directories. Read it before
+				// the termination of the mirror adds to its log.
+				managers, err := source.Managers(ctx)
+				if err != nil {
+					t.Logf("source MGR inventory unavailable: %v", err)
+				}
+				for _, manager := range managers {
+					if manager != nil {
+						harness.LogContainer(t, ctx, "source mgr."+manager.DaemonName, manager.Container)
+					}
+				}
+			}, func(ctx context.Context) {
+				if err := mirror.Terminate(ctx); err != nil {
+					t.Errorf("terminate CephFS mirror daemon topology: %v", err)
+				}
+			})
 		})
 	}
 	if err != nil {

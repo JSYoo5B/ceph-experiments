@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"slices"
 	"strings"
@@ -134,17 +133,16 @@ func TestCephFSMirrorBlockdiffAcrossEmptyObjectVersions(t *testing.T) {
 	}))
 	if mirror != nil {
 		t.Cleanup(func() {
-			if t.Failed() {
+			harness.ReleaseAfterDiagnostics(t, 2*time.Minute, func(ctx context.Context) {
 				for _, daemon := range mirror.Daemons() {
-					logTail(t, "cephfs-mirror", daemon)
+					harness.LogContainer(t, ctx, "cephfs-mirror", daemon.Container)
 				}
-				logTail(t, "source MDS", mds)
-			}
-			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-			defer cancel()
-			if err := mirror.Terminate(ctx); err != nil {
-				t.Errorf("terminate the CephFS mirror: %v", err)
-			}
+				harness.LogContainer(t, ctx, "source MDS", mds.Container)
+			}, func(ctx context.Context) {
+				if err := mirror.Terminate(ctx); err != nil {
+					t.Errorf("terminate the CephFS mirror: %v", err)
+				}
+			})
 		})
 	}
 	if err != nil {
@@ -432,19 +430,4 @@ func blockdiffLog(mds *cephfs.MDS) (found []string, err error) {
 		}
 	}
 	return found, scanner.Err()
-}
-
-// logTail logs the last 16 KiB of a container's log for a failed run.
-func logTail(t *testing.T, name string, ctr testcontainers.Container) {
-	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
-	logs, err := ctr.Logs(ctx)
-	if err != nil {
-		t.Logf("%s log unavailable: %v", name, err)
-		return
-	}
-	defer func() { _ = logs.Close() }()
-	data, err := io.ReadAll(logs)
-	t.Logf("%s log (%v): %s", name, err, data[max(0, len(data)-16<<10):])
 }

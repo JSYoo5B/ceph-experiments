@@ -20,7 +20,8 @@ import (
 type ClusterRun func(context.Context, string, ...testcontainers.ContainerCustomizer) (*ceph.Container, error)
 
 // NewSingleImageCluster starts a cluster with run and attaches an
-// administrative client, both from image, and removes them when t ends. An
+// administrative client, both from image, and removes them when t ends. After
+// a failure it first logs the end of each cluster container's log. An
 // experiment's result names one image, so every command it runs has to come
 // from that build.
 func NewSingleImageCluster(t *testing.T, run ClusterRun, image string, opts ...testcontainers.ContainerCustomizer) (*ceph.Container, testcontainers.Container) {
@@ -28,11 +29,13 @@ func NewSingleImageCluster(t *testing.T, run ClusterRun, image string, opts ...t
 	cluster, err := run(t.Context(), image, opts...)
 	if cluster != nil {
 		t.Cleanup(func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-			defer cancel()
-			if err := cluster.Terminate(ctx); err != nil {
-				t.Errorf("terminate cluster: %v", err)
-			}
+			ReleaseAfterDiagnostics(t, 2*time.Minute, func(ctx context.Context) {
+				LogClusterContainers(t, ctx, cluster)
+			}, func(ctx context.Context) {
+				if err := cluster.Terminate(ctx); err != nil {
+					t.Errorf("terminate cluster: %v", err)
+				}
+			})
 		})
 	}
 	if err != nil {

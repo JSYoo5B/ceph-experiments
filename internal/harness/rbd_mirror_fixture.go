@@ -67,11 +67,15 @@ func RBDMirrorLink(t *testing.T, ctx context.Context, source, destination *ceph.
 	}))
 	if link != nil {
 		t.Cleanup(func() {
-			terminateCtx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-			defer cancel()
-			if err := link.Terminate(terminateCtx); err != nil {
-				t.Errorf("terminate rbdmirror link: %v", err)
-			}
+			ReleaseAfterDiagnostics(t, 2*time.Minute, func(ctx context.Context) {
+				for _, daemon := range link.Daemons() {
+					LogContainer(t, ctx, "rbd-mirror "+destinationSite+"/"+daemon.DaemonName, daemon.Container)
+				}
+			}, func(ctx context.Context) {
+				if err := link.Terminate(ctx); err != nil {
+					t.Errorf("terminate rbdmirror link: %v", err)
+				}
+			})
 		})
 	}
 	if err != nil {
