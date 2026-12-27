@@ -1,0 +1,12 @@
+{
+  "timeout": "30m",
+  "runs": [
+    {"role": "affected", "image": "quay.io/ceph/ceph:v19.2.5", "want": {"rgw_zonegroup_redirect_endpoint": "REPRODUCED"}},
+    {"role": "affected", "image": "quay.io/ceph/ceph:v20.2.4", "want": {"rgw_zonegroup_redirect_endpoint": "REPRODUCED"}},
+    {"role": "fixed", "image": "quay.io/ceph/ceph:v20.2.5", "want": {"rgw_zonegroup_redirect_endpoint": "NOT_REPRODUCED"}},
+    {"role": "fixed", "image": "quay.io/ceph/ceph:v21.2.0", "want": {"rgw_zonegroup_redirect_endpoint": "NOT_REPRODUCED"}}
+  ],
+  "unavailable": {
+    "before": "Reef 18.2.8 cannot create the second zonegroup's bucket (503). Reef and Quincy 17.2.8 forward an empty body for the signed LocationConstraint request. Squid already uses the receiving endpoint when forwarding is corrected in 19.2.3."
+  }
+}
