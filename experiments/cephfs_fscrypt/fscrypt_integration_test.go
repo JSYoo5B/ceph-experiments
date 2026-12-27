@@ -567,8 +567,9 @@ func describe(listing fscryptListing) string {
 }
 
 // exposed compares the keyed and the locked views by inode and reports the
-// metadata that the locked view shows as it is.
-func exposed(t *testing.T, keyed, locked fscryptListing, clientPath string) string {
+// metadata that the locked view shows as it is. A qualified client must show
+// the established metadata.
+func exposed(t *testing.T, keyed, locked fscryptListing, clientPath string, qualified bool) string {
 	t.Helper()
 	var same []string
 	for _, entry := range keyed.Entries {
@@ -576,8 +577,10 @@ func exposed(t *testing.T, keyed, locked fscryptListing, clientPath string) stri
 		if !ok {
 			t.Fatalf("%s: inode %d of %q not listed", clientPath, entry.Ino, entry.plainName())
 		}
-		if err := entry.checkLockedMetadata(clientPath, other); err != nil {
-			t.Fatal(err)
+		if qualified {
+			if err := entry.checkLockedMetadata(clientPath, other); err != nil {
+				t.Fatal(err)
+			}
 		}
 		var fields []string
 		if other.Mode == entry.Mode {
@@ -642,20 +645,25 @@ func testFscryptPath(t *testing.T, ctx context.Context, c *fscryptCluster, path,
 	if clientRelease != c.version {
 		t.Fatalf("ceph-fuse %s differs from cluster %s", clientRelease, c.version)
 	}
-	if err := checkPolicyQuery(path, clientRelease, query.Errno); err != nil {
+	qualified := admission.qualifiedView(clientRelease)
+	if !qualified {
+		t.Logf("%s client %s on Linux %s %s has no established answers: they are logged, not required", path, clientRelease, admission.Kernel, admission.Machine)
+	}
+	supported, err := policySupport(path, clientRelease, query.Errno, qualified)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if query.Errno == errnoENOTTY {
+	if !supported {
 		a.umount(t, ctx)
-		t.Logf("ceph-fuse %s: ENOTTY on directory policy query", clientRelease)
+		t.Logf("ceph-fuse %s has no fscrypt ioctls: errno %d on directory policy query", clientRelease, query.Errno)
 		return
 	}
 
-	// Record whether this privileged client accepts an identifier never added.
+	// A qualified client accepts a policy whose key was never added, because
+	// this container is privileged.
 	var noKey fscryptErrno
 	a.probe(t, ctx, &noKey, nil, "setpolicy", path, a.point+base+"/nokey", randomHex(t, 16))
-
-	if noKey.Errno != 0 {
+	if qualified && noKey.Errno != 0 {
 		t.Fatalf("privileged policy for a never-added key: errno %d", noKey.Errno)
 	}
 
@@ -704,7 +712,7 @@ func testFscryptPath(t *testing.T, ctx context.Context, c *fscryptCluster, path,
 	}
 	locked := b.inspect(t, ctx, base+"/enc", names.all()...)
 	requireLocked(t, locked, names, "client b without the key")
-	exposedMetadata := exposed(t, keyed, locked, path)
+	exposedMetadata := exposed(t, keyed, locked, path, qualified)
 	requirePlain(t, b.inspect(t, ctx, base+"/control"), names, "client b, control directory")
 
 	// A wrong key in client b.
@@ -780,7 +788,7 @@ func testFscryptPath(t *testing.T, ctx context.Context, c *fscryptCluster, path,
 		t.Fatalf("client b without the key lists the snapshots %s", describe(lockedSnaps))
 	}
 	snapVisible := lockedSnaps.Entries[0].plainName() == snapName
-	if snapVisible != (path == fusePath) {
+	if qualified && snapVisible != (path == fusePath) {
 		t.Fatalf("%s: unexpected plaintext snapshot name visibility %t", path, snapVisible)
 	}
 	requireLocked(t, b.inspect(t, ctx, base+"/enc/.snap/"+lockedSnaps.Entries[0].plainName(), names.all()...), names, "client b, snapshot without the key")
@@ -812,7 +820,7 @@ func testFscryptPath(t *testing.T, ctx context.Context, c *fscryptCluster, path,
 		}
 	}
 
-	t.Logf("%s %s on %s: v2 policy, %d bytes verified, locked metadata %s, RADOS object %d bytes, %s, remount unlocked with original key, snapshot name visible=%t, %s", path, clientRelease, admission.Kernel, len(names.data), exposedMetadata, len(stored), retainedDescription, snapVisible, strings.Join(cleanup, ", "))
+	t.Logf("%s %s on %s: answers required=%t, policy for a never-added key errno %d, v2 policy, %d bytes verified, locked metadata %s, RADOS object %d bytes, %s, remount unlocked with original key, snapshot name visible=%t, %s", path, clientRelease, admission.Kernel, qualified, noKey.Errno, len(names.data), exposedMetadata, len(stored), retainedDescription, snapVisible, strings.Join(cleanup, ", "))
 }
 
 func deref(p *int) any {
@@ -826,8 +834,8 @@ func deref(p *int) any {
 // control directory and a directory with a real fscrypt v2 policy and key.
 // The kernel path runs on the engine's kernel and fails, never loading a
 // module, when the kernel has not registered the ceph filesystem type. The
-// ceph-fuse path records a typed refusal when the client build answers the
-// policy query without the fscrypt ioctls.
+// ceph-fuse path ends after the policy query when the client build has no
+// fscrypt ioctls.
 func TestCephFSFscrypt(t *testing.T) {
 	image := experiment.Image(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Minute)

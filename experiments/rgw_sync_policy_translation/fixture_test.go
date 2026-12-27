@@ -5,6 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"encoding/xml"
+	"errors"
+	"fmt"
+	"io"
 	"net/http"
 	"strconv"
 	"testing"
@@ -148,34 +151,91 @@ func s3Request(t *testing.T, ctx context.Context, c harness.S3HTTPClient, method
 	return r.Body
 }
 
+// errUnavailable marks a read that got no usable answer: the request failed,
+// timed out or was answered with a 5xx status.
+var errUnavailable = errors.New("no usable answer")
+
+// getObject returns the object at path, or false when S3 answers NoSuchKey.
+// Any other answer is an error.
+func getObject(ctx context.Context, c harness.S3HTTPClient, path string) ([]byte, bool, error) {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, c.Endpoint+path, nil)
+	if err != nil {
+		return nil, false, err
+	}
+	harness.S3FeatureSign(request, c, nil, time.Now().UTC(), "s3")
+	response, err := c.HTTP.Do(request)
+	if err != nil {
+		return nil, false, fmt.Errorf("%w: GET %s: %w", errUnavailable, path, err)
+	}
+	defer func() { _ = response.Body.Close() }()
+	body, err := io.ReadAll(response.Body)
+	if err != nil {
+		return nil, false, fmt.Errorf("%w: read the answer to GET %s: %w", errUnavailable, path, err)
+	}
+	code := harness.RGWBackendErrorCode(body)
+	switch {
+	case response.StatusCode == http.StatusOK:
+		return body, true, nil
+	case response.StatusCode == http.StatusNotFound && code == "NoSuchKey":
+		return nil, false, nil
+	case response.StatusCode >= 500:
+		return nil, false, fmt.Errorf("%w: GET %s: status %d code %s", errUnavailable, path, response.StatusCode, code)
+	}
+	return nil, false, fmt.Errorf("GET %s: status %d code %s", path, response.StatusCode, code)
+}
+
 // readObject returns the object at path, or false when S3 answers NoSuchKey.
-// Any other answer fails the test.
+// Any other outcome fails the test, so an observation that could not be made
+// never counts as an absent object.
 func readObject(t *testing.T, ctx context.Context, c harness.S3HTTPClient, path string) ([]byte, bool) {
 	t.Helper()
-	r := harness.RGWBackendSigned(t, ctx, c, "s3", http.MethodGet, path, nil, nil)
-	if r.Code == http.StatusNotFound && harness.RGWBackendErrorCode(r.Body) == "NoSuchKey" {
-		return nil, false
+	got, found, err := getObject(ctx, c, path)
+	if err != nil {
+		t.Fatal(err)
 	}
-	harness.RGWBackendRequire(t, r, http.StatusOK)
-	return r.Body, true
+	return got, found
 }
 
 // waitReplica polls for up to four minutes until path returns want. The caller
 // reads the final state, because a missing replica can be a symptom.
 func waitReplica(t *testing.T, ctx context.Context, c harness.S3HTTPClient, path string, want []byte) {
 	t.Helper()
-	for end := time.Now().Add(4 * time.Minute); ; {
-		got, found := readObject(t, ctx, c, path)
-		if found {
-			if !bytes.Equal(got, want) {
-				t.Fatalf("unexpected bytes for %s", path)
-			}
-			return
+	unavailable, err := pollReplica(ctx, 4*time.Minute, time.Second, c, path, want)
+	if unavailable != nil {
+		t.Logf("last unavailable read while waiting for %s: %v", path, unavailable)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// pollReplica reads path until it returns want or bound ends. A gateway that is
+// unavailable for a moment does not end the wait; unavailable is the last such
+// read. An object with other bytes, a refused read and the end of ctx are
+// errors.
+func pollReplica(ctx context.Context, bound, interval time.Duration, c harness.S3HTTPClient, path string, want []byte) (unavailable, err error) {
+	wait, cancel := context.WithTimeout(ctx, bound)
+	defer cancel()
+	for {
+		got, found, err := getObject(wait, c, path)
+		switch {
+		case ctx.Err() != nil:
+			return unavailable, ctx.Err()
+		case wait.Err() != nil:
+			return unavailable, nil
+		case errors.Is(err, errUnavailable):
+			unavailable = err
+		case err != nil:
+			return unavailable, err
+		case found && !bytes.Equal(got, want):
+			return unavailable, fmt.Errorf("unexpected bytes for %s", path)
+		case found:
+			return unavailable, nil
 		}
-		if time.Now().After(end) {
-			return
+		select {
+		case <-wait.Done():
+		case <-time.After(interval):
 		}
-		time.Sleep(time.Second)
 	}
 }
 

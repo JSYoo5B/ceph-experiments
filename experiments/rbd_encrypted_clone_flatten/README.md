@@ -42,6 +42,9 @@ and tears down the disposable cluster and clients even if a phase fails.
 
 This is an observation without a known defect. A pass requires all steps
 and controls. Any missing prerequisite, unsupported operation or failed
-check fails the run. Quincy 17.2.8 is excluded because the experiment
-requires separately formatting a clone. It does not exercise LUKS1, raw
-flatten, journaling or chains deeper than a parent and child.
+check fails the run. Quincy (17.2.0 through 17.2.8) is excluded because the
+experiment formats a clone separately. There `Image<I>::encryption_format` in
+`v17.2.8 src/librbd/api/Image.cc` refuses every image that has a parent, so
+the child's LUKS2 format fails with `EOPNOTSUPP`. The experiment does not
+exercise LUKS1, raw flatten, journaling or chains deeper than a parent and
+child.

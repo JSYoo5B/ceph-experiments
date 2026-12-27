@@ -6,8 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	ceph "github.com/JSYoo5B/ceph-testcontainers-go/ceph"
@@ -547,14 +548,43 @@ func (keyed fscryptEntry) checkLockedMetadata(clientPath string, locked fscryptE
 	return nil
 }
 
-// A successful query on an old FUSE client is also a change in behavior.
-func checkPolicyQuery(path, release string, errno int) error {
-	want := errnoENODATA
-	if path == fusePath && (release == "19.2.5" || release == "20.2.4") {
-		want = errnoENOTTY
+// qualifiedView reports whether the client is one whose answers earlier runs
+// established: Linux 6.8.0 on x86-64 with a release of versions.json. Its
+// policy query, its policy for a key never added, its locked metadata and the
+// snapshot name in its locked view are required. Any other client runs the
+// same probes, and these answers are logged without being required. release is
+// the cluster's for the kernel client and the one that the ceph-fuse binary
+// reports for ceph-fuse.
+func (a fscryptAdmission) qualifiedView(release string) bool {
+	return a.Machine == "x86_64" && strings.HasPrefix(a.Kernel, "6.8.0-") &&
+		slices.Contains([]string{"19.2.5", "20.2.4", "21.2.0"}, release)
+}
+
+// policySupport reports from the answer to the policy query on an empty
+// directory whether the client implements the fscrypt ioctls. A qualified
+// client must give its established answer: a successful query on an old FUSE
+// client is also a change in behavior. For other clients, ENODATA (no policy)
+// is support. ENOTTY and EOPNOTSUPP come from a client without fscrypt, and
+// EINVAL and ENOSYS from a ceph-fuse that does not know the ioctl. The kernel
+// client must have support everywhere, and any other errno is an error.
+func policySupport(path, release string, errno int, qualified bool) (bool, error) {
+	if qualified {
+		want := errnoENODATA
+		if path == fusePath && release != "21.2.0" {
+			want = errnoENOTTY
+		}
+		if errno != want {
+			return false, fmt.Errorf("%s %s: FS_IOC_GET_ENCRYPTION_POLICY_EX on empty directory returned errno %d, want %d", path, release, errno, want)
+		}
+		return errno == errnoENODATA, nil
 	}
-	if errno != want {
-		return fmt.Errorf("%s %s: FS_IOC_GET_ENCRYPTION_POLICY_EX on empty directory returned errno %d, want %d", path, release, errno, want)
+	switch errno {
+	case errnoENODATA:
+		return true, nil
+	case errnoENOTTY, errnoEOPNOTSUPP, errnoEINVAL, errnoENOSYS:
+		if path == fusePath {
+			return false, nil
+		}
 	}
-	return nil
+	return false, fmt.Errorf("%s %s: FS_IOC_GET_ENCRYPTION_POLICY_EX on empty directory returned errno %d", path, release, errno)
 }

@@ -67,7 +67,7 @@ func TestRBDEncryptedCloneFlatten(t *testing.T) {
 	phase := func(name string) {
 		t.Helper()
 		t.Logf("checking %s", name)
-		output := harness.ExecOutput(t, ctx, client, "python3", "-c", runPhase, cloneScript, name, pool, namespace,
+		output := harness.ExecOutput(t, ctx, client, "python3", "-c", cloneScript, name, pool, namespace,
 			identity.Name(), identity.KeyringPath(), status.FSID, fmt.Sprint(state.ID))
 		if !validProof(output, name, status.FSID, state.ID) {
 			t.Fatalf("missing %s proof: %s", name, output)
@@ -89,15 +89,6 @@ func TestRBDEncryptedCloneFlatten(t *testing.T) {
 		t.Fatalf("pool changed: before=%d after=%+v error=%v", state.ID, after, err)
 	}
 }
-
-// ExecOutput combines stdout and stderr. Keep expected librbd key refusals
-// out of the proof stream but forward diagnostics if the probe fails.
-const runPhase = `import subprocess, sys
-result = subprocess.run([sys.executable, "-c", *sys.argv[1:]], stderr=subprocess.PIPE)
-if result.returncode:
-    sys.stderr.buffer.write(result.stderr[-8192:])
-    sys.exit(1)
-`
 
 func validProof(output, phase, fsid string, poolID int64) bool {
 	return output == fmt.Sprintf("verified %s %s %d", phase, fsid, poolID)

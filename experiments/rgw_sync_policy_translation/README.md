@@ -72,7 +72,9 @@ policy change must reach the destination before writes.
 ## Evidence and interpretation
 
 Every defect and network has its own result. Only S3 `NoSuchKey` counts as
-absence, and a replica must have the exact source bytes.
+absence, and a replica must have the exact source bytes. While polling for a
+replica the test retries a 5xx status, a connection error or a timeout. In
+the reads that decide a result each of them fails the run.
 
 For `priority_tags_owner_class`:
 
@@ -103,6 +105,7 @@ For `ordinary_user_denial_grant`, the only pipe runs as B:
   the native bucket checkpoint, which covers its log entry.
 - A then grants B the data of the first object and changes nothing else. It
   must now be at the destination.
+- Remove the bucket group. Both replicas must keep their exact bytes.
 
 The first object at the destination before the grant gives `REPRODUCED`. Its
 absence until the grant gives `NOT_REPRODUCED`.

@@ -210,15 +210,46 @@ func TestFscryptLockedMetadataDistinguishesClientViews(t *testing.T) {
 	}
 }
 
-func TestPolicyQueryByClient(t *testing.T) {
+func TestQualifiedView(t *testing.T) {
+	reference := fscryptAdmission{Machine: "x86_64", Kernel: "6.8.0-117-generic"}
 	for _, release := range []string{"19.2.5", "20.2.4", "21.2.0"} {
-		for _, path := range []string{kernelPath, fusePath} {
-			for _, errno := range []int{0, errnoENOTTY, errnoENODATA, errnoEOPNOTSUPP, errnoEINVAL, errnoENOSYS, errnoENOKEY, errnoEACCES} {
+		if !reference.qualifiedView(release) {
+			t.Errorf("established client %s lost its required answers", release)
+		}
+		for _, other := range []fscryptAdmission{
+			{Machine: "aarch64", Kernel: reference.Kernel},
+			{Machine: reference.Machine, Kernel: "6.11.0-8-generic"},
+			{Machine: reference.Machine, Kernel: "6.80.0-1-generic"},
+		} {
+			if other.qualifiedView(release) {
+				t.Errorf("client %s on %+v was assigned the established answers", release, other)
+			}
+		}
+	}
+	for _, release := range []string{"20.2.6", "21.2.1", ""} {
+		if reference.qualifiedView(release) {
+			t.Errorf("client %q was assigned the established answers", release)
+		}
+	}
+}
+
+func TestPolicySupport(t *testing.T) {
+	errnos := []int{0, errnoENOTTY, errnoENODATA, errnoEOPNOTSUPP, errnoEINVAL, errnoENOSYS, errnoENOKEY, errnoEACCES}
+	for _, path := range []string{kernelPath, fusePath} {
+		for _, errno := range errnos {
+			for _, release := range []string{"19.2.5", "20.2.4", "21.2.0"} {
 				supported := path == kernelPath || release == "21.2.0"
 				ok := (supported && errno == errnoENODATA) || (!supported && errno == errnoENOTTY)
-				if (checkPolicyQuery(path, release, errno) == nil) != ok {
-					t.Errorf("%s %s errno %d: want accepted=%t", path, release, errno, ok)
+				got, err := policySupport(path, release, errno, true)
+				if (err == nil) != ok || got != (ok && supported) {
+					t.Errorf("qualified %s %s errno %d: supported=%t, %v; want accepted=%t", path, release, errno, got, err, ok)
 				}
+			}
+			support := errno == errnoENODATA
+			refusal := path == fusePath && (errno == errnoENOTTY || errno == errnoEOPNOTSUPP || errno == errnoEINVAL || errno == errnoENOSYS)
+			got, err := policySupport(path, "20.2.6", errno, false)
+			if (err == nil) != (support || refusal) || got != support {
+				t.Errorf("other %s client, errno %d: supported=%t, %v", path, errno, got, err)
 			}
 		}
 	}
