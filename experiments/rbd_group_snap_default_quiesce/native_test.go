@@ -77,11 +77,16 @@ func TestJudgeQuiesce(t *testing.T) {
 const probe = `import json
 import ctypes as c
 import subprocess
+import sys
 from contextlib import ExitStack
 
 
 def run(*args):
-    return subprocess.run(args, text=True, capture_output=True, check=True, timeout=30).stdout
+    result = subprocess.run(args, text=True, capture_output=True, timeout=30)
+    if result.returncode:
+        sys.stderr.write(result.stderr)
+        result.check_returncode()
+    return result.stdout
 
 
 pool = "snap-mode"
