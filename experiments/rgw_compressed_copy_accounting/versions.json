@@ -1,0 +1,12 @@
+{
+  "timeout": "20m",
+  "runs": [
+    {"role": "affected", "image": "quay.io/ceph/ceph:v20.2.3", "want": {"rgw_compressed_copy_accounting": "REPRODUCED"}},
+    {"role": "affected", "image": "quay.io/ceph/ceph:v20.2.4", "want": {"rgw_compressed_copy_accounting": "REPRODUCED"}},
+    {"role": "fixed", "image": "quay.io/ceph/ceph:v20.2.5", "want": {"rgw_compressed_copy_accounting": "NOT_REPRODUCED"}},
+    {"role": "fixed", "image": "quay.io/ceph/ceph:v21.2.0", "want": {"rgw_compressed_copy_accounting": "NOT_REPRODUCED"}}
+  ],
+  "unavailable": {
+    "before": "Squid 19.2.5 and Tentacle 20.2.2 retain the zlib source representation in COLD. The decompression path introduced in 20.2.3 already loses the logical size."
+  }
+}
