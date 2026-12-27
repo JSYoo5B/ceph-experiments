@@ -7,7 +7,9 @@ the data pool filter discards the counter. The correction matches the data
 pool first and resolves the metadata pool for display.
 
 Compare `src/pybind/mgr/rbd_support/perf.py` in v19.2.6 and v19.2.7.
-The older check also appears in v20.2.6. The v14.2.0 implementation in
+Tentacle v20.2.6 still uses the older check. In Umbrella, v21.2.0 checks
+the metadata ID and v21.2.1 corrects the filter to check the data pool ID.
+The v14.2.0 implementation in
 `src/pybind/mgr/rbd_support/module.py` already checks the extracted ID.
 The preceding Mimic release lacks this manager command.
 
