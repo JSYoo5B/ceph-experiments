@@ -1,0 +1,29 @@
+{
+  "timeout": "15m",
+  "runs": [
+    {
+      "role": "affected",
+      "image": "quay.io/ceph/ceph:v19.2.2",
+      "want": {
+        "cephfs_authorization_isolation/snapshot-of-a-deleted-directory": "REPRODUCED"
+      }
+    },
+    {
+      "role": "fixed",
+      "image": "quay.io/ceph/ceph:v19.2.3",
+      "want": {
+        "cephfs_authorization_isolation/snapshot-of-a-deleted-directory": "NOT_REPRODUCED"
+      }
+    },
+    {
+      "role": "fixed",
+      "image": "quay.io/ceph/ceph:v20.2.4",
+      "want": {
+        "cephfs_authorization_isolation/snapshot-of-a-deleted-directory": "NOT_REPRODUCED"
+      }
+    }
+  ],
+  "unavailable": {
+    "before": "No unaffected predecessor is established. v17.2.0 already checks only the immediate stray parent in src/mds/SessionMap.cc and lacks the fixture setting refuse_standby_for_another_fs."
+  }
+}
