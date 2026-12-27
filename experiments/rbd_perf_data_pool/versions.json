@@ -1,0 +1,13 @@
+{
+  "timeout": "20m",
+  "runs": [
+    {"role": "affected", "image": "quay.io/ceph/ceph:v19.2.5", "want": {"rbd_perf_data_pool": "REPRODUCED"}},
+    {"role": "affected", "image": "quay.io/ceph/ceph:v19.2.6", "want": {"rbd_perf_data_pool": "REPRODUCED"}},
+    {"role": "fixed", "image": "quay.io/ceph/ceph:v19.2.7", "want": {"rbd_perf_data_pool": "NOT_REPRODUCED"}},
+    {"role": "affected", "image": "quay.io/ceph/ceph:v20.2.4", "want": {"rbd_perf_data_pool": "REPRODUCED"}},
+    {"role": "affected", "image": "quay.io/ceph/ceph:v20.2.6", "want": {"rbd_perf_data_pool": "REPRODUCED"}}
+  ],
+  "unavailable": {
+    "before": "The first Nautilus stats handler already filters on the metadata ID. Mimic lacks the command."
+  }
+}
