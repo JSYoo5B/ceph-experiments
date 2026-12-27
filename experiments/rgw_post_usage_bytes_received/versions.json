@@ -1,0 +1,13 @@
+{
+  "timeout": "20m",
+  "runs": [
+    {"role": "affected", "image": "quay.io/ceph/ceph:v18.2.8", "want": {"rgw_post_usage_bytes_received": "REPRODUCED"}},
+    {"role": "affected", "image": "quay.io/ceph/ceph:v19.2.5", "want": {"rgw_post_usage_bytes_received": "REPRODUCED"}},
+    {"role": "affected", "image": "quay.io/ceph/ceph:v20.2.4", "want": {"rgw_post_usage_bytes_received": "REPRODUCED"}},
+    {"role": "fixed", "image": "quay.io/ceph/ceph:v20.2.5", "want": {"rgw_post_usage_bytes_received": "NOT_REPRODUCED"}},
+    {"role": "fixed", "image": "quay.io/ceph/ceph:v21.2.0", "want": {"rgw_post_usage_bytes_received": "NOT_REPRODUCED"}}
+  ],
+  "unavailable": {
+    "before": "The SigV4 form handler in v12.2.0 already reads without enabling accounting. The v11.2.1 handler requires the older signature fields and cannot accept this form."
+  }
+}
