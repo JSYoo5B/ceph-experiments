@@ -1,0 +1,12 @@
+{
+  "timeout": "20m",
+  "runs": [
+    {"role": "affected", "image": "quay.io/ceph/ceph:v19.2.6", "want": {"rgw_multipart_completion_replay_etag": "REPRODUCED"}},
+    {"role": "fixed", "image": "quay.io/ceph/ceph:v19.2.7", "want": {"rgw_multipart_completion_replay_etag": "NOT_REPRODUCED"}},
+    {"role": "affected", "image": "quay.io/ceph/ceph:v20.2.2", "want": {"rgw_multipart_completion_replay_etag": "REPRODUCED"}},
+    {"role": "fixed", "image": "quay.io/ceph/ceph:v20.2.3", "want": {"rgw_multipart_completion_replay_etag": "NOT_REPRODUCED"}}
+  ],
+  "unavailable": {
+    "before": "Octopus v15.2.16 lacks the successful retry path. In v15.2.17 check_previously_completed already returns success without setting the response ETag (src/rgw/rgw_op.cc). A rejected retry cannot qualify as a successful response with a preserved ETag."
+  }
+}
