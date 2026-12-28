@@ -360,7 +360,7 @@ func TestRGWSLOHeadSegmentReads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	experiment.Report(t, "rgw/slo_head_segment_reads", image, symptoms)
+	experiment.Report(t, image, "", symptoms)
 }
 
 // multipart stores parts as one completed S3 multipart upload at path.

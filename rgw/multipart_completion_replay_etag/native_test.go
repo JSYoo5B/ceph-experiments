@@ -98,5 +98,5 @@ func TestMultipartCompletionReplayETag(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	experiment.Report(t, "rgw/multipart_completion_replay_etag", image, symptoms)
+	experiment.Report(t, image, "", symptoms)
 }

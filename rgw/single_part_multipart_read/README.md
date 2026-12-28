@@ -20,7 +20,7 @@ keeps the count at 1 or more and stops at the end of the manifest.
 This is an explanation from the source. The test takes no call trace and its
 symptom names no cause.
 
-[versions.json](versions.json) lists the comparison set. Reef first reads by
+[experiment.json](experiment.json) lists the comparison set. Reef first reads by
 part number in 18.2.8, which already has the correction.
 
 ## Running

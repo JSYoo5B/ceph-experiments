@@ -152,7 +152,7 @@ func TestLegacyReplicationDestination(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	experiment.Report(t, "rgw/legacy_replication_destination", image, symptoms)
+	experiment.Report(t, image, "", symptoms)
 }
 
 func judgeDestinations(fresh, legacy string) ([]string, error) {

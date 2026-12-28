@@ -10,7 +10,7 @@ snapshot that no longer exists on its member image (Ceph Tracker 81590).
 See `group_snap_set` in `src/cls/rbd/cls_rbd.cc` at v13.2.0, v19.2.8,
 v20.2.6 and v21.2.2. The unconditional COMPLETE write predates snapshot
 ordering. The older format cannot satisfy the order checks. See
-[versions.json](versions.json) for the comparison and release limits.
+[experiment.json](experiment.json) for the comparison and release limits.
 
 ## Run
 

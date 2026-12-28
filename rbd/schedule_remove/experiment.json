@@ -1,0 +1,18 @@
+{
+  "title": "Malformed RBD schedule removal",
+  "timeout": "7m",
+  "defects": [
+    {
+      "refs": [{"tracker": 70640}, {"tracker": 70675, "relation": "backport", "release": "squid"}],
+      "versions": {
+        "19.2.2": "affected",
+        "19.2.3": "fixed",
+        "20.2.4": "fixed",
+        "21.2.0": "fixed"
+      },
+      "unavailable": {
+        "before": "Both commands already parse conditionally in Octopus v15.2.0. Nautilus v14.2.0 lacks them."
+      }
+    }
+  ]
+}

@@ -52,7 +52,7 @@ destination skips its own fallback check. v20.2.6 and
 still read the argument this way.
 
 The source comparison dates both mechanisms. The native comparison covers only
-the images in [versions.json](versions.json).
+the images in [experiment.json](experiment.json).
 
 ## Run
 

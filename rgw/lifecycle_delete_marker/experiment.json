@@ -1,0 +1,6 @@
+{
+  "title": "Lifecycle removal of expired delete markers",
+  "timeout": "15m",
+  "observe": ["20.2.2", "20.2.4"],
+  "refs": [{"tracker": 70853, "relation": "related"}]
+}

@@ -10,7 +10,7 @@ release with snapshot mirroring, so there is no earlier comparison.
 
 ## Run
 
-From the repository root, run the [version matrix](versions.json) with
+From the repository root, run the [version matrix](experiment.json) with
 
 ```sh
 go run ./cmd/experiment run rbd/mirror_demote_restart

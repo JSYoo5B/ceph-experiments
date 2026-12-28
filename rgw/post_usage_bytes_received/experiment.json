@@ -1,0 +1,19 @@
+{
+  "title": "Bytes received for a browser form upload",
+  "timeout": "20m",
+  "defects": [
+    {
+      "refs": [{"tracker": 76157}],
+      "versions": {
+        "18.2.8": "affected",
+        "19.2.5": "affected",
+        "20.2.4": "affected",
+        "20.2.5": "fixed",
+        "21.2.0": "fixed"
+      },
+      "unavailable": {
+        "before": "The SigV4 form handler in v12.2.0 already reads without enabling accounting. The v11.2.1 handler requires the older signature fields and cannot accept this form."
+      }
+    }
+  ]
+}

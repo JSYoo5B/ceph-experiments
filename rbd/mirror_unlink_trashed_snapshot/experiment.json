@@ -1,0 +1,18 @@
+{
+  "title": "Unlinking a receiver from a trashed RBD mirror snapshot",
+  "timeout": "30m",
+  "defects": [
+    {
+      "refs": [{"tracker": 68279}],
+      "versions": {
+        "19.2.3": "affected",
+        "19.2.4": "fixed",
+        "20.2.1": "affected",
+        "20.2.2": "fixed"
+      },
+      "unavailable": {
+        "before": "Octopus v15.2.0, the first stable release with snapshot mirroring, already rejects a trashed snapshot as a non-mirror snapshot. Earlier series lack snapshot mirroring."
+      }
+    }
+  ]
+}

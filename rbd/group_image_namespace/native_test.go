@@ -31,8 +31,8 @@ func TestRBDGroupImageNamespace(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	experiment.Report(t, "rbd/group_image_namespace/add", image, add)
-	experiment.Report(t, "rbd/group_image_namespace/remove", image, remove)
+	experiment.Report(t, image, "add", add)
+	experiment.Report(t, image, "remove", remove)
 }
 
 // The named group is listed first. Remove starts with both groups full,

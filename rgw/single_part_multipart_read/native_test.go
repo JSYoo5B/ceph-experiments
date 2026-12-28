@@ -338,5 +338,5 @@ func TestRGWSinglePartMultipartNumberedRead(t *testing.T) {
 	if t.Failed() {
 		return
 	}
-	experiment.Report(t, "rgw/single_part_multipart_read", image, symptoms)
+	experiment.Report(t, image, "", symptoms)
 }

@@ -34,7 +34,7 @@ func TestRBDPerfDataPool(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	experiment.Report(t, "rbd/perf_data_pool", image, symptoms)
+	experiment.Report(t, image, "", symptoms)
 }
 
 type row struct {

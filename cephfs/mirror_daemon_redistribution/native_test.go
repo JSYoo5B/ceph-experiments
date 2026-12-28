@@ -304,7 +304,7 @@ func testDaemonRedistribution(t *testing.T, network string, host bool) {
 			t.Log(message)
 		}
 	}
-	experiment.Report(t, "cephfs/mirror_daemon_redistribution/"+network, image, symptoms)
+	experiment.ReportVariant(t, image, "", network, symptoms)
 }
 
 func waitRedistributionSample(t *testing.T, ctx context.Context) {

@@ -1,0 +1,5 @@
+{
+  "title": "RGW reads and bucket deletion with external Vault keys",
+  "timeout": "30m",
+  "observe": ["19.2.5", "20.2.4", "21.2.0"]
+}

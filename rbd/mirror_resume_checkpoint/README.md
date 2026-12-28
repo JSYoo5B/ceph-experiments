@@ -14,7 +14,7 @@ mode. No corrected stable patch is known in these three later series.
 
 ## Run
 
-From the repository root, compare the [selected patches](versions.json).
+From the repository root, compare the [selected patches](experiment.json).
 
 ```sh
 go run ./cmd/experiment run rbd/mirror_resume_checkpoint

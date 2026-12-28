@@ -1,0 +1,19 @@
+{
+  "title": "A removed RBD group snapshot reappears after a late COMPLETE update",
+  "timeout": "20m",
+  "defects": [
+    {
+      "refs": [{"tracker": 81590}],
+      "versions": {
+        "20.2.4": "affected",
+        "20.2.6": "affected",
+        "21.2.0": "affected",
+        "21.2.2": "affected"
+      },
+      "unavailable": {
+        "before": "Luminous lacks group_snap_set. Mimic already wrote COMPLETE records unconditionally. Releases through Squid lack the per-snapshot order entries required by the removal control.",
+        "fixed": "Ceph main checks for a missing record, but neither Tentacle through 20.2.6 nor Umbrella through 21.2.2 includes that check."
+      }
+    }
+  ]
+}

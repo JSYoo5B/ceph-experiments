@@ -235,5 +235,5 @@ func TestCephFSSnapshotListingAcrossCacheEviction(t *testing.T) {
 	if t.Failed() {
 		return
 	}
-	experiment.Report(t, "cephfs/snapshot_readdir_eviction", image, symptoms)
+	experiment.Report(t, image, "", symptoms)
 }

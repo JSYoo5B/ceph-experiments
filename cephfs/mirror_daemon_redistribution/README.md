@@ -13,7 +13,7 @@ predates that check. The same invalid access is present in
 [Squid](https://github.com/ceph/ceph/blob/v19.2.8/src/pybind/mgr/mirroring/fs/dir_map/policy.py),
 [Tentacle](https://github.com/ceph/ceph/blob/v20.2.6/src/pybind/mgr/mirroring/fs/dir_map/policy.py)
 and [Umbrella](https://github.com/ceph/ceph/blob/v21.2.2/src/pybind/mgr/mirroring/fs/dir_map/policy.py).
-See [versions.json](versions.json) for the comparison set.
+See [experiment.json](experiment.json) for the comparison set.
 
 ## Running
 

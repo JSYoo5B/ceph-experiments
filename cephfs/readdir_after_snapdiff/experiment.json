@@ -1,0 +1,19 @@
+{
+  "title": "Listing the same snapshot after snapdiff",
+  "timeout": "20m",
+  "defects": [
+    {
+      "refs": [{"tracker": 82534}],
+      "versions": {
+        "18.2.1": "affected",
+        "19.2.8": "affected",
+        "20.2.6": "affected",
+        "21.2.2": "affected"
+      },
+      "unavailable": {
+        "before": "Python opensnapdiff is absent in v18.2.0 and the first binding in v18.2.1 already exposes the defect (src/pybind/cephfs/cephfs.pyx).",
+        "fixed": "The newest checked Squid, Tentacle and Umbrella releases (19.2.8, 20.2.6 and 21.2.2) all reproduce the defect."
+      }
+    }
+  ]
+}

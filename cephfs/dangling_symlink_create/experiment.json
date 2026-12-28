@@ -1,0 +1,21 @@
+{
+  "title": "libcephfs creates through a dangling symlink at the new name",
+  "timeout": "20m",
+  "defects": [
+    {
+      "refs": [{"tracker": 82376}],
+      "versions": {
+        "19.2.2": "before",
+        "19.2.3": "affected",
+        "19.2.8": "affected",
+        "20.2.0": "affected",
+        "20.2.6": "affected",
+        "21.2.0": "affected",
+        "21.2.2": "affected"
+      },
+      "unavailable": {
+        "fixed": "No released correction. Squid 19.2.8, Tentacle 20.2.6 and Umbrella 21.2.2 still follow a symlink in the last component of the new name (src/client/Client.cc)."
+      }
+    }
+  ]
+}

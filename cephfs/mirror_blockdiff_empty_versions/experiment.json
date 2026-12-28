@@ -1,0 +1,20 @@
+{
+  "title": "CephFS mirror blockdiff across two empty object versions aborts the MDS",
+  "timeout": "30m",
+  "defects": [
+    {
+      "refs": [{"tracker": 82726}],
+      "versions": {
+        "19.2.3": "affected",
+        "19.2.8": "affected",
+        "20.2.0": "fixed",
+        "20.2.6": "fixed",
+        "21.2.0": "fixed",
+        "21.2.2": "fixed"
+      },
+      "unavailable": {
+        "before": "The defect arrived with the blockdiff request itself in v19.2.3. The MDS and cephfs-mirror of v19.2.2 have no such request (src/mds/MDCache.cc and src/tools/cephfs_mirror/PeerReplayer.cc), so the trigger cannot be established there."
+      }
+    }
+  ]
+}

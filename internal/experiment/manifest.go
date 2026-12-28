@@ -6,45 +6,78 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"os"
+	"regexp"
 	"slices"
 	"time"
 )
 
-// Role says what a version stands for in the comparison.
-type Role string
+// Status says what a version is to a defect.
+type Status string
 
 const (
 	// Before is a version from before the defect was introduced.
-	Before Role = "before"
+	Before Status = "before"
 	// Affected is a version that has the defect.
-	Affected Role = "affected"
+	Affected Status = "affected"
 	// Fixed is a version that contains the correction.
-	Fixed Role = "fixed"
-	// Observe is a version of an experiment that records behaviour without
+	Fixed Status = "fixed"
+	// Observed is a version of an experiment that records behaviour without
 	// a known defect. Its test asserts the behaviour and prints no result.
-	Observe Role = "observe"
+	Observed Status = "observe"
 )
 
-// Manifest is an experiment's versions.json.
+var comparison = []Status{Before, Affected, Fixed}
+
+// Manifest is an experiment.json. It has either Defects or Observe.
 type Manifest struct {
-	// Timeout bounds go test for one run, including cleanup.
+	Title string `json:"title"`
+	// Timeout bounds go test for one version, including cleanup.
 	Timeout string `json:"timeout"`
-	Runs    []Run  `json:"runs"`
-	// Unavailable gives the reason for each of before, affected and fixed
-	// that has no run, such as a defect that no release corrects.
-	Unavailable map[Role]string `json:"unavailable,omitempty"`
+	// Variants are the setups that each decide every defect, such as the
+	// bridge and the host network.
+	Variants []string `json:"variants,omitempty"`
+	Defects  []Defect `json:"defects,omitempty"`
+	// Observe lists the versions of an experiment without a known defect.
+	Observe []string `json:"observe,omitempty"`
+	// Refs are the tracker entries of an experiment without a known defect.
+	Refs []Ref `json:"refs,omitempty"`
 }
 
-// Run is one version and the result it must give.
-type Run struct {
-	Role  Role   `json:"role"`
-	Image string `json:"image"`
-	// Want is the required result of each defect by name. A defect that the
-	// run prints but Want omits is shown and not judged.
-	Want map[string]Result `json:"want,omitempty"`
+// Defect is one defect that the experiment decides on its own.
+type Defect struct {
+	// Name and Title are empty when the experiment has a single defect.
+	Name  string `json:"name,omitempty"`
+	Title string `json:"title,omitempty"`
+	Refs  []Ref  `json:"refs,omitempty"`
+	// Untracked says why there are no Refs.
+	Untracked string `json:"untracked,omitempty"`
+	// Optional says why a passing run may leave the defect undecided.
+	Optional string `json:"optional,omitempty"`
+	// Versions gives the status of each version that was run. A version that
+	// is not listed is unknown, not unaffected.
+	Versions map[string]Status `json:"versions"`
+	// Unavailable gives the reason for each of before, affected and fixed
+	// that has no version, such as a defect that no release corrects.
+	Unavailable map[Status]string `json:"unavailable,omitempty"`
 }
+
+// Ref is an entry of the Ceph tracker. One defect can have several, for example
+// one for each backport, and one entry can cover several defects.
+type Ref struct {
+	Tracker int `json:"tracker"`
+	// Relation is empty for the report of the defect itself.
+	Relation string `json:"relation,omitempty"`
+	// Release is the series that a backport is for.
+	Release string `json:"release,omitempty"`
+}
+
+var relations = []string{"", "duplicate", "backport", "introduced-by", "related"}
+
+var (
+	namePattern    = regexp.MustCompile(`^[a-z0-9]+([_-][a-z0-9]+)*$`)
+	versionPattern = regexp.MustCompile(`^\d+\.\d+\.\d+$`)
+)
 
 // Load reads and validates the manifest at path.
 func Load(path string) (Manifest, error) {
@@ -68,84 +101,93 @@ func Load(path string) (Manifest, error) {
 }
 
 func (m Manifest) validate() error {
+	if m.Title == "" {
+		return errors.New("no title")
+	}
 	if d, err := time.ParseDuration(m.Timeout); err != nil || d <= 0 {
 		return fmt.Errorf("timeout %q is not a positive duration", m.Timeout)
 	}
-	if len(m.Runs) == 0 {
-		return errors.New("no runs")
+	if (len(m.Defects) > 0) == (len(m.Observe) > 0) {
+		return errors.New("want either defects or observe")
 	}
-	roles := map[Role]bool{}
-	images := map[string]bool{}
-	for _, run := range m.Runs {
-		if run.Image == "" || images[run.Image] {
-			return fmt.Errorf("image %q is empty or repeated", run.Image)
-		}
-		images[run.Image] = true
-		roles[run.Role] = true
-		if err := run.validate(); err != nil {
-			return fmt.Errorf("%s: %w", run.Image, err)
-		}
+	if len(m.Defects) > 0 && len(m.Refs) > 0 {
+		return errors.New("refs belong to a defect")
 	}
-	comparison := []Role{Before, Affected, Fixed}
-	for role, reason := range m.Unavailable {
-		if !slices.Contains(comparison, role) || reason == "" {
-			return fmt.Errorf("unavailable %q needs a comparison role and a reason", role)
-		}
-		if roles[role] {
-			return fmt.Errorf("role %s has a run and is also unavailable", role)
+	if err := validateRefs(m.Refs); err != nil {
+		return err
+	}
+	for i, version := range m.Observe {
+		if !versionPattern.MatchString(version) || slices.Contains(m.Observe[:i], version) {
+			return fmt.Errorf("version %q is malformed or repeated", version)
 		}
 	}
-	if roles[Observe] {
-		if len(roles) > 1 || len(m.Unavailable) > 0 {
-			return errors.New("observe does not mix with a defect comparison")
+	for i, variant := range m.Variants {
+		if !namePattern.MatchString(variant) || slices.Contains(m.Variants[:i], variant) {
+			return fmt.Errorf("variant %q is malformed or repeated", variant)
 		}
-		return nil
 	}
-	for _, role := range comparison {
-		if !roles[role] && m.Unavailable[role] == "" {
-			return fmt.Errorf("role %s has neither a run nor an unavailable reason", role)
+	names := map[string]bool{}
+	for _, d := range m.Defects {
+		if names[d.Name] {
+			return fmt.Errorf("defect %q is repeated", d.Name)
+		}
+		names[d.Name] = true
+		if len(m.Defects) > 1 && (!namePattern.MatchString(d.Name) || d.Title == "") {
+			return fmt.Errorf("defect %q needs a name and a title among several", d.Name)
+		}
+		if err := d.validate(); err != nil {
+			return fmt.Errorf("defect %q: %w", d.Name, err)
 		}
 	}
 	return nil
 }
 
-func (r Run) validate() error {
-	if r.Role == Observe {
-		if len(r.Want) > 0 {
-			return errors.New("an observe run takes no want")
+func (d Defect) validate() error {
+	if (len(d.Refs) > 0) == (d.Untracked != "") {
+		return errors.New("want either refs or the untracked reason")
+	}
+	if err := validateRefs(d.Refs); err != nil {
+		return err
+	}
+	has := map[Status]bool{}
+	for version, status := range d.Versions {
+		if !versionPattern.MatchString(version) {
+			return fmt.Errorf("malformed version %q", version)
 		}
-		return nil
-	}
-	if !slices.Contains([]Role{Before, Affected, Fixed}, r.Role) {
-		return fmt.Errorf("unknown role %q", r.Role)
-	}
-	if len(r.Want) == 0 {
-		return errors.New("no want")
-	}
-	reproduced := false
-	for name, want := range r.Want {
-		if want != Reproduced && want != NotReproduced {
-			return fmt.Errorf("%s: unknown result %q", name, want)
+		if !slices.Contains(comparison, status) {
+			return fmt.Errorf("%s: unknown status %q", version, status)
 		}
-		reproduced = reproduced || want == Reproduced
+		has[status] = true
 	}
-	if r.Role == Affected && !reproduced {
-		return errors.New("an affected run reproduces nothing")
+	for status, reason := range d.Unavailable {
+		if !slices.Contains(comparison, status) || reason == "" {
+			return fmt.Errorf("unavailable %q needs a status and a reason", status)
+		}
+		if has[status] {
+			return fmt.Errorf("status %s has a version and is also unavailable", status)
+		}
+	}
+	for _, status := range comparison {
+		if !has[status] && d.Unavailable[status] == "" {
+			return fmt.Errorf("status %s has neither a version nor an unavailable reason", status)
+		}
 	}
 	return nil
 }
 
-// Check returns why results do not meet the run's Want, in name order.
-func (r Run) Check(results map[string]Result) []string {
-	var reasons []string
-	for _, name := range slices.Sorted(maps.Keys(r.Want)) {
-		got, ok := results[name]
-		switch {
-		case !ok:
-			reasons = append(reasons, fmt.Sprintf("%s: no result, want %s", name, r.Want[name]))
-		case got != r.Want[name]:
-			reasons = append(reasons, fmt.Sprintf("%s: %s, want %s", name, got, r.Want[name]))
+func validateRefs(refs []Ref) error {
+	seen := map[int]bool{}
+	for _, ref := range refs {
+		if ref.Tracker <= 0 || seen[ref.Tracker] {
+			return fmt.Errorf("tracker %d is invalid or repeated", ref.Tracker)
+		}
+		seen[ref.Tracker] = true
+		if !slices.Contains(relations, ref.Relation) {
+			return fmt.Errorf("tracker %d: unknown relation %q", ref.Tracker, ref.Relation)
+		}
+		if ref.Relation == "backport" && ref.Release == "" {
+			return fmt.Errorf("tracker %d: a backport needs its release", ref.Tracker)
 		}
 	}
-	return reasons
+	return nil
 }

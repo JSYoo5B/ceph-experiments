@@ -215,5 +215,5 @@ func TestCephFSListingAfterSnapdiff(t *testing.T) {
 	if t.Failed() {
 		return
 	}
-	experiment.Report(t, "cephfs/readdir_after_snapdiff", image, symptoms)
+	experiment.Report(t, image, "", symptoms)
 }

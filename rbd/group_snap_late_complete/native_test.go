@@ -28,7 +28,7 @@ func TestRBDGroupSnapshotLateCompleteAfterRemoval(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	experiment.Report(t, "rbd/group_snap_late_complete", image, symptoms)
+	experiment.Report(t, image, "", symptoms)
 }
 
 // Listing entries have already been matched to the original IDs and

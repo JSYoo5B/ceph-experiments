@@ -191,5 +191,5 @@ func TestRGWMultipartPartStorageClass(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	experiment.Report(t, "rgw/multipart_part_storage_class", image, symptoms)
+	experiment.Report(t, image, "", symptoms)
 }

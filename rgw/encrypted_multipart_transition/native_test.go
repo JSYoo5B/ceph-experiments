@@ -272,5 +272,5 @@ func TestRGWEncryptedMultipartTransition(t *testing.T) {
 			symptoms = append(symptoms, fmt.Sprintf("%s %s", etSubject, read.got))
 		}
 	}
-	experiment.Report(t, "rgw/encrypted_multipart_transition", image, symptoms)
+	experiment.Report(t, image, "", symptoms)
 }

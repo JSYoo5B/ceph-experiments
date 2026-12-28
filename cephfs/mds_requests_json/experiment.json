@@ -1,0 +1,18 @@
+{
+  "title": "Concurrent lock requests in the client admin socket",
+  "timeout": "20m",
+  "defects": [
+    {
+      "refs": [{"tracker": 73639}],
+      "versions": {
+        "19.2.6": "affected",
+        "19.2.7": "fixed",
+        "20.2.0": "affected",
+        "20.2.1": "fixed"
+      },
+      "unavailable": {
+        "before": "The mds_requests command is absent in v0.54 and already emits repeated request keys in v0.55 (src/client/Client.cc)."
+      }
+    }
+  ]
+}

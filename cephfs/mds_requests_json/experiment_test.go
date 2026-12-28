@@ -158,7 +158,7 @@ func TestCephFSConcurrentMDSRequestsJSON(t *testing.T) {
 	if t.Failed() {
 		return
 	}
-	experiment.Report(t, "cephfs/mds_requests_json", image, symptoms)
+	experiment.Report(t, image, "", symptoms)
 }
 
 // The probe sorts both decodes of the same reply by inode and transaction ID.

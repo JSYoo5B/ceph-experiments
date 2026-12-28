@@ -10,7 +10,7 @@ import (
 
 func TestMultiClusterRGWDataSyncAfterSyncLeaseLapse(t *testing.T) {
 	image := experiment.Image(t)
-	experiment.Report(t, "rgw/sync_lease_lapse", image, testSyncLeaseLapse(t, image))
+	experiment.Report(t, image, "", testSyncLeaseLapse(t, image))
 }
 
 func judgeLapse(round *leaseLapseRound, traces map[int]*shardTrace, seen leaseLapseSeen, caughtUp bool) ([]int, error) {

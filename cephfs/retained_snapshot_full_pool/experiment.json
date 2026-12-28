@@ -1,0 +1,18 @@
+{
+  "title": "Retaining a CephFS snapshot when the cluster is full",
+  "timeout": "20m",
+  "defects": [
+    {
+      "refs": [{"tracker": 67330}],
+      "versions": {
+        "19.2.6": "affected",
+        "19.2.7": "fixed",
+        "20.2.0": "affected",
+        "20.2.1": "fixed"
+      },
+      "unavailable": {
+        "before": "The original v2 implementation (9770d2699859, SubvolumeV2.remove) already trashed the incarnation before flushing metadata. Earlier subvolumes lack the v2 retained-snapshot layout required by the control."
+      }
+    }
+  ]
+}

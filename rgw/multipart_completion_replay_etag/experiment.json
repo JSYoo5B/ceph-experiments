@@ -1,0 +1,18 @@
+{
+  "title": "ETag on a repeated multipart completion",
+  "timeout": "20m",
+  "defects": [
+    {
+      "refs": [{"tracker": 75999}],
+      "versions": {
+        "19.2.6": "affected",
+        "19.2.7": "fixed",
+        "20.2.2": "affected",
+        "20.2.3": "fixed"
+      },
+      "unavailable": {
+        "before": "Octopus v15.2.16 lacks the successful retry path. In v15.2.17 check_previously_completed already returns success without setting the response ETag (src/rgw/rgw_op.cc). A rejected retry cannot qualify as a successful response with a preserved ETag."
+      }
+    }
+  ]
+}

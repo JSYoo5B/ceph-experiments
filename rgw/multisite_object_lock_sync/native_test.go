@@ -322,5 +322,5 @@ func TestMultiClusterRGWBucketObjectLockSync(t *testing.T) {
 	if t.Failed() {
 		return
 	}
-	experiment.Report(t, "rgw/multisite_object_lock_sync", image, symptoms)
+	experiment.Report(t, image, "", symptoms)
 }

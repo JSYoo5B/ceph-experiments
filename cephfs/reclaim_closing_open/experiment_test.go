@@ -220,7 +220,7 @@ func TestCephFSReclaimOpenOnClosingSession(t *testing.T) {
 	if t.Failed() {
 		return
 	}
-	experiment.Report(t, "cephfs/reclaim_closing_open", image, symptoms)
+	experiment.Report(t, image, "", symptoms)
 }
 
 // closingSessionLine selects the session lines of the MDS log.

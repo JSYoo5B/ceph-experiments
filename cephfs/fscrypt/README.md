@@ -5,7 +5,7 @@ disposable CephFS. It distinguishes a client that declines directory ioctls
 from one that accepts a policy and implements the key lifecycle.
 
 ```sh
-go run ./cmd/experiment run -role observe cephfs/fscrypt
+go run ./cmd/experiment run -status observe cephfs/fscrypt
 ```
 
 ## Requirements
@@ -25,7 +25,7 @@ path. The daemons and administrative client keep their default privileges.
 ## Required and logged answers
 
 The reference platform is Linux 6.8.0 on x86-64 with the releases in
-`versions.json`. Four answers were established only there: the errno of the
+`experiment.json`. Four answers were established only there: the errno of the
 first policy query, the policy for a key that was never added, the metadata
 in the locked view and the snapshot name in the locked view. On the
 reference platform the test requires them. With another kernel, architecture

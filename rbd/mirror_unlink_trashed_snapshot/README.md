@@ -14,7 +14,7 @@ Earlier stable series lack snapshot mirroring.
 
 ## Run
 
-Run the [boundary versions](versions.json) from the repository root.
+Run the [boundary versions](experiment.json) from the repository root.
 
 ```sh
 go run ./cmd/experiment run rbd/mirror_unlink_trashed_snapshot

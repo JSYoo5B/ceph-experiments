@@ -3,28 +3,44 @@ name: Experiment
 on:
   workflow_dispatch:
     inputs:
-      name:
-        description: Experiment as <service>/<case>
+      args:
+        description: Arguments of "experiment run", such as "-tracker 75480" or "rgw/empty_sse_header"
         required: true
         type: string
-      role:
-        description: Run only the versions of this role
-        type: choice
-        default: all
-        options: [all, before, affected, fixed, observe]
-      image:
-        description: Run this image instead of the listed versions, without judging it
-        type: string
-        default: ''
 
 permissions:
   contents: read
 
 jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      names: ${{ steps.plan.outputs.names }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Select experiments
+        id: plan
+        env:
+          ARGS: ${{ inputs.args }}
+        run: |
+          read -ra args <<< "$ARGS"
+          go run ./cmd/experiment run -n "${args[@]}" > plan.txt
+          cat plan.txt
+          echo "names=$(cut -d' ' -f1 plan.txt | uniq | jq -Rnc '[inputs]')" >> "$GITHUB_OUTPUT"
+
   run:
-    name: ${{ inputs.name }}
+    needs: plan
+    name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        name: ${{ fromJSON(needs.plan.outputs.names) }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -32,14 +48,8 @@ jobs:
           go-version-file: go.mod
       - name: Run
         env:
-          NAME: ${{ inputs.name }}
-          ROLE: ${{ inputs.role }}
-          IMAGE: ${{ inputs.image }}
+          ARGS: ${{ inputs.args }}
+          NAME: ${{ matrix.name }}
         run: |
-          args=()
-          if [ -n "$IMAGE" ]; then
-            args+=(-image "$IMAGE")
-          elif [ "$ROLE" != all ]; then
-            args+=(-role "$ROLE")
-          fi
-          go run ./cmd/experiment run "${args[@]}" "$NAME"
+          read -ra args <<< "$ARGS"
+          go run ./cmd/experiment run -only "$NAME" "${args[@]}"

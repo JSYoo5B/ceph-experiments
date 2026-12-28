@@ -1,0 +1,18 @@
+{
+  "title": "Default retention across RGW zones",
+  "timeout": "30m",
+  "defects": [
+    {
+      "untracked": "Tentacle 20.2.5 contains the correction. Its tracker number is not established.",
+      "versions": {
+        "19.2.5": "affected",
+        "20.2.4": "affected",
+        "20.2.5": "fixed",
+        "21.2.0": "fixed"
+      },
+      "unavailable": {
+        "before": "Object lock already lacked JSON transfer in Nautilus v14.2.5. Earlier Nautilus releases through v14.2.4 lack the bucket object lock field needed to apply the rule."
+      }
+    }
+  ]
+}

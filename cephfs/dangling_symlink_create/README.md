@@ -21,7 +21,7 @@ symlink shows the defect.
 [v19.2.2](https://github.com/ceph/ceph/blob/v19.2.2/src/client/Client.cc)
 resolves the directory first and looks the last component up without following
 it. Later Squid, Tentacle and Umbrella releases keep the form of 19.2.3. See
-[versions.json](versions.json) for the comparison set.
+[experiment.json](experiment.json) for the comparison set.
 
 ## Running
 

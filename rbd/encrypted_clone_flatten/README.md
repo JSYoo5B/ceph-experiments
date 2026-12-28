@@ -3,7 +3,7 @@
 Run from the repository root with Go and a Linux Docker engine:
 
 ```sh
-go run ./cmd/experiment run -role observe rbd/encrypted_clone_flatten
+go run ./cmd/experiment run -status observe rbd/encrypted_clone_flatten
 ```
 
 Each run uses one Ceph image for a single-OSD cluster, an administrative

@@ -93,5 +93,5 @@ func runUserMode(t *testing.T, ctx context.Context, f *syncFixture, image, netwo
 	if err != nil {
 		t.Fatal(err)
 	}
-	experiment.Report(t, "rgw/sync_policy_translation/"+network+"/ordinary_user_denial_grant", image, symptoms)
+	experiment.ReportVariant(t, image, "ordinary_user_denial_grant", network, symptoms)
 }

@@ -328,5 +328,5 @@ func TestRGWSuspendedConditionalWrites(t *testing.T) {
 	if t.Failed() {
 		return
 	}
-	experiment.Report(t, "rgw/suspended_conditional_writes", image, symptoms)
+	experiment.Report(t, image, "", symptoms)
 }

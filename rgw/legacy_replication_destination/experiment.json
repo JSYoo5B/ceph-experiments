@@ -1,0 +1,14 @@
+{
+  "title": "Reading a replication destination written by Squid",
+  "timeout": "20m",
+  "defects": [
+    {
+      "refs": [{"tracker": 75770}],
+      "versions": {
+        "19.2.5": "before",
+        "20.2.2": "affected",
+        "20.2.3": "fixed"
+      }
+    }
+  ]
+}

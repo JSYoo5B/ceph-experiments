@@ -1,0 +1,18 @@
+{
+  "title": "Swift SLO HEAD reads every segment",
+  "timeout": "20m",
+  "defects": [
+    {
+      "untracked": "The tracker number is not established.",
+      "versions": {
+        "19.2.8": "affected",
+        "20.2.6": "affected",
+        "21.2.2": "affected"
+      },
+      "unavailable": {
+        "before": "v10.0.1 lacks Swift SLO creation and retrieval. v10.0.2 introduced them with unconditional segment iteration, so there is no earlier SLO HEAD to compare.",
+        "fixed": "No correction found through Squid 19.2.8, Tentacle 20.2.6 or Umbrella 21.2.2. All three still iterate SLO parts before the no-data exit."
+      }
+    }
+  ]
+}

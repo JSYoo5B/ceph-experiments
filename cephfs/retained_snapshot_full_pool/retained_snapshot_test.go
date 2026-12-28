@@ -303,7 +303,7 @@ func TestCephFSRetainedSnapshotRemovalOnAFullPool(t *testing.T) {
 		}
 	}
 	// An inconsistent subvolume goes with the disposable cluster.
-	experiment.Report(t, "cephfs/retained_snapshot_full_pool", image, symptoms)
+	experiment.Report(t, image, "", symptoms)
 }
 
 // waitFullMap waits until every pool of the cluster carries the full flag and

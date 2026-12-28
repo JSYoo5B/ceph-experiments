@@ -247,5 +247,5 @@ func TestRGWPostUploadUsageBytesReceived(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	experiment.Report(t, "rgw/post_usage_bytes_received", image, symptoms)
+	experiment.Report(t, image, "", symptoms)
 }

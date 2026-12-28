@@ -18,7 +18,7 @@ There is no known earlier unaffected version of this SigV4 scenario.
 In `src/rgw/rgw_rest_s3.cc`, the v11.2.1 form policy handler requires
 `AWSAccessKeyId` and `signature`. The v12.2.0 handler accepts SigV4 but
 the boundary reader already omits the accounting switch. See
-[versions.json](versions.json) for the Reef, Squid, Tentacle and Umbrella
+[experiment.json](experiment.json) for the Reef, Squid, Tentacle and Umbrella
 comparison.
 
 ## Reading the counters

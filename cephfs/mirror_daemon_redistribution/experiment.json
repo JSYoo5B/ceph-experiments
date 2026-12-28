@@ -1,0 +1,20 @@
+{
+  "title": "CephFS mirror directory redistribution when a daemon joins",
+  "timeout": "50m",
+  "variants": ["bridge", "host"],
+  "defects": [
+    {
+      "untracked": "Ceph main contains a correction. Its tracker number is not established.",
+      "versions": {
+        "16.2.6": "before",
+        "16.2.7": "affected",
+        "19.2.8": "affected",
+        "20.2.6": "affected",
+        "21.2.2": "affected"
+      },
+      "unavailable": {
+        "fixed": "The latest Squid, Tentacle and Umbrella releases still index DirectoryState as a dictionary. No released correction is available for comparison."
+      }
+    }
+  ]
+}

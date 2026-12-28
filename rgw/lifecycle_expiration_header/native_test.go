@@ -242,5 +242,5 @@ func TestRGWLifecycleExpirationHeader(t *testing.T) {
 	if t.Failed() {
 		return
 	}
-	experiment.Report(t, "rgw/lifecycle_expiration_header", image, symptoms)
+	experiment.Report(t, image, "", symptoms)
 }

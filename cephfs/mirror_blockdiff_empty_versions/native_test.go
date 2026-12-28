@@ -231,7 +231,7 @@ func TestCephFSMirrorBlockdiffAcrossEmptyObjectVersions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	experiment.Report(t, "cephfs/mirror_blockdiff_empty_versions", image, symptoms)
+	experiment.Report(t, image, "", symptoms)
 }
 
 // site is one cluster with its client container and its filesystem.

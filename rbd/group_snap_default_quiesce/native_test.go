@@ -27,7 +27,7 @@ func TestGroupSnapDefaultQuiesce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	experiment.Report(t, "rbd/group_snap_default_quiesce", image, symptoms)
+	experiment.Report(t, image, "", symptoms)
 }
 
 func judgeQuiesce(events map[string][]string) ([]string, error) {

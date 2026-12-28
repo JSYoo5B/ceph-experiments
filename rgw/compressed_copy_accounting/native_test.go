@@ -267,7 +267,7 @@ func TestRGWCompressedCopyAccounting(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	experiment.Report(t, "rgw/compressed_copy_accounting", image, symptoms)
+	experiment.Report(t, image, "", symptoms)
 }
 
 // judgeCopy accepts only a consistent logical size or the compressed

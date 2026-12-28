@@ -1,61 +1,116 @@
 package experiment
 
 import (
-	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
 
-func TestParseResults(t *testing.T) {
-	log := "=== RUN\n    x_test.go:1: " + resultLine("a/one", "img", Reproduced, []string{"result=NOT_REPRODUCED "}) +
-		"\n    x_test.go:2: " + resultLine("a/two", "img", NotReproduced, nil) + "\nPASS\n"
-	got, err := ParseResults(log)
-	want := map[string]Result{"a/one": Reproduced, "a/two": NotReproduced}
-	if err != nil || !maps.Equal(got, want) {
+func TestParseFindings(t *testing.T) {
+	one := Finding{Defect: "one", Result: Reproduced, Image: "img", Symptoms: []string{"line\nbreak " + linePrefix + "<x>"}}
+	two := Finding{Defect: "two", Variant: "host", Result: NotReproduced, Image: "img"}
+	log := "=== RUN\n    x_test.go:2: " + two.line() + "\n    x_test.go:1: " + one.line() + "\nPASS\n"
+	got, err := ParseFindings(log)
+	if want := []Finding{one, two}; err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v, %v", got, err)
 	}
-	if _, err := ParseResults(log + resultLine("a/one", "img", NotReproduced, nil) + "\n"); err == nil {
-		t.Fatal("accepted contradictory results")
+	one.Result = NotReproduced
+	if _, err := ParseFindings(log + one.line() + "\n"); err == nil {
+		t.Error("accepted contradictory results")
+	}
+	if _, err := ParseFindings(linePrefix + "{\n"); err == nil {
+		t.Error("accepted a broken result line")
 	}
 }
 
+func testCase() Case {
+	return Case{"rgw/x", Manifest{Variants: []string{"bridge", "host"}, Defects: []Defect{
+		{Name: "a", Refs: []Ref{{Tracker: 1}, {Tracker: 2, Relation: "backport", Release: "squid"}},
+			Versions: map[string]Status{"19.2.10": Fixed, "19.2.9": Affected}},
+		{Name: "b", Refs: []Ref{{Tracker: 2}}, Optional: "depends on timing", Versions: map[string]Status{"19.2.9": Before}},
+	}}}
+}
+
 func TestCheck(t *testing.T) {
-	run := Run{Want: map[string]Result{"a": Reproduced, "b": NotReproduced}}
+	finding := func(defect, variant string, result Result) Finding {
+		return Finding{Defect: defect, Variant: variant, Result: result}
+	}
+	bridge, host := finding("a", "bridge", Reproduced), finding("a", "host", Reproduced)
 	for name, tc := range map[string]struct {
-		results map[string]Result
-		reasons int
+		version  string
+		findings []Finding
+		reasons  int
 	}{
-		"met":        {map[string]Result{"a": Reproduced, "b": NotReproduced}, 0},
-		"undeclared": {map[string]Result{"a": Reproduced, "b": NotReproduced, "c": Reproduced}, 0},
-		"mismatch":   {map[string]Result{"a": NotReproduced, "b": NotReproduced}, 1},
-		"none":       {nil, 2},
+		"met":                {"19.2.9", []Finding{bridge, host, finding("b", "host", NotReproduced)}, 0},
+		"optional missing":   {"19.2.9", []Finding{bridge, host}, 0},
+		"optional wrong":     {"19.2.9", []Finding{bridge, host, finding("b", "host", Reproduced)}, 1},
+		"variant missing":    {"19.2.9", []Finding{bridge}, 1},
+		"wrong":              {"19.2.10", []Finding{bridge, host}, 2},
+		"none":               {"19.2.9", nil, 2},
+		"unknown version":    {"20.2.0", []Finding{bridge}, 0},
+		"undeclared defect":  {"20.2.0", []Finding{finding("c", "host", Reproduced)}, 1},
+		"undeclared variant": {"20.2.0", []Finding{finding("a", "", Reproduced)}, 1},
 	} {
-		if got := run.Check(tc.results); len(got) != tc.reasons {
+		if got := testCase().Check(tc.version, tc.findings); len(got) != tc.reasons {
 			t.Errorf("%s: %v", name, got)
 		}
 	}
 }
 
-func TestLoadValidates(t *testing.T) {
-	const affected = `{"role":"affected","image":"i1","want":{"a":"REPRODUCED"}}`
-	const fixed = `{"role":"fixed","image":"i2","want":{"a":"NOT_REPRODUCED"}}`
-	const noBefore = `"unavailable":{"before":"in every release"}`
-	for name, tc := range map[string]struct{ json, want string }{
-		"comparison":           {`{"timeout":"20m","runs":[` + affected + `,` + fixed + `],` + noBefore + `}`, ""},
-		"observe":              {`{"timeout":"20m","runs":[{"role":"observe","image":"i1"}]}`, ""},
-		"missing role":         {`{"timeout":"20m","runs":[` + affected + `],` + noBefore + `}`, "role fixed has neither"},
-		"unavailable with run": {`{"timeout":"20m","runs":[` + affected + `,` + fixed + `],"unavailable":{"before":"x","fixed":"x"}}`, "also unavailable"},
-		"repeated image":       {`{"timeout":"20m","runs":[` + affected + `,` + affected + `]}`, "repeated"},
-		"no reproduction":      {`{"timeout":"20m","runs":[{"role":"affected","image":"i","want":{"a":"NOT_REPRODUCED"}}]}`, "reproduces nothing"},
-		"no want":              {`{"timeout":"20m","runs":[{"role":"fixed","image":"i"}]}`, "no want"},
-		"mixed observe":        {`{"timeout":"20m","runs":[` + affected + `,{"role":"observe","image":"i2"}]}`, "does not mix"},
-		"unknown field":        {`{"timeout":"20m","run":[]}`, "unknown field"},
-		"bad timeout":          {`{"timeout":"soon","runs":[` + affected + `]}`, "positive duration"},
-		"trailing data":        {`{"timeout":"20m","runs":[{"role":"observe","image":"i1"}]} {}`, "data after"},
+// TestRows selects by every indexed field.
+func TestRows(t *testing.T) {
+	for name, tc := range map[string]struct {
+		filter Filter
+		want   string
+	}{
+		"all in version order":  {Filter{}, "a@19.2.9 a@19.2.10 b@19.2.9"},
+		"name":                  {Filter{Names: []string{"rgw/x"}}, "a@19.2.9 a@19.2.10 b@19.2.9"},
+		"other name":            {Filter{Names: []string{"rgw/y"}}, ""},
+		"service":               {Filter{Service: "rgw"}, "a@19.2.9 a@19.2.10 b@19.2.9"},
+		"service prefix":        {Filter{Service: "rg"}, ""},
+		"tracker":               {Filter{Tracker: 1}, "a@19.2.9 a@19.2.10"},
+		"tracker of two":        {Filter{Tracker: 2}, "a@19.2.9 a@19.2.10 b@19.2.9"},
+		"version":               {Filter{Version: "19.2.9"}, "a@19.2.9 b@19.2.9"},
+		"status":                {Filter{Status: Fixed}, "a@19.2.10"},
+		"version and status":    {Filter{Version: "19.2.9", Status: Before}, "b@19.2.9"},
+		"tracker and no status": {Filter{Tracker: 1, Status: Before}, ""},
 	} {
-		path := filepath.Join(t.TempDir(), "versions.json")
+		var got []string
+		for _, r := range testCase().Rows(tc.filter) {
+			got = append(got, r.Defect+"@"+r.Version)
+		}
+		if strings.Join(got, " ") != tc.want {
+			t.Errorf("%s: %v, want %s", name, got, tc.want)
+		}
+	}
+}
+
+func TestLoadValidates(t *testing.T) {
+	manifest := func(rest string) string { return `{"title":"t","timeout":"20m",` + rest + `}` }
+	const ref = `"refs":[{"tracker":1}]`
+	const compared = `"versions":{"19.2.0":"affected","19.2.1":"fixed"},"unavailable":{"before":"in every release"}`
+	defect := func(fields string) string { return manifest(`"defects":[{` + fields + `}]`) }
+	for name, tc := range map[string]struct{ json, want string }{
+		"comparison":           {defect(ref + "," + compared), ""},
+		"untracked":            {defect(`"untracked":"none known",` + compared), ""},
+		"observe":              {manifest(`"observe":["19.2.0"]`), ""},
+		"no reference":         {defect(compared), "either refs or"},
+		"no versions":          {manifest(`"variants":["host"]`), "either defects or observe"},
+		"mixed observe":        {manifest(`"observe":["19.2.0"],"defects":[{` + ref + "," + compared + `}]`), "either defects or observe"},
+		"missing status":       {defect(ref + `,"versions":{"19.2.0":"affected"},"unavailable":{"before":"x"}`), "status fixed has neither"},
+		"unavailable with run": {defect(ref + `,"versions":{"19.2.0":"affected","19.2.1":"fixed"},"unavailable":{"before":"x","fixed":"x"}`), "also unavailable"},
+		"image as version":     {defect(ref + `,"versions":{"v19.2.0":"affected"}`), "malformed version"},
+		"unknown status":       {defect(ref + `,"versions":{"19.2.0":"broken"}`), "unknown status"},
+		"unnamed among two":    {manifest(`"defects":[{` + ref + "," + compared + `},{"name":"b","title":"b",` + ref + "," + compared + `}]`), "needs a name"},
+		"repeated tracker":     {defect(`"refs":[{"tracker":1},{"tracker":1}],` + compared), "repeated"},
+		"backport of nothing":  {defect(`"refs":[{"tracker":1,"relation":"backport"}],` + compared), "needs its release"},
+		"unknown field":        {manifest(`"runs":[]`), "unknown field"},
+		"bad timeout":          {`{"title":"t","timeout":"soon","observe":["19.2.0"]}`, "positive duration"},
+		"trailing data":        {manifest(`"observe":["19.2.0"]`) + ` {}`, "data after"},
+	} {
+		path := filepath.Join(t.TempDir(), ManifestName)
 		if err := os.WriteFile(path, []byte(tc.json), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -69,20 +124,21 @@ func TestLoadValidates(t *testing.T) {
 // TestRepositoryExperiments requires a manual and a valid manifest in every
 // experiment directory.
 func TestRepositoryExperiments(t *testing.T) {
-	var dirs []string
-	for _, service := range []string{"cephfs", "mgr", "mon", "rbd", "rgw"} {
-		found, err := filepath.Glob("../../" + service + "/*")
-		if err != nil || len(found) == 0 {
-			t.Fatalf("%s: %v, %v", service, found, err)
-		}
-		dirs = append(dirs, found...)
+	const root = "../.."
+	if _, err := Open(root); err != nil {
+		t.Fatal(err)
 	}
-	for _, dir := range dirs {
-		if _, err := Load(filepath.Join(dir, "versions.json")); err != nil {
-			t.Error(err)
+	for _, service := range []string{"cephfs", "mgr", "mon", "rbd", "rgw"} {
+		dirs, err := filepath.Glob(filepath.Join(root, service, "*"))
+		if err != nil || len(dirs) == 0 {
+			t.Fatalf("%s: %v, %v", service, dirs, err)
 		}
-		if _, err := os.Stat(filepath.Join(dir, "README.md")); err != nil {
-			t.Error(err)
+		for _, dir := range dirs {
+			for _, file := range []string{ManifestName, "README.md"} {
+				if _, err := os.Stat(filepath.Join(dir, file)); err != nil {
+					t.Error(err)
+				}
+			}
 		}
 	}
 }

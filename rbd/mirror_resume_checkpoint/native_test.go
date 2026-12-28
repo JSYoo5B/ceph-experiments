@@ -183,7 +183,7 @@ func TestRBDMirrorResumedCopyRecopiesCheckpointObject(t *testing.T) {
 	}
 	defer func() {
 		if !t.Failed() {
-			experiment.Report(t, "rbd/mirror_resume_checkpoint", image, symptoms)
+			experiment.Report(t, image, "", symptoms)
 		}
 	}()
 	if len(symptoms) > 0 {

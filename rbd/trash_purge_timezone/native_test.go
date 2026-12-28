@@ -164,7 +164,7 @@ func TestRBDTrashPurgeCutoffAcrossClientTimezones(t *testing.T) {
 			symptoms = append(symptoms, fmt.Sprintf("%s retained the set for a %+d h shift", zone.name, -zone.offset/3600))
 		}
 	}
-	experiment.Report(t, "rbd/trash_purge_timezone", image, symptoms)
+	experiment.Report(t, image, "", symptoms)
 }
 
 func trashPurgePool(zone string) string { return "tc-trash-purge-" + zone }

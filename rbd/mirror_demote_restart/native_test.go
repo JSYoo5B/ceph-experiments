@@ -164,9 +164,9 @@ func TestRBDMirrorDemotionResumesAfterReceiverRestart(t *testing.T) {
 		if t.Failed() {
 			return
 		}
-		experiment.Report(t, "rbd/mirror_demote_restart/demotion-resume", image, resumeSymptoms)
+		experiment.Report(t, image, "demotion-resume", resumeSymptoms)
 		if resumedCopy && interrupted {
-			experiment.Report(t, "rbd/mirror_demote_restart/resumed-bytes", image, bytesSymptoms)
+			experiment.Report(t, image, "resumed-bytes", bytesSymptoms)
 		}
 	}()
 	if !resumedCopy {

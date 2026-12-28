@@ -1,0 +1,34 @@
+{
+  "title": "Restarting an RBD mirror receiver during demotion",
+  "timeout": "30m",
+  "defects": [
+    {
+      "name": "demotion-resume",
+      "title": "A restarted receiver never completes a demotion snapshot",
+      "refs": [{"tracker": 73528}],
+      "versions": {
+        "19.2.3": "affected",
+        "19.2.4": "fixed",
+        "20.2.0": "affected",
+        "20.2.1": "fixed"
+      },
+      "unavailable": {
+        "before": "Octopus v15.2.0, the first stable release with snapshot mirroring, marks non-primary demotions orphaned without checking completion. Earlier series lack snapshot mirroring."
+      }
+    },
+    {
+      "name": "resumed-bytes",
+      "title": "The checkpoint object keeps its previous bytes after a restart",
+      "untracked": "No tracker entry is known for this defect.",
+      "optional": "The result needs a receiver that was stopped at a usable checkpoint, which a run cannot force.",
+      "versions": {
+        "19.2.4": "affected",
+        "20.2.1": "affected"
+      },
+      "unavailable": {
+        "before": "Octopus v15.2.0, the first stable release with snapshot mirroring, already saves a count and resumes at the next index. Earlier series lack snapshot mirroring.",
+        "fixed": "No corrected release is known in the Squid, Tentacle or Umbrella stable series."
+      }
+    }
+  ]
+}

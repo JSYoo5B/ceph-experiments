@@ -16,7 +16,7 @@ and GET still contain the entire file. Compare `RGWCopyObjDPF` in
 v20.2.4 and v20.2.5. The correction passes the logical source size into
 the copy. It applies to new copies in Tentacle 20.2.5 and Umbrella 21.2.0.
 
-[versions.json](versions.json) covers the affected Tentacle releases and
+[experiment.json](experiment.json) covers the affected Tentacle releases and
 the correction. A release that preserves source compression when copying
 to COLD cannot exercise this path.
 

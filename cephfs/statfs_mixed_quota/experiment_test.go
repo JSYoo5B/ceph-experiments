@@ -177,5 +177,5 @@ func TestCephFSStatfsWithNestedByteAndFileQuotas(t *testing.T) {
 	if t.Failed() {
 		return
 	}
-	experiment.Report(t, "cephfs/statfs_mixed_quota", image, symptoms)
+	experiment.Report(t, image, "", symptoms)
 }

@@ -27,7 +27,7 @@ func TestDiscoveryTrashScheduleBoundary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	experiment.Report(t, "rbd/schedule_remove", image, symptoms)
+	experiment.Report(t, image, "", symptoms)
 }
 
 // Both handlers use the same parser. Require all four empty-policy

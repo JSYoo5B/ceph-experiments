@@ -16,7 +16,7 @@ in `src/rgw/rgw_rest_swift.cc` and
 [`src/rgw/rgw_op.cc`](https://github.com/ceph/ceph/blob/v10.0.2/src/rgw/rgw_op.cc#L979).
 Earlier code cannot create the SLO required by this test. The same
 unguarded iteration remains in Squid, Tentacle and Umbrella.
-See [versions.json](versions.json) for the exact comparison and missing roles.
+See [experiment.json](experiment.json) for the exact comparison and missing roles.
 
 ## Run
 

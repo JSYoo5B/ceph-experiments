@@ -278,7 +278,7 @@ func TestPGMergeWithPrimaryOverride(t *testing.T) {
 	if t.Failed() {
 		return
 	}
-	experiment.Report(t, "mgr/pg_merge_primary_override", image, symptoms)
+	experiment.Report(t, image, "", symptoms)
 }
 
 // mergeRequireBytes requires that every object of pool reads back the bytes

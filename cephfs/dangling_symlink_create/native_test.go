@@ -215,5 +215,5 @@ func TestCephFSCreateAtADanglingSymlink(t *testing.T) {
 	if t.Failed() {
 		return
 	}
-	experiment.Report(t, "cephfs/dangling_symlink_create", image, symptoms)
+	experiment.Report(t, image, "", symptoms)
 }

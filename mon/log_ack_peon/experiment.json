@@ -1,0 +1,23 @@
+{
+  "title": "Cluster log acknowledgements through a peon",
+  "timeout": "20m",
+  "defects": [
+    {
+      "refs": [{"tracker": 81604}, {"tracker": 81511, "relation": "duplicate"}, {"tracker": 70380, "relation": "introduced-by", "release": "squid"}],
+      "versions": {
+        "19.2.2": "before",
+        "19.2.3": "affected",
+        "19.2.5": "affected",
+        "19.2.8": "affected",
+        "20.2.0": "affected",
+        "20.2.4": "affected",
+        "20.2.6": "affected",
+        "21.2.0": "affected",
+        "21.2.2": "affected"
+      },
+      "unavailable": {
+        "fixed": "No released correction identified. Squid 19.2.8, Tentacle 20.2.6 and Umbrella 21.2.2 still call no_reply for new entries in src/mon/LogMonitor.cc."
+      }
+    }
+  ]
+}

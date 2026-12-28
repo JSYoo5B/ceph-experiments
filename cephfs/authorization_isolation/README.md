@@ -15,7 +15,7 @@ defects in that isolation. Each has its own result.
 | `snapshot-of-a-deleted-directory` | before 19.2.3 | 19.2.3 |
 | `same-named-subvolumes` | before 19.2.4 | 19.2.4 |
 
-`versions.json` runs the release on each side of every boundary and Tentacle
+`experiment.json` runs the release on each side of every boundary and Tentacle
 20.2.4, which has all three corrections. An image is `affected` while it has
 at least one of the defects. No version from before the defects is known:
 

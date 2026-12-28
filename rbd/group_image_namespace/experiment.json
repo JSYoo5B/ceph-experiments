@@ -1,0 +1,34 @@
+{
+  "title": "Namespace selection in RBD group membership commands",
+  "timeout": "20m",
+  "defects": [
+    {
+      "name": "add",
+      "title": "Group image add ignores the prefixed namespace options",
+      "refs": [{"tracker": 69324}],
+      "versions": {
+        "18.2.4": "affected",
+        "18.2.5": "fixed",
+        "19.2.0": "affected",
+        "19.2.1": "fixed"
+      },
+      "unavailable": {
+        "before": "The prefixed options already used the generic namespace lookup when introduced. Earlier CLIs lack the group and image namespace options required for both operations."
+      }
+    },
+    {
+      "name": "remove",
+      "title": "Group image remove ignores the prefixed namespace options",
+      "refs": [{"tracker": 69324}],
+      "versions": {
+        "18.2.4": "affected",
+        "18.2.5": "fixed",
+        "19.2.0": "affected",
+        "19.2.1": "fixed"
+      },
+      "unavailable": {
+        "before": "The prefixed options already used the generic namespace lookup when introduced. Earlier CLIs lack the group and image namespace options required for both operations."
+      }
+    }
+  ]
+}

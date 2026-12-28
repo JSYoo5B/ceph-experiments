@@ -292,5 +292,5 @@ func TestRGWEmptySSEHeader(t *testing.T) {
 	if t.Failed() {
 		return
 	}
-	experiment.Report(t, "rgw/empty_sse_header", image, symptoms)
+	experiment.Report(t, image, "", symptoms)
 }

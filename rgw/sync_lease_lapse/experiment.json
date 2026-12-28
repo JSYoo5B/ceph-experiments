@@ -1,0 +1,19 @@
+{
+  "title": "RGW data sync after a lease expires during a read",
+  "timeout": "40m",
+  "defects": [
+    {
+      "untracked": "No tracker entry is known for this defect.",
+      "versions": {
+        "18.2.8": "before",
+        "19.2.0": "affected",
+        "19.2.8": "affected",
+        "20.2.6": "affected",
+        "21.2.2": "affected"
+      },
+      "unavailable": {
+        "fixed": "Squid v19.2.8, Tentacle v20.2.6 and Umbrella v21.2.2 still advance the in-memory marker after breaking out of the entry loop on lease loss. No corrected release was found."
+      }
+    }
+  ]
+}

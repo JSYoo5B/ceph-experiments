@@ -144,7 +144,7 @@ func TestMONLogAckThroughPeon(t *testing.T) {
 	if verdictErr != nil {
 		t.Fatal(verdictErr)
 	}
-	experiment.Report(t, "mon/log_ack_peon", image, symptoms)
+	experiment.Report(t, image, "", symptoms)
 }
 
 // arrangeLogAckSessions waits for a stable three-MON quorum whose OSD

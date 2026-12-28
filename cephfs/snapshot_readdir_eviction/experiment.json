@@ -1,0 +1,18 @@
+{
+  "title": "Snapshot directory consistency across client cache eviction",
+  "timeout": "20m",
+  "defects": [
+    {
+      "refs": [{"tracker": 82652}],
+      "versions": {
+        "19.2.8": "affected",
+        "20.2.6": "affected",
+        "21.2.2": "affected"
+      },
+      "unavailable": {
+        "before": "The inode-only fallback and readdir path reconstruction already coexist in v0.94.10 (src/client/Inode.cc and Client.cc), long before the named mount and get_instance_id Python APIs missing even in v13.2.10. No earlier runnable baseline is known.",
+        "fixed": "The newest checked Squid, Tentacle and Umbrella releases (19.2.8, 20.2.6 and 21.2.2) all reproduce the defect."
+      }
+    }
+  ]
+}

@@ -15,41 +15,55 @@ and fixed versions, measured results and open questions. Then add
 - A failed setup, condition, control or trigger fails the test. An observation
   that could not be made is a failure too, never an absent symptom.
 - After everything held, `experiment.Report` prints one result per
-  independently evaluated defect. It takes the observed symptoms, and an empty
-  list means `NOT_REPRODUCED`. The name is the directory, followed by
-  `/<defect>` when there are several.
+  independently evaluated defect. It takes the defect's name in
+  `experiment.json` and the observed symptoms. An empty list means
+  `NOT_REPRODUCED`. `experiment.ReportVariant` also names the variant.
 - Derive the result from what was observed, never from the version.
 - Put the judgement in a function that takes plain values and test it without
   Docker, including the observations it must refuse.
 - Remove everything the test creates, also after a failure.
 
 An experiment that records behavior without a known defect asserts the
-behavior, calls no `Report` and uses the `observe` role.
+behavior and calls no `Report`.
 
-### `versions.json`
+### `experiment.json`
 
 ```json
 {
+  "title": "What the experiment compares",
   "timeout": "20m",
-  "runs": [
-    {"role": "before", "image": "quay.io/ceph/ceph:v19.2.2", "want": {"rgw/example": "NOT_REPRODUCED"}},
-    {"role": "affected", "image": "quay.io/ceph/ceph:v20.2.4", "want": {"rgw/example": "REPRODUCED"}}
-  ],
-  "unavailable": {"fixed": "No release contains a correction."}
+  "defects": [
+    {
+      "refs": [{"tracker": 12345}, {"tracker": 12346, "relation": "backport", "release": "squid"}],
+      "versions": {"19.2.2": "before", "20.2.4": "affected"},
+      "unavailable": {"fixed": "No release contains a correction."}
+    }
+  ]
 }
 ```
 
-- `before` is a version from before the defect was introduced, `affected` has
-  it and `fixed` contains the correction. Each needs a run or a reason in
+- Each defect that is decided on its own is an entry. Several entries need a
+  `name` and a `title` each.
+- `refs` holds the Ceph tracker numbers. An entry without a `relation` reports
+  the defect itself. The others are `duplicate`, `backport`, `introduced-by`
+  and `related`. A defect without a number says why in `untracked`.
+- `versions` gives the status of each version for this defect. `before` is a
+  version from before the defect was introduced, `affected` has it and `fixed`
+  contains the correction. Each status needs a version or a reason in
   `unavailable`.
+- An `affected` version must give `REPRODUCED` and the others
+  `NOT_REPRODUCED`. If a passing run can leave the defect undecided,
+  `optional` says why.
 - Prefer the versions next to the boundary: the last one before the defect,
   the first one with it and the first one with the correction. List several
   release series when the defect spans them.
-- Use the official `quay.io/ceph/ceph:v<version>` images, so that the
-  comparison changes nothing but the Ceph version.
-- List a version only after it gave the required result in a native run.
-- `want` names every defect that the version must decide. A result that `want`
-  omits is printed and not judged.
+- List a version only after it gave the required result in a native run. Runs
+  use the official `quay.io/ceph/ceph:v<version>` image, so that the comparison
+  changes nothing but the Ceph version.
+- `variants` names the setups, such as `bridge` and `host`, that must each
+  decide every defect.
+- An experiment without a known defect lists its versions in `observe` instead
+  of `defects`.
 
 ### The manual
 

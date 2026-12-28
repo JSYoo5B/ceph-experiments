@@ -1,0 +1,18 @@
+{
+  "title": "RGW numbered reads of a multipart object that has one part",
+  "timeout": "20m",
+  "defects": [
+    {
+      "refs": [{"tracker": 66705}],
+      "versions": {
+        "18.2.8": "fixed",
+        "19.1.0": "affected",
+        "19.1.1": "fixed",
+        "19.2.0": "fixed"
+      },
+      "unavailable": {
+        "before": "Numbered reads arrived with the defect in Squid 19.1.0. Reef 18.2.7 ignores partNumber on reads, and the first Reef patch with numbered reads, 18.2.8, already has the correction (src/rgw/driver/rados/rgw_rados.cc)."
+      }
+    }
+  ]
+}

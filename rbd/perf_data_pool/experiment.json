@@ -1,0 +1,21 @@
+{
+  "title": "Filtering RBD image statistics by an EC data pool",
+  "timeout": "20m",
+  "defects": [
+    {
+      "refs": [{"tracker": 75480}],
+      "versions": {
+        "19.2.5": "affected",
+        "19.2.6": "affected",
+        "19.2.7": "fixed",
+        "20.2.4": "affected",
+        "20.2.6": "affected",
+        "21.2.0": "affected",
+        "21.2.1": "fixed"
+      },
+      "unavailable": {
+        "before": "The first Nautilus stats handler already filters on the metadata ID. Mimic lacks the command."
+      }
+    }
+  ]
+}

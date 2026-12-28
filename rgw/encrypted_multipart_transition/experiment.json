@@ -1,0 +1,18 @@
+{
+  "title": "Reading an SSE-C multipart object after lifecycle transition",
+  "timeout": "20m",
+  "defects": [
+    {
+      "refs": [{"tracker": 23264}],
+      "versions": {
+        "19.2.6": "affected",
+        "19.2.7": "fixed",
+        "20.2.1": "affected",
+        "20.2.2": "fixed"
+      },
+      "unavailable": {
+        "before": "Mimic v13.2.10 lacks the lifecycle transition. Nautilus v14.2.0 already copies objects to the new pool without preserving multipart lengths in RGWRados::transition_obj (src/rgw/rgw_rados.cc). No earlier qualifying transition is available."
+      }
+    }
+  ]
+}

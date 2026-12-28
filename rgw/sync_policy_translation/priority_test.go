@@ -124,5 +124,5 @@ func runPriority(t *testing.T, ctx context.Context, f *syncFixture, image, netwo
 	if err != nil {
 		t.Fatal(err)
 	}
-	experiment.Report(t, "rgw/sync_policy_translation/"+network+"/priority_tags_owner_class", image, symptoms)
+	experiment.ReportVariant(t, image, "priority_tags_owner_class", network, symptoms)
 }

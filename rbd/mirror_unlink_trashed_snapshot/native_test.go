@@ -154,7 +154,7 @@ func TestRBDMirrorUnlinkFromTrashedSnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatalf("verify the unlink after the later write replicated: %v", err)
 	}
-	experiment.Report(t, "rbd/mirror_unlink_trashed_snapshot", image, symptoms)
+	experiment.Report(t, image, "", symptoms)
 
 }
 

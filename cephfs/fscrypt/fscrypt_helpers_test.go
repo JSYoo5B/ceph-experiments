@@ -549,7 +549,7 @@ func (keyed fscryptEntry) checkLockedMetadata(clientPath string, locked fscryptE
 }
 
 // qualifiedView reports whether the client is one whose answers earlier runs
-// established: Linux 6.8.0 on x86-64 with a release of versions.json. Its
+// established: Linux 6.8.0 on x86-64 with a release of experiment.json. Its
 // policy query, its policy for a key never added, its locked metadata and the
 // snapshot name in its locked view are required. Any other client runs the
 // same probes, and these answers are logged without being required. release is

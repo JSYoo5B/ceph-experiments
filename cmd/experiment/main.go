@@ -1,6 +1,7 @@
-// Command experiment lists the experiments and runs one on the Ceph versions
-// of its versions.json, comparing what each run printed with what that version
-// must give. Run it from the repository root.
+// Command experiment finds experiments by service, tracker number, version and
+// status, and runs them on Ceph versions, comparing what each run printed with
+// what its experiment.json says about the version. Run it from the repository
+// root.
 package main
 
 import (
@@ -9,25 +10,35 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"maps"
 	"os"
 	"os/exec"
-	"path"
-	"path/filepath"
 	"slices"
 	"strings"
+	"text/tabwriter"
 	"time"
 
 	"github.com/JSYoo5B/ceph-experiments/internal/experiment"
 )
 
 const usage = `usage:
-  go run ./cmd/experiment list
-  go run ./cmd/experiment run [-role before|affected|fixed|observe] [-image IMAGE] NAME
+  go run ./cmd/experiment list [-q] [filters] [NAME...]
+  go run ./cmd/experiment run [-n] [-only NAME] [filters] [-image IMAGE] [NAME...]
 
-run without flags runs every version of the experiment. -role keeps the
-versions of one role. -image runs one image that needs no manifest entry and
-prints its results without judging them.
+NAME is an experiment as <service>/<case>. The filters narrow the selection:
+  -service cephfs|mgr|mon|rbd|rgw
+  -tracker NUMBER                          a Ceph tracker number
+  -version VERSION                         a Ceph version, such as 20.2.6
+  -status before|affected|fixed|observe
+
+list prints the known versions of each defect, or with -q only the names of
+the experiments.
+
+run needs a filter or a name. It runs each selected experiment on its selected
+versions. With -version it also runs experiments that do not know the version
+yet and prints their results without judging them, unless -status is given.
+-image runs any image in place of the versions, without judging it. -n prints
+the experiments and images without running them. -only NAME keeps one of the
+selected experiments, for running each on its own machine.
 `
 
 func main() {
@@ -38,106 +49,198 @@ func main() {
 }
 
 func execute(args []string) error {
-	if len(args) == 0 {
+	if len(args) == 0 || args[0] != "list" && args[0] != "run" {
 		return errors.New(usage)
 	}
-	switch args[0] {
-	case "list":
-		return list(os.Stdout)
-	case "run":
-		flags := flag.NewFlagSet("run", flag.ContinueOnError)
-		flags.Usage = func() { fmt.Fprint(os.Stderr, usage) }
-		role := flags.String("role", "", "")
-		image := flags.String("image", "", "")
-		if err := flags.Parse(args[1:]); err != nil {
-			return err
-		}
-		if flags.NArg() != 1 || *role != "" && *image != "" {
-			return errors.New(usage)
-		}
-		return run(flags.Arg(0), experiment.Role(*role), *image)
-	default:
-		return errors.New(usage)
+	var filter experiment.Filter
+	var image, only string
+	var quiet, dry bool
+	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
+	flags.Usage = func() { fmt.Fprint(os.Stderr, usage) }
+	flags.StringVar(&filter.Service, "service", "", "")
+	flags.IntVar(&filter.Tracker, "tracker", 0, "")
+	flags.StringVar(&filter.Version, "version", "", "")
+	flags.StringVar((*string)(&filter.Status), "status", "", "")
+	if args[0] == "run" {
+		flags.StringVar(&image, "image", "", "")
+		flags.BoolVar(&dry, "n", false, "")
+		flags.StringVar(&only, "only", "", "")
+	} else {
+		flags.BoolVar(&quiet, "q", false, "")
 	}
-}
+	if err := flags.Parse(args[1:]); err != nil {
+		return err
+	}
+	filter.Names = flags.Args()
+	filter.Version = strings.TrimPrefix(filter.Version, "v")
 
-func list(w io.Writer) error {
-	paths, err := filepath.Glob("*/*/versions.json")
+	cases, err := experiment.Open(".")
 	if err != nil {
 		return err
 	}
-	if len(paths) == 0 {
-		return errors.New("no experiments here; run from the repository root")
-	}
-	for _, manifest := range paths {
-		m, err := experiment.Load(manifest)
-		if err != nil {
-			return err
-		}
-		fmt.Fprintln(w, filepath.ToSlash(filepath.Dir(manifest)))
-		for _, r := range m.Runs {
-			fmt.Fprintf(w, "  %-9s %s\n", r.Role, r.Image)
-		}
-		for _, role := range slices.Sorted(maps.Keys(m.Unavailable)) {
-			fmt.Fprintf(w, "  %-9s none: %s\n", role, m.Unavailable[role])
+	for _, name := range filter.Names {
+		if !slices.ContainsFunc(cases, func(c experiment.Case) bool { return c.ID == name }) {
+			return fmt.Errorf("no experiment %q", name)
 		}
 	}
-	return nil
+	if args[0] == "list" {
+		return list(os.Stdout, cases, filter, quiet)
+	}
+	if filter.Service == "" && filter.Tracker == 0 && filter.Version == "" && filter.Status == "" && len(filter.Names) == 0 {
+		return errors.New(usage)
+	}
+	if image != "" && (filter.Version != "" || filter.Status != "") {
+		return errors.New("-image replaces -version and -status")
+	}
+	jobs := plan(cases, filter, image)
+	if only != "" {
+		jobs = slices.DeleteFunc(jobs, func(j job) bool { return j.ID != only })
+	}
+	if len(jobs) == 0 {
+		return errors.New("nothing matches")
+	}
+	if dry {
+		for _, j := range jobs {
+			fmt.Println(j.ID, j.image)
+		}
+		return nil
+	}
+	return run(jobs)
 }
 
-func run(name string, role experiment.Role, image string) error {
-	if !filepath.IsLocal(name) || path.Clean(name) != name || strings.Count(name, "/") != 1 {
-		return fmt.Errorf("invalid experiment name %q, want <service>/<case>", name)
-	}
-	m, err := experiment.Load(filepath.Join(name, "versions.json"))
-	if err != nil {
-		return err
-	}
-	runs := m.Runs
-	switch {
-	case image != "":
-		runs = []experiment.Run{{Image: image}}
-	case role != "":
-		runs = slices.DeleteFunc(slices.Clone(runs), func(r experiment.Run) bool { return r.Role != role })
-		if len(runs) == 0 {
-			return fmt.Errorf("%s has no %s version", name, role)
+// list prints one line for each defect with the selected versions by status.
+func list(w io.Writer, cases []experiment.Case, filter experiment.Filter, quiet bool) error {
+	table := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	found := false
+	for _, c := range cases {
+		rows := c.Rows(filter)
+		found = found || len(rows) > 0
+		if quiet {
+			if len(rows) > 0 {
+				fmt.Fprintln(table, c.ID)
+			}
+			continue
+		}
+		for len(rows) > 0 {
+			first := rows[0]
+			n := slices.IndexFunc(rows, func(r experiment.Row) bool { return r.Defect != first.Defect })
+			if n < 0 {
+				n = len(rows)
+			}
+			fmt.Fprintf(table, "%s\t%s\t%s\n", first.Name(), trackers(first.Refs), versions(rows[:n]))
+			rows = rows[n:]
 		}
 	}
-	rows := []string{"| Role | Image | Results | Verdict | Time |", "| --- | --- | --- | --- | --- |"}
+	if !found {
+		return errors.New("nothing matches")
+	}
+	return table.Flush()
+}
+
+func trackers(refs []experiment.Ref) string {
+	if len(refs) == 0 {
+		return "-"
+	}
+	var numbers []string
+	for _, ref := range refs {
+		numbers = append(numbers, fmt.Sprint(ref.Tracker))
+	}
+	return strings.Join(numbers, ",")
+}
+
+func versions(rows []experiment.Row) string {
+	var groups []string
+	for _, status := range []experiment.Status{experiment.Before, experiment.Affected, experiment.Fixed, experiment.Observed} {
+		var of []string
+		for _, r := range rows {
+			if r.Status == status {
+				of = append(of, r.Version)
+			}
+		}
+		if len(of) > 0 {
+			groups = append(groups, string(status)+" "+strings.Join(of, " "))
+		}
+	}
+	return strings.Join(groups, "; ")
+}
+
+// job is one experiment on one image. Version is empty for a given image.
+type job struct {
+	experiment.Case
+	version, image string
+}
+
+// judged reports whether the manifest says anything about the job's version.
+func (j job) judged() bool {
+	return j.version != "" && len(j.Rows(experiment.Filter{Version: j.version})) > 0
+}
+
+// plan returns the runs that the filter selects. A version that an experiment
+// does not know is run for it as well, unless a status is wanted.
+func plan(cases []experiment.Case, filter experiment.Filter, image string) []job {
+	var jobs []job
+	for _, c := range cases {
+		if image != "" {
+			if len(c.Rows(filter)) > 0 {
+				jobs = append(jobs, job{c, "", image})
+			}
+			continue
+		}
+		var selected []string
+		for _, r := range c.Rows(filter) {
+			selected = append(selected, r.Version)
+		}
+		if len(selected) == 0 && filter.Version != "" && filter.Status == "" {
+			any := filter
+			any.Version = ""
+			if len(c.Rows(any)) > 0 {
+				selected = append(selected, filter.Version)
+			}
+		}
+		slices.SortFunc(selected, experiment.CompareVersions)
+		for _, version := range slices.Compact(selected) {
+			jobs = append(jobs, job{c, version, experiment.OfficialImage(version)})
+		}
+	}
+	return jobs
+}
+
+func run(jobs []job) error {
+	rows := []string{"| Experiment | Image | Results | Verdict | Time |", "| --- | --- | --- | --- | --- |"}
 	failed := 0
-	for _, r := range runs {
-		fmt.Printf("== %s %s on %s\n", name, r.Role, r.Image)
+	for _, j := range jobs {
+		fmt.Printf("== %s on %s\n", j.ID, j.image)
 		start := time.Now()
-		log, testErr := goTest(name, r.Image, m.Timeout)
-		results, reasons := judge(r, log, testErr)
+		log, testErr := goTest(j)
+		findings, reasons := judge(j, log, testErr)
 		if len(reasons) > 0 {
 			failed++
 		}
-		rows = append(rows, row(r, results, reasons, time.Since(start)))
+		rows = append(rows, row(j, findings, reasons, time.Since(start)))
 	}
 	fmt.Printf("\n%s\n", strings.Join(rows, "\n"))
 	if failed > 0 {
-		return fmt.Errorf("%d of %d runs did not give the required result", failed, len(runs))
+		return fmt.Errorf("%d of %d runs did not give the required result", failed, len(jobs))
 	}
 	return nil
 }
 
-// goTest runs the experiment's package on image, streams its output and
-// returns it.
-func goTest(name, image, timeout string) (string, error) {
+// goTest runs the experiment's package on the job's image, streams its output
+// and returns it.
+func goTest(j job) (string, error) {
 	var log bytes.Buffer
-	cmd := exec.Command("go", "test", "-count=1", "-v", "-timeout", timeout, "./"+name)
-	cmd.Env = append(os.Environ(), experiment.ImageEnv+"="+image)
+	cmd := exec.Command("go", "test", "-count=1", "-v", "-timeout", j.Timeout, "./"+j.ID)
+	cmd.Env = append(os.Environ(), experiment.ImageEnv+"="+j.image)
 	cmd.Stdout = io.MultiWriter(os.Stdout, &log)
 	cmd.Stderr = cmd.Stdout
 	err := cmd.Run()
 	return log.String(), err
 }
 
-// judge returns the results of one run and why it is not the required
+// judge returns the findings of one run and why it is not the required
 // outcome. A failed or skipped test never counts, whatever it printed: its
 // conditions did not all hold.
-func judge(r experiment.Run, log string, testErr error) (map[string]experiment.Result, []string) {
+func judge(j job, log string, testErr error) ([]experiment.Finding, []string) {
 	var reasons []string
 	if testErr != nil {
 		reasons = append(reasons, "go test: "+testErr.Error())
@@ -145,24 +248,28 @@ func judge(r experiment.Run, log string, testErr error) (map[string]experiment.R
 	if strings.Contains(log, "--- SKIP:") {
 		reasons = append(reasons, "a test was skipped")
 	}
-	results, err := experiment.ParseResults(log)
+	findings, err := experiment.ParseFindings(log)
 	if err != nil {
 		reasons = append(reasons, err.Error())
 	}
-	return results, append(reasons, r.Check(results)...)
+	return findings, append(reasons, j.Check(j.version, findings)...)
 }
 
-func row(r experiment.Run, results map[string]experiment.Result, reasons []string, took time.Duration) string {
+func row(j job, findings []experiment.Finding, reasons []string, took time.Duration) string {
 	var got []string
-	for _, name := range slices.Sorted(maps.Keys(results)) {
-		got = append(got, fmt.Sprintf("`%s` %s", name, results[name]))
+	for _, f := range findings {
+		name := strings.Trim(f.Defect+"/"+f.Variant, "/")
+		if name != "" {
+			name = "`" + name + "` "
+		}
+		got = append(got, name+string(f.Result))
 	}
 	verdict := "as required"
 	switch {
 	case len(reasons) > 0:
 		verdict = strings.Join(reasons, "; ")
-	case r.Role == "":
+	case !j.judged():
 		verdict = "not judged"
 	}
-	return fmt.Sprintf("| %s | `%s` | %s | %s | %s |", r.Role, r.Image, strings.Join(got, "<br>"), verdict, took.Round(time.Second))
+	return fmt.Sprintf("| `%s` | `%s` | %s | %s | %s |", j.ID, j.image, strings.Join(got, "<br>"), verdict, took.Round(time.Second))
 }

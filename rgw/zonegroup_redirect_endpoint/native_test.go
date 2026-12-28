@@ -212,5 +212,5 @@ func TestMultiClusterRGWZonegroupRedirectEndpoint(t *testing.T) {
 	if t.Failed() {
 		return
 	}
-	experiment.Report(t, "rgw/zonegroup_redirect_endpoint", image, symptoms)
+	experiment.Report(t, image, "", symptoms)
 }

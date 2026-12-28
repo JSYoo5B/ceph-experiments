@@ -33,7 +33,7 @@ type fixture struct {
 // cluster. Each subtest reports its own result after its controls held.
 func TestCephFSAuthorizationIsolation(t *testing.T) {
 	image := experiment.Image(t)
-	// The go test timeout of versions.json, 20 minutes, skips every cleanup.
+	// The go test timeout of experiment.json, 20 minutes, skips every cleanup.
 	// End five minutes before it: the cleanup takes up to one minute for
 	// failure diagnostics and two for the cluster, besides the clients.
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Minute)
@@ -69,7 +69,7 @@ func TestCephFSAuthorizationIsolation(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			experiment.Report(t, "cephfs/authorization_isolation/"+defect.name, image, symptoms)
+			experiment.Report(t, image, defect.name, symptoms)
 		})
 	}
 }

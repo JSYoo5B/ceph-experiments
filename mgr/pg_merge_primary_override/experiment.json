@@ -1,0 +1,19 @@
+{
+  "title": "A primary override on the merge target can stall a PG merge",
+  "timeout": "25m",
+  "defects": [
+    {
+      "refs": [{"tracker": 76731}],
+      "versions": {
+        "19.2.6": "affected",
+        "19.2.7": "fixed",
+        "20.2.4": "affected",
+        "20.2.5": "fixed",
+        "21.2.0": "fixed"
+      },
+      "unavailable": {
+        "before": "Reef 18.0.0 lacks pg-upmap-primary. Reef 18.1.0 introduced the command when the manager already ignored primary overrides during merges."
+      }
+    }
+  ]
+}

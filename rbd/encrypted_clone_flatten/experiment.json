@@ -1,0 +1,5 @@
+{
+  "title": "Flattening and restoring a LUKS2 RBD clone",
+  "timeout": "30m",
+  "observe": ["19.2.5", "20.2.4", "21.2.0"]
+}

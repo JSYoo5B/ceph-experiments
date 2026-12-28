@@ -15,7 +15,7 @@ manifest lets RGW read the whole object. At v22.0.0 the lookup uses the
 tail placement with a fallback for older objects. This source comparison
 does not establish a runtime result for v22.0.0.
 
-[versions.json](versions.json) covers Reef, Squid, Tentacle and Umbrella.
+[experiment.json](experiment.json) covers Reef, Squid, Tentacle and Umbrella.
 Reef 18.2.7 lacks the numbered GET handler present in 18.2.8
 (`src/rgw/rgw_rest_s3.cc`). A server that ignores the part number cannot
 provide an unaffected control.

@@ -1,0 +1,19 @@
+{
+  "title": "statfs below a byte quota and a nearer file quota",
+  "timeout": "20m",
+  "defects": [
+    {
+      "untracked": "The correction is in the Tentacle 20.2.5 release notes. Its tracker number is not established.",
+      "versions": {
+        "19.2.4": "fixed",
+        "19.2.5": "fixed",
+        "20.2.1": "affected",
+        "20.2.4": "affected",
+        "20.2.5": "fixed"
+      },
+      "unavailable": {
+        "before": "v20.2.0 and v19.2.3 use mount-root statistics and cannot satisfy the path-specific quota controls. Squid v19.2.4 adds path lookup with separate quota roots already in place (src/client/Client.cc)."
+      }
+    }
+  ]
+}

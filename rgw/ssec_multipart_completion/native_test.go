@@ -371,5 +371,5 @@ func TestRGWSSECMultipartCompletion(t *testing.T) {
 	if t.Failed() {
 		return
 	}
-	experiment.Report(t, "rgw/ssec_multipart_completion", image, symptoms)
+	experiment.Report(t, image, "", symptoms)
 }

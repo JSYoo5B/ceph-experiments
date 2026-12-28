@@ -1,0 +1,18 @@
+{
+  "title": "Completing an SSE-C upload with and without a checksum",
+  "timeout": "20m",
+  "defects": [
+    {
+      "untracked": "The correction is in the Tentacle 20.2.5 release notes. Its tracker number is not established.",
+      "versions": {
+        "20.2.3": "affected",
+        "20.2.4": "affected",
+        "20.2.5": "fixed",
+        "21.2.0": "fixed"
+      },
+      "unavailable": {
+        "before": "The completion key checks added in Tentacle 20.2.3 already require the key even without a checksum. Tentacle 20.2.2 fails both the different-key and the SHA-256 omitted-key controls. Squid 19.2.5 also lacks the required checksum response."
+      }
+    }
+  ]
+}
