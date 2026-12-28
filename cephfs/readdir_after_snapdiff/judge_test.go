@@ -105,67 +105,69 @@ func describe(want, got []string) string {
 // anything: the first listing on the warm mount and the listing of a fresh
 // mount are the snapshot's names, and the snapdiff names exactly the
 // changed entry, in the second snapshot's state at least.
-func established(label string, want []string, changed string, run dirRun, fresh []dirEntry) string {
+func established(label string, want []string, changed string, run dirRun, fresh []dirEntry) error {
 	if !sameNames(want, entryNames(run.Before)) {
-		return fmt.Sprintf("condition not established: the first listing of the %s snapshot on the warm mount is not the snapshot: %s", label, describe(want, entryNames(run.Before)))
+		return fmt.Errorf("condition not established: the first listing of the %s snapshot on the warm mount is not the snapshot: %s", label, describe(want, entryNames(run.Before)))
 	}
 	if !sameNames(want, entryNames(fresh)) {
-		return fmt.Sprintf("condition not established: a fresh mount does not list the %s snapshot: %s", label, describe(want, entryNames(fresh)))
+		return fmt.Errorf("condition not established: a fresh mount does not list the %s snapshot: %s", label, describe(want, entryNames(fresh)))
 	}
 	if len(run.Diff) == 0 {
-		return fmt.Sprintf("condition not established: the snapdiff of the %s directory names no entry, want %s", label, changed)
+		return fmt.Errorf("condition not established: the snapdiff of the %s directory names no entry, want %s", label, changed)
 	}
 	for _, entry := range run.Diff {
 		if entry.Name != changed {
-			return fmt.Sprintf("condition not established: the snapdiff of the %s directory names %v, want only %s", label, run.Diff, changed)
+			return fmt.Errorf("condition not established: the snapdiff of the %s directory names %v, want only %s", label, run.Diff, changed)
 		}
 	}
-	return ""
+	return nil
 }
 
 // judgeAfterSnapdiff judges the listings of the second snapshot that the
 // warm mount read after its snapdiff. trigger is the directory whose two
 // names share a dentry hash; control is the one whose names do not. Each
-// listing must hold exactly the snapshot's names, each once.
-func judgeAfterSnapdiff(triggerNames, controlNames []string, changedTrigger, changedControl string, trigger, control dirRun, freshTrigger, freshControl []dirEntry) string {
-	for _, verdict := range []string{
+// listing must hold exactly the snapshot's names, each once. It returns a
+// symptom when only the changed name of the trigger is missing, and an error
+// when the conditions did not hold or another listing is wrong.
+func judgeAfterSnapdiff(triggerNames, controlNames []string, changedTrigger, changedControl string, trigger, control dirRun, freshTrigger, freshControl []dirEntry) ([]string, error) {
+	for _, err := range []error{
 		established("trigger", triggerNames, changedTrigger, trigger, freshTrigger),
 		established("control", controlNames, changedControl, control, freshControl),
 	} {
-		if verdict != "" {
-			return verdict
+		if err != nil {
+			return nil, err
 		}
 	}
 	// The layout that the case is about, read from the positions the
 	// client itself gave for the first listings. A position says something
 	// about a dentry hash only when it is hash-ordered.
 	if !allHashOrdered(trigger.Before) || !allHashOrdered(control.Before) {
-		return fmt.Sprintf("condition not established: the first listings are not hash-ordered, so their positions name fragments, not dentry hashes: trigger %s, control %s",
+		return nil, fmt.Errorf("condition not established: the first listings are not hash-ordered, so their positions name fragments, not dentry hashes: trigger %s, control %s",
 			positions(trigger.Before), positions(control.Before))
 	}
 	if len(trigger.Before) != 2 || trigger.Before[0].hashOf() != trigger.Before[1].hashOf() {
-		return fmt.Sprintf("condition not established: the two names of the trigger directory do not share a dentry hash: positions %s", positions(trigger.Before))
+		return nil, fmt.Errorf("condition not established: the two names of the trigger directory do not share a dentry hash: positions %s", positions(trigger.Before))
 	}
 	if trigger.Before[1].Name != changedTrigger {
-		return fmt.Sprintf("condition not established: the changed entry %s is not the second of its hash in the listing: %s", changedTrigger, positions(trigger.Before))
+		return nil, fmt.Errorf("condition not established: the changed entry %s is not the second of its hash in the listing: %s", changedTrigger, positions(trigger.Before))
 	}
 	if len(control.Before) != 2 || control.Before[0].hashOf() == control.Before[1].hashOf() {
-		return fmt.Sprintf("condition not established: the two names of the control directory share a dentry hash: positions %s", positions(control.Before))
+		return nil, fmt.Errorf("condition not established: the two names of the control directory share a dentry hash: positions %s", positions(control.Before))
 	}
 	triggerOK := sameNames(triggerNames, entryNames(trigger.After))
 	controlOK := sameNames(controlNames, entryNames(control.After))
 	switch {
 	case triggerOK && controlOK:
-		return ""
+		return nil, nil
 	case !controlOK:
-		return fmt.Sprintf("another fault: after a snapdiff the warm mount lists the control snapshot, whose names share no dentry hash, as %s (positions %s); the trigger snapshot as %s",
+		return nil, fmt.Errorf("another fault: after a snapdiff the warm mount lists the control snapshot, whose names share no dentry hash, as %s (positions %s); the trigger snapshot as %s",
 			describe(controlNames, entryNames(control.After)), positions(control.After), describe(triggerNames, entryNames(trigger.After)))
 	}
 	if len(trigger.After) != 1 || trigger.After[0].Name != trigger.Before[0].Name {
-		return fmt.Sprintf("another fault: unexpected warm listing %s", positions(trigger.After))
+		return nil, fmt.Errorf("another fault: unexpected warm listing %s", positions(trigger.After))
 	}
-	return fmt.Sprintf("observed defect: after a snapdiff that named only %s, the warm mount lists the snapshot whose two names share a dentry hash as %s (positions %s, before the snapdiff %s); a fresh mount lists both names, and the control snapshot is listed in full",
-		changedTrigger, describe(triggerNames, entryNames(trigger.After)), positions(trigger.After), positions(trigger.Before))
+	return []string{fmt.Sprintf("after a snapdiff that named only %s, the warm mount lists the snapshot whose two names share a dentry hash as %s (positions %s, before the snapdiff %s); a fresh mount lists both names, and the control snapshot is listed in full",
+		changedTrigger, describe(triggerNames, entryNames(trigger.After)), positions(trigger.After), positions(trigger.Before))}, nil
 }
 
 // positions prints each entry with its next position: the hash (or, in a

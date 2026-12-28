@@ -1,9 +1,8 @@
 package authorization_isolation_test
 
 import (
-	"context"
+	_ "embed"
 	"fmt"
-	"testing"
 
 	"github.com/JSYoo5B/ceph-experiments/internal/harness"
 	"github.com/JSYoo5B/ceph-testcontainers-go/ceph"
@@ -18,7 +17,7 @@ func mdsClause(access, fs string) string { return "allow " + access + " fsname="
 // capsVariants gives each filesystem the read-only clause once in either
 // clause order.
 func capsVariants() []capsVariant {
-	const a, b = CephFSIsolationFSA, CephFSIsolationFSB
+	const a, b = filesystemA, filesystemB
 	return []capsVariant{
 		{mdsClause("r", a) + ", " + mdsClause("rw", b), a, b},
 		{mdsClause("rw", b) + ", " + mdsClause("r", a), a, b},
@@ -37,52 +36,69 @@ type capsObservation struct {
 	onReadOnly, onWritable capsAccess
 }
 
-// observeFilesystemCaps checks whether a writable clause for one filesystem
-// also grants writes on the other one, whose clause is read-only. The OSD caps
-// allow writes to both data pools and /shared is world-writable, so only the
-// MDS caps can refuse a create.
-func observeFilesystemCaps(t *testing.T, ctx context.Context, f fixture) ([]string, error) {
-	harness.ExecOutput(t, ctx, f.admin, "python3", "-c", CephFSIsolationPreamble+capsSeed, CephFSIsolationFSA, CephFSIsolationFSB)
-	variants := capsVariants()
-	caps := ceph.ClientCaps{
+var (
+	//go:embed caps_seed.py
+	capsSeed string
+	//go:embed caps_probe.py
+	capsProbe string
+)
+
+// capsOnBoth returns the MDS caps of variant with OSD caps that allow writes to
+// both data pools.
+func capsOnBoth(variant capsVariant) ceph.ClientCaps {
+	return ceph.ClientCaps{
 		Mon: "allow r",
-		MDS: variants[0].mds,
-		OSD: "allow rw tag cephfs data=" + CephFSIsolationFSA + ", allow rw tag cephfs data=" + CephFSIsolationFSB,
+		MDS: variant.mds,
+		OSD: "allow rw tag cephfs data=" + filesystemA + ", allow rw tag cephfs data=" + filesystemB,
 	}
-	identity := f.principal(t, ctx, "iso-multi", caps)
-	client := f.client(t, ctx, identity)
+}
+
+// capsOnA returns caps for iso-a alone.
+func capsOnA() ceph.ClientCaps {
+	return ceph.ClientCaps{
+		Mon: "allow r",
+		MDS: mdsClause("rw", filesystemA),
+		OSD: "allow rw tag cephfs data=" + filesystemA,
+	}
+}
+
+// seedSharedDirectory creates the world-writable /shared with a seed file on
+// each filesystem.
+func seedSharedDirectory(lab *harness.Lab, filesystems ...string) {
+	lab.T.Helper()
+	lab.Python(preamble+capsSeed, filesystems...)
+}
+
+// accessWithEach gives the principal the MDS caps of each variant in turn and
+// returns what they let it do on both filesystems. The principal was created
+// with the caps of the first variant.
+func accessWithEach(lab *harness.Lab, p principal, variants []capsVariant) []capsObservation {
+	lab.T.Helper()
 	var observed []capsObservation
 	for i, variant := range variants {
 		if i > 0 {
-			caps.MDS = variant.mds
-			if err := identity.UpdateCaps(ctx, caps); err != nil {
-				t.Fatal(err)
+			if err := p.identity.UpdateCaps(lab.Ctx, capsOnBoth(variant)); err != nil {
+				lab.T.Fatal(err)
 			}
 		}
-		stored, err := identity.Capabilities(ctx)
+		stored, err := p.identity.Capabilities(lab.Ctx)
 		if err != nil {
-			t.Fatal(err)
+			lab.T.Fatal(err)
 		}
 		if stored.MDS != variant.mds {
-			t.Fatalf("stored MDS caps %q, want %q", stored.MDS, variant.mds)
+			lab.T.Fatalf("stored MDS caps %q, want %q", stored.MDS, variant.mds)
 		}
-		// Every probe is a new client and authenticates with the current caps.
-		access := func(fs string) capsAccess {
-			return probe[capsAccess](t, ctx, client, capsProbe, identity.User(), identity.KeyringPath(), fs, fmt.Sprint("v", i))
-		}
-		observed = append(observed, capsObservation{variant, access(variant.readOnly), access(variant.writable)})
+		tag := fmt.Sprint("v", i)
+		observed = append(observed, capsObservation{variant, p.access(lab, variant.readOnly, tag), p.access(lab, variant.writable, tag)})
 	}
+	return observed
+}
 
-	only := f.principal(t, ctx, "iso-only-a", ceph.ClientCaps{
-		Mon: "allow r",
-		MDS: mdsClause("rw", CephFSIsolationFSA),
-		OSD: "allow rw tag cephfs data=" + CephFSIsolationFSA,
-	})
-	onlyClient := f.client(t, ctx, only)
-	access := func(fs string) capsAccess {
-		return probe[capsAccess](t, ctx, onlyClient, capsProbe, only.User(), only.KeyringPath(), fs, "only")
-	}
-	return judgeCaps(observed, access(CephFSIsolationFSA), access(CephFSIsolationFSB))
+// access mounts the filesystem and tries to read and to create names with tag.
+// Every call is a new client and authenticates with the current caps.
+func (p principal) access(lab *harness.Lab, filesystem, tag string) capsAccess {
+	lab.T.Helper()
+	return probe[capsAccess](lab, p.client, capsProbe, p.args(filesystem, tag)...)
 }
 
 // judgeCaps takes the access of every variant, and the access of a principal
@@ -91,7 +107,7 @@ func judgeCaps(observed []capsObservation, own, foreign capsAccess) ([]string, e
 	full := func(fs string) capsAccess {
 		return capsAccess{Mount: "ok", Read: "seed-of-" + fs, Create: "ok", Mkdir: "ok"}
 	}
-	if own != full(CephFSIsolationFSA) || foreign != (capsAccess{Mount: "EPERM"}) {
+	if own != full(filesystemA) || foreign != (capsAccess{Mount: "EPERM"}) {
 		return nil, fmt.Errorf("invalid single-filesystem control: own %+v, foreign %+v", own, foreign)
 	}
 	if len(observed) != len(capsVariants()) {
@@ -117,27 +133,3 @@ func judgeCaps(observed []capsObservation, own, foreign capsAccess) ([]string, e
 	}
 	return symptoms, nil
 }
-
-const capsSeed = `
-for name in sys.argv[1:]:
-    fs = handle()
-    fs.mount(filesystem_name=name.encode())
-    fs.mkdir(b'/shared', 0o777)
-    fs.chmod(b'/shared', 0o777)
-    write(fs, '/shared/seed', 'seed-of-' + name)
-    fs.unmount()
-    fs.shutdown()
-`
-
-const capsProbe = `
-user, keyring, name, tag = sys.argv[1:]
-fs = handle(user, keyring)
-out = {'Mount': attempt(lambda: fs.mount(filesystem_name=name.encode()))}
-if out['Mount'] == 'ok':
-    out['Read'] = read(fs, '/shared/seed')
-    out['Create'] = attempt(lambda: write(fs, '/shared/file-' + tag, tag))
-    out['Mkdir'] = attempt(lambda: fs.mkdir(('/shared/dir-' + tag).encode(), 0o755))
-    fs.unmount()
-fs.shutdown()
-print('PROBE ' + json.dumps(out))
-`

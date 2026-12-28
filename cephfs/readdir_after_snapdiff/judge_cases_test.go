@@ -30,34 +30,36 @@ func TestJudgeAfterSnapdiff(t *testing.T) {
 	for name, test := range map[string]struct {
 		change                     func(trigger, control *dirRun)
 		freshTrigger, freshControl []dirEntry
-		want                       string
+		// symptom and fault start the only symptom and the error. Without
+		// either the listings are intact.
+		symptom, fault string
 	}{
-		"both listings intact": {want: ""},
-		"another order":        {change: func(trigger, _ *dirRun) { trigger.After = []dirEntry{triggerBoth[1], triggerBoth[0]} }, want: ""},
+		"both listings intact": {},
+		"another order":        {change: func(trigger, _ *dirRun) { trigger.After = []dirEntry{triggerBoth[1], triggerBoth[0]} }},
 		"diff names both states of the entry": {change: func(trigger, _ *dirRun) {
 			trigger.Diff = []diffEntry{{"collision_2690", 2}, {"collision_2690", 3}}
-		}, want: ""},
+		}},
 		// What Tentacle 20.2.4 returned: the changed entry is gone from
 		// the second listing of the colliding pair.
 		"second name missing": {change: func(trigger, _ *dirRun) { trigger.After = triggerBoth[:1] },
-			want: "observed defect: after a snapdiff that named only collision_2690, the warm mount lists the snapshot whose two names share a dentry hash as 1 entries [collision_2379], missing [collision_2690], more than once [], not of the snapshot [] (positions [collision_2379->7f4abf+3 (raw 0xff7f4abf0000003)], before the snapdiff [collision_2379->7f4abf+3 (raw 0xff7f4abf0000003) collision_2690->7f4abf+4 (raw 0xff7f4abf0000004)])"},
+			symptom: "after a snapdiff that named only collision_2690, the warm mount lists the snapshot whose two names share a dentry hash as 1 entries [collision_2379], missing [collision_2690], more than once [], not of the snapshot [] (positions [collision_2379->7f4abf+3 (raw 0xff7f4abf0000003)], before the snapdiff [collision_2379->7f4abf+3 (raw 0xff7f4abf0000003) collision_2690->7f4abf+4 (raw 0xff7f4abf0000004)])"},
 		"first name twice": {change: func(trigger, _ *dirRun) { trigger.After = []dirEntry{triggerBoth[0], triggerBoth[0]} },
-			want: "another fault: "},
-		"both and one again": {change: func(trigger, _ *dirRun) { trigger.After = append(triggerBoth[:2:2], triggerBoth[1]) }, want: "another fault: "},
-		"empty":              {change: func(trigger, _ *dirRun) { trigger.After = nil }, want: "another fault: "},
-		"a foreign name":     {change: func(trigger, _ *dirRun) { trigger.After = append(triggerBoth[:2:2], at("other", 1, 3)) }, want: "another fault: "},
+			fault: "another fault: "},
+		"both and one again": {change: func(trigger, _ *dirRun) { trigger.After = append(triggerBoth[:2:2], triggerBoth[1]) }, fault: "another fault: "},
+		"empty":              {change: func(trigger, _ *dirRun) { trigger.After = nil }, fault: "another fault: "},
+		"a foreign name":     {change: func(trigger, _ *dirRun) { trigger.After = append(triggerBoth[:2:2], at("other", 1, 3)) }, fault: "another fault: "},
 		// A control listing that is wrong too is not the collision's doing.
-		"control damaged as well": {change: func(trigger, control *dirRun) { trigger.After, control.After = triggerBoth[:1], controlBoth[:1] }, want: "another fault: "},
-		"control damaged alone":   {change: func(_, control *dirRun) { control.After = controlBoth[:1] }, want: "another fault: "},
+		"control damaged as well": {change: func(trigger, control *dirRun) { trigger.After, control.After = triggerBoth[:1], controlBoth[:1] }, fault: "another fault: "},
+		"control damaged alone":   {change: func(_, control *dirRun) { control.After = controlBoth[:1] }, fault: "another fault: "},
 		// Nothing is judged before the mounts, the diff and the layout are
 		// what the case is about.
-		"first listing short":         {change: func(trigger, _ *dirRun) { trigger.Before = triggerBoth[:1] }, want: "condition not established: the first listing of the trigger snapshot"},
-		"control first listing short": {change: func(_, control *dirRun) { control.Before = controlBoth[:1] }, want: "condition not established: the first listing of the control snapshot"},
-		"fresh mount short":           {freshTrigger: triggerBoth[:1], want: "condition not established: a fresh mount does not list the trigger snapshot"},
-		"fresh control short":         {freshControl: controlBoth[:1], want: "condition not established: a fresh mount does not list the control snapshot"},
-		"empty diff":                  {change: func(trigger, _ *dirRun) { trigger.Diff = nil }, want: "condition not established: the snapdiff of the trigger directory names no entry"},
-		"diff names the unchanged":    {change: func(trigger, _ *dirRun) { trigger.Diff = append(trigger.Diff, diffEntry{"collision_2379", 3}) }, want: "condition not established: the snapdiff of the trigger directory names"},
-		"control diff empty":          {change: func(_, control *dirRun) { control.Diff = nil }, want: "condition not established: the snapdiff of the control directory names no entry"},
+		"first listing short":         {change: func(trigger, _ *dirRun) { trigger.Before = triggerBoth[:1] }, fault: "condition not established: the first listing of the trigger snapshot"},
+		"control first listing short": {change: func(_, control *dirRun) { control.Before = controlBoth[:1] }, fault: "condition not established: the first listing of the control snapshot"},
+		"fresh mount short":           {freshTrigger: triggerBoth[:1], fault: "condition not established: a fresh mount does not list the trigger snapshot"},
+		"fresh control short":         {freshControl: controlBoth[:1], fault: "condition not established: a fresh mount does not list the control snapshot"},
+		"empty diff":                  {change: func(trigger, _ *dirRun) { trigger.Diff = nil }, fault: "condition not established: the snapdiff of the trigger directory names no entry"},
+		"diff names the unchanged":    {change: func(trigger, _ *dirRun) { trigger.Diff = append(trigger.Diff, diffEntry{"collision_2379", 3}) }, fault: "condition not established: the snapdiff of the trigger directory names"},
+		"control diff empty":          {change: func(_, control *dirRun) { control.Diff = nil }, fault: "condition not established: the snapdiff of the control directory names no entry"},
 		// Without the hash-order marker the bits above the count name the
 		// fragment. Two entries of one fragment look like a shared hash
 		// there, and must not pass as the trigger layout, whatever the
@@ -65,26 +67,26 @@ func TestJudgeAfterSnapdiff(t *testing.T) {
 		"trigger listed in fragment order": {change: func(trigger, _ *dirRun) {
 			trigger.Before = []dirEntry{inFragment("collision_2379", 0x7f4abf, 3), inFragment("collision_2690", 0x7f4abf, 4)}
 			trigger.After = trigger.Before[:1]
-		}, want: "condition not established: the first listings are not hash-ordered, so their positions name fragments, not dentry hashes: trigger [collision_2379->frag 7f4abf+3 (raw 0x7f4abf0000003) collision_2690->frag 7f4abf+4 (raw 0x7f4abf0000004)]"},
+		}, fault: "condition not established: the first listings are not hash-ordered, so their positions name fragments, not dentry hashes: trigger [collision_2379->frag 7f4abf+3 (raw 0x7f4abf0000003) collision_2690->frag 7f4abf+4 (raw 0x7f4abf0000004)]"},
 		"trigger in the leftmost fragment": {change: func(trigger, _ *dirRun) {
 			trigger.Before = []dirEntry{inFragment("collision_2379", 0, 3), inFragment("collision_2690", 0, 4)}
 			trigger.After = trigger.Before[:1]
-		}, want: "condition not established: the first listings are not hash-ordered"},
+		}, fault: "condition not established: the first listings are not hash-ordered"},
 		"one trigger entry without the marker": {change: func(trigger, _ *dirRun) {
 			trigger.Before = []dirEntry{triggerBoth[0], inFragment("collision_2690", 0x7f4abf, 4)}
-		}, want: "condition not established: the first listings are not hash-ordered"},
+		}, fault: "condition not established: the first listings are not hash-ordered"},
 		"control listed in fragment order": {change: func(_, control *dirRun) {
 			control.Before = []dirEntry{inFragment("plain_first", 1, 3), inFragment("plain_second", 2, 3)}
-		}, want: "condition not established: the first listings are not hash-ordered"},
+		}, fault: "condition not established: the first listings are not hash-ordered"},
 		"no shared hash": {change: func(trigger, _ *dirRun) {
 			trigger.Before = []dirEntry{at("collision_2379", 0x7f4abf, 3), at("collision_2690", 0x7f4ac0, 3)}
-		}, want: "condition not established: the two names of the trigger directory do not share a dentry hash"},
+		}, fault: "condition not established: the two names of the trigger directory do not share a dentry hash"},
 		"changed entry first of its hash": {change: func(trigger, _ *dirRun) {
 			trigger.Before = []dirEntry{at("collision_2690", 0x7f4abf, 3), at("collision_2379", 0x7f4abf, 4)}
-		}, want: "condition not established: the changed entry collision_2690 is not the second of its hash"},
+		}, fault: "condition not established: the changed entry collision_2690 is not the second of its hash"},
 		"control shares a hash": {change: func(_, control *dirRun) {
 			control.Before = []dirEntry{at("plain_first", 0x6769c5, 3), at("plain_second", 0x6769c5, 4)}
-		}, want: "condition not established: the two names of the control directory share a dentry hash"},
+		}, fault: "condition not established: the two names of the control directory share a dentry hash"},
 	} {
 		trigger, control := good()
 		if test.change != nil {
@@ -97,9 +99,17 @@ func TestJudgeAfterSnapdiff(t *testing.T) {
 		if freshControl == nil {
 			freshControl = controlBoth
 		}
-		got := judgeAfterSnapdiff(triggerNames, controlNames, "collision_2690", "plain_second", trigger, control, freshTrigger, freshControl)
-		if test.want == "" && got != "" || test.want != "" && !strings.HasPrefix(got, test.want) {
-			t.Errorf("%s: %q, want prefix %q", name, got, test.want)
+		symptoms, err := judgeAfterSnapdiff(triggerNames, controlNames, "collision_2690", "plain_second", trigger, control, freshTrigger, freshControl)
+		switch {
+		case test.fault != "":
+			if err == nil || !strings.HasPrefix(err.Error(), test.fault) || symptoms != nil {
+				t.Errorf("%s: symptoms %q, error %v, want the error %q", name, symptoms, err, test.fault)
+			}
+		case err != nil:
+			t.Errorf("%s: %v", name, err)
+		case test.symptom == "" && len(symptoms) != 0,
+			test.symptom != "" && (len(symptoms) != 1 || !strings.HasPrefix(symptoms[0], test.symptom)):
+			t.Errorf("%s: symptoms %q, want %q", name, symptoms, test.symptom)
 		}
 	}
 }

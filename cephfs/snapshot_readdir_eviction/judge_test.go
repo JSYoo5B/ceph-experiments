@@ -138,56 +138,56 @@ func snapshotFirstFault(want, names []string, first int) string {
 
 // judgeSnapshotListings compares the listings of a client with the default
 // cache (control) and of one with a cache of snapshotCache entries (trigger)
-// with the names of the snapshot and of the live directory. Its error
-// starts with "condition not established" when a client did not read as the
-// case requires or the trigger client kept its dentry of the snapshot, with
-// "control failed" when the control client's snapshot listing or either
-// live listing is not exact, with "another fault" when the entries the
-// trigger client read before it dropped the dentry are not distinct names of
-// the snapshot or its snapshot listing is wrong without holding a live name,
-// and with "observed defect" when the entries read after that hold live
-// names.
-func judgeSnapshotListings(want, live []string, control, trigger snapshotListing) error {
+// with the names of the snapshot and of the live directory. It returns a
+// symptom when the entries that the trigger client read after it dropped its
+// dentry of the snapshot hold live names. Its error starts with "condition not
+// established" when a client did not read as the case requires or the trigger
+// client kept its dentry of the snapshot, with "control failed" when the
+// control client's snapshot listing or either live listing is not exact, and
+// with "another fault" when the entries the trigger client read before it
+// dropped the dentry are not distinct names of the snapshot or its snapshot
+// listing is wrong without holding a live name.
+func judgeSnapshotListings(want, live []string, control, trigger snapshotListing) ([]string, error) {
 	for _, listing := range []struct {
 		name string
 		got  snapshotListing
 	}{{"control", control}, {"trigger", trigger}} {
 		if listing.got.First != snapshotFirst || listing.got.Stats != snapshotOthers || listing.got.Requests < 2 {
-			return fmt.Errorf("condition not established: the %s client read %d entries, looked up %d files elsewhere and sent %d readdir requests for the snapshot, want %d, %d and at least 2",
+			return nil, fmt.Errorf("condition not established: the %s client read %d entries, looked up %d files elsewhere and sent %d readdir requests for the snapshot, want %d, %d and at least 2",
 				listing.name, listing.got.First, listing.got.Stats, listing.got.Requests, snapshotFirst, snapshotOthers)
 		}
 	}
 	if control.Client == trigger.Client {
-		return fmt.Errorf("condition not established: both listings are of client %d", control.Client)
+		return nil, fmt.Errorf("condition not established: both listings are of client %d", control.Client)
 	}
 	if control.Cache < len(want)+snapshotOthers || control.Trimmed {
-		return fmt.Errorf("condition not established: the control client has a cache of %d entries and dropped its dentry of the snapshot: %t; want room for %d entries and the dentry kept",
+		return nil, fmt.Errorf("condition not established: the control client has a cache of %d entries and dropped its dentry of the snapshot: %t; want room for %d entries and the dentry kept",
 			control.Cache, control.Trimmed, len(want)+snapshotOthers)
 	}
 	if trigger.Cache != snapshotCache || !trigger.Trimmed {
-		return fmt.Errorf("condition not established: the trigger client has a cache of %d entries and dropped its dentry of the snapshot between the first entries and the rest: %t; want %d and the dentry dropped",
+		return nil, fmt.Errorf("condition not established: the trigger client has a cache of %d entries and dropped its dentry of the snapshot between the first entries and the rest: %t; want %d and the dentry dropped",
 			trigger.Cache, trigger.Trimmed, snapshotCache)
 	}
 	if d := snapshotDiffer(want, live, control.Names); !d.exact() {
-		return fmt.Errorf("control failed: the snapshot listing of the client with the default cache: %s", d)
+		return nil, fmt.Errorf("control failed: the snapshot listing of the client with the default cache: %s", d)
 	}
 	for _, listing := range []struct {
 		name string
 		got  snapshotListing
 	}{{"control", control}, {"trigger", trigger}} {
 		if d := snapshotDiffer(live, want, listing.got.Live); !d.exact() {
-			return fmt.Errorf("control failed: the live listing of the %s client: %s", listing.name, d)
+			return nil, fmt.Errorf("control failed: the live listing of the %s client: %s", listing.name, d)
 		}
 	}
 	if fault := snapshotFirstFault(want, trigger.Names, trigger.First); fault != "" {
-		return fmt.Errorf("another fault: the trigger client's first %d entries, read before it dropped its dentry of the snapshot, are not distinct names of the snapshot: %s", trigger.First, fault)
+		return nil, fmt.Errorf("another fault: the trigger client's first %d entries, read before it dropped its dentry of the snapshot, are not distinct names of the snapshot: %s", trigger.First, fault)
 	}
 	d := snapshotDiffer(want, live, trigger.Names)
 	switch {
 	case d.exact():
-		return nil
+		return nil, nil
 	case len(d.Live) == 0:
-		return fmt.Errorf("another fault: the snapshot listing after the client dropped its dentry of the snapshot holds no live name and is not the snapshot: %s; %d of its %d readdir requests did not name the snapshot", d, trigger.HeadRequests, trigger.Requests)
+		return nil, fmt.Errorf("another fault: the snapshot listing after the client dropped its dentry of the snapshot holds no live name and is not the snapshot: %s; %d of its %d readdir requests did not name the snapshot", d, trigger.HeadRequests, trigger.Requests)
 	}
-	return fmt.Errorf("observed defect: the first %d entries are names of the snapshot, and the entries read after the client dropped its dentry of the snapshot hold names of the live directory: %s; %d of its %d readdir requests did not name the snapshot", trigger.First, d, trigger.HeadRequests, trigger.Requests)
+	return []string{fmt.Sprintf("the first %d entries are names of the snapshot, and the entries read after the client dropped its dentry of the snapshot hold names of the live directory: %s; %d of its %d readdir requests did not name the snapshot", trigger.First, d, trigger.HeadRequests, trigger.Requests)}, nil
 }

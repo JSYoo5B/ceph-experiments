@@ -72,7 +72,7 @@ func TestJudgeCaps(t *testing.T) {
 		{"isolated", observe("EACCES"), 0}, {"granted", observe("ok"), 8}, {"one mkdir granted", mkdirOnly, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			symptoms, err := judgeCaps(tc.observed, full(CephFSIsolationFSA), refused)
+			symptoms, err := judgeCaps(tc.observed, full(filesystemA), refused)
 			if err != nil || len(symptoms) != tc.want {
 				t.Fatalf("got %v, %v", symptoms, err)
 			}
@@ -101,7 +101,7 @@ func TestJudgeCaps(t *testing.T) {
 		"foreign mounted":        func(o []capsObservation, _, foreign *capsAccess) []capsObservation { foreign.Mount = "ok"; return o },
 	} {
 		t.Run(name, func(t *testing.T) {
-			own, foreign := full(CephFSIsolationFSA), refused
+			own, foreign := full(filesystemA), refused
 			if _, err := judgeCaps(change(observe("ok"), &own, &foreign), own, foreign); err == nil {
 				t.Fatal("accepted invalid observation")
 			}

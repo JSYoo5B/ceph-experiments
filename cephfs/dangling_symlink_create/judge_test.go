@@ -100,21 +100,20 @@ func (s createSeen) made(entry createEntry) bool {
 	return true
 }
 
-// judgeCreate compares the reports with the cases. Its error starts with
-// "condition not established" when a dangling symlink was not in place
-// before its operation, with "control failed" when an operation did not
-// create at an unused name or did not report EEXIST at a regular file or at
-// a symlink to an existing file, with "another fault" when a result at a
-// dangling symlink is neither the contract nor the defect, and with
-// "observed defect" when the operation succeeded at the dangling symlink
-// and its entry is at the symlink's target. An entry counts as the
-// operation's only by createSeen.made: one of the same type that is not a
-// link of "source", or a symlink with another text, is not attributed to
-// it. The first of these that applies
-// to any case is reported, with every case it applies to.
-func judgeCreate(cases []createCase, acts []createAct, seen []createSeen) error {
+// judgeCreate compares the reports with the cases. It returns a symptom when an
+// operation succeeded at a dangling symlink and its entry is at the symlink's
+// target. Its error starts with "condition not established" when a dangling
+// symlink was not in place before its operation, with "control failed" when an
+// operation did not create at an unused name or did not report EEXIST at a
+// regular file or at a symlink to an existing file, and with "another fault"
+// when a result at a dangling symlink is neither the contract nor the defect.
+// An entry counts as the operation's only by createSeen.made: one of the same
+// type that is not a link of "source", or a symlink with another text, is not
+// attributed to it. The first error that applies to any case is returned, with
+// every case it applies to, and outranks the symptom.
+func judgeCreate(cases []createCase, acts []createAct, seen []createSeen) ([]string, error) {
 	if len(acts) != len(cases) || len(seen) != len(cases) {
-		return fmt.Errorf("condition not established: %d cases, %d acted on and %d observed", len(cases), len(acts), len(seen))
+		return nil, fmt.Errorf("condition not established: %d cases, %d acted on and %d observed", len(cases), len(acts), len(seen))
 	}
 	exists := int(syscall.EEXIST)
 	var conditions, controls, faults, defects []string
@@ -151,11 +150,13 @@ func judgeCreate(cases []createCase, acts []createAct, seen []createSeen) error 
 	}{
 		{"condition not established", conditions}, {"control failed", controls},
 		{"another fault: at a dangling symlink, want EEXIST with the symlink kept and nothing at its target", faults},
-		{"observed defect: at a dangling symlink, want EEXIST with nothing at its target", defects},
 	} {
 		if len(found.cases) > 0 {
-			return fmt.Errorf("%s: %s", found.prefix, strings.Join(found.cases, "; "))
+			return nil, fmt.Errorf("%s: %s", found.prefix, strings.Join(found.cases, "; "))
 		}
 	}
-	return nil
+	if len(defects) > 0 {
+		return []string{"at a dangling symlink, want EEXIST with nothing at its target: " + strings.Join(defects, "; ")}, nil
+	}
+	return nil, nil
 }

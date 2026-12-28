@@ -2,16 +2,13 @@ package snapshot_readdir_eviction_test
 
 import (
 	"context"
+	_ "embed"
 	"encoding/json"
 	"fmt"
-	"strings"
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-experiments/internal/experiment"
 	"github.com/JSYoo5B/ceph-experiments/internal/harness"
-	"github.com/JSYoo5B/ceph-testcontainers-go/ceph"
-	"github.com/JSYoo5B/ceph-testcontainers-go/cephfs"
 )
 
 const (
@@ -23,217 +20,93 @@ const (
 	// before it reads on. A client trims its cache on its tick, once a
 	// second by default, so the wait spans several ticks.
 	snapshotSettle = 4
+	// defaultCache keeps the client_cache_size of the release.
+	defaultCache = 0
 )
 
-// snapshotScript mounts the filesystem with a libcephfs client of its own
-// and runs one of three modes. "prepare" fills "dir" with the snapshot's
-// files and "other" with the files to look up, snapshots "dir" and replaces
-// its files with the live ones. "list" mounts with the given
-// client_cache_size (0 keeps the default) and the client's log in a file of
-// its own, opens the snapshot directory, reads the first entries, looks up
-// every file of "other", waits, reads the rest through the same handle and
-// lists "dir" half a second later, so that the log's millisecond timestamps
-// tell the two listings apart; after the unmount it reads from the client's log the readdir
-// requests it sent for the snapshot handle and whether it dropped its
-// dentry of the snapshot between the two reads, and removes the log.
-// "remove" removes the snapshot and everything below the root and reports
-// what is left.
-const snapshotScript = `import cephfs,datetime,errno,json,os,sys,time
-mode,filesystem,root=sys.argv[1],sys.argv[2],sys.argv[3]
-spec=json.loads(sys.argv[4])
-fs=cephfs.LibCephFS(conffile="/etc/ceph/ceph.conf")
-fs.conf_set("client_mount_timeout","30")
-log=None
-if mode=="list":
-    log="/tmp/snapshot-readdir-eviction-%d.log"%os.getpid()
-    for name,value in (("log_file",log),("log_to_file","true"),("log_to_stderr","false"),("err_to_stderr","false"),("debug_client","15")):
-        fs.conf_set(name,value)
-    if spec["cache"]:
-        fs.conf_set("client_cache_size",str(spec["cache"]))
-fs.mount(filesystem_name=filesystem.encode())
-def at(*names):
-    return "/".join((root,)+names).encode()
-def touch(path):
-    fs.close(fs.open(path,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o644))
-def take(handle,limit):
-    found=[]
-    while limit is None or len(found)<limit:
-        item=fs.readdir(handle)
-        if item is None:
-            break
-        if item.d_name not in (b".",b".."):
-            found.append(item.d_name.decode())
-    return found
-def listing(path):
-    handle=fs.opendir(path)
-    try:
-        return take(handle,None)
-    finally:
-        fs.closedir(handle)
-out=dict(client=fs.get_instance_id())
-marks=[]
-try:
-    if mode=="prepare":
-        for directory in ((),("dir",),("other",)):
-            fs.mkdir(at(*directory),0o755)
-        for name in spec["snapshot_names"]:
-            touch(at("dir",name))
-        for name in spec["other_names"]:
-            touch(at("other",name))
-        fs.mkdir(at("dir",".snap",spec["snapshot"]),0o755)
-        for name in spec["snapshot_names"]:
-            fs.unlink(at("dir",name))
-        for name in spec["live_names"]:
-            touch(at("dir",name))
-    elif mode=="list":
-        out["cache"]=int(fs.conf_get("client_cache_size"))
-        handle=fs.opendir(at("dir",".snap",spec["snapshot"]))
-        try:
-            names=take(handle,spec["first"])
-            out["first"]=len(names)
-            marks.append(time.time())
-            for name in spec["other_names"]:
-                fs.stat(at("other",name))
-            out["stats"]=len(spec["other_names"])
-            time.sleep(spec["settle"])
-            marks.append(time.time())
-            names+=take(handle,None)
-            marks.append(time.time())
-        finally:
-            fs.closedir(handle)
-        time.sleep(0.5)
-        out["names"]=names
-        out["live"]=listing(at("dir"))
-    else:
-        failed=[]
-        def attempt(what,call,*args):
-            try:
-                call(*args)
-            except cephfs.Error as error:
-                if error.errno!=errno.ENOENT:
-                    failed.append("%s: %s"%(what,error))
-        attempt("rmdir the snapshot",fs.rmdir,at("dir",".snap",spec["snapshot"]))
-        for directory in ("dir","other"):
-            try:
-                for name in listing(at(directory)):
-                    attempt("unlink "+name,fs.unlink,at(directory,name))
-            except cephfs.Error as error:
-                if error.errno!=errno.ENOENT:
-                    failed.append("list %s: %s"%(directory,error))
-            attempt("rmdir "+directory,fs.rmdir,at(directory))
-        attempt("rmdir the root",fs.rmdir,at())
-        try:
-            fs.stat(at())
-            failed.append("the root is still there")
-        except cephfs.Error as error:
-            if error.errno!=errno.ENOENT:
-                failed.append("stat the root: %s"%error)
-        out["failed"]=failed
-finally:
-    fs.unmount()
-    fs.shutdown()
-if mode=="list":
-    out.update(requests=0,head_requests=0,trimmed=False,evidence=[])
-    trim="trim_dentry unlinking dn %s in dir"%spec["snapshot"]
-    with open(log,errors="replace") as lines:
-        for line in lines:
-            request="send_request client_request(" in line and " readdir #" in line
-            if not request and trim not in line:
-                continue
-            at_time=datetime.datetime.strptime(line.split(" ",1)[0],"%Y-%m-%dT%H:%M:%S.%f%z").timestamp()
-            if request and at_time<=marks[2]:
-                out["requests"]+=1
-                if "//"+spec["snapshot"]+" " not in line:
-                    out["head_requests"]+=1
-                    if out["head_requests"]<=2:
-                        out["evidence"].append(line.strip()[:240])
-            elif not request and marks[0]<=at_time<=marks[1]:
-                out["trimmed"]=True
-                out["evidence"].append(line.strip()[:240])
-    out["log_bytes"]=os.path.getsize(log)
-    os.unlink(log)
-print(json.dumps(out))
-`
+// listingProgram prepares, lists or removes the directories. Each call mounts
+// the filesystem with a libcephfs client of its own.
+//
+//go:embed listing.py
+var listingProgram string
 
 // TestCephFSSnapshotListingAcrossCacheEviction reports whether a libcephfs
 // handle of a snapshot directory returns entries of the live directory once
 // the client's cache trim drops the snapshot's dentries.
 func TestCephFSSnapshotListingAcrossCacheEviction(t *testing.T) {
-	image := experiment.Image(t)
-	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Minute)
-	defer cancel()
-	t.Logf("CEPHFS_SNAPSHOT_READDIR_EVICTION image=%s", image)
-	cluster, client := harness.NewSingleImageCluster(t, harness.CephFSRun, image, harness.FunctionalOSDConfig(t))
-	fs := cephfs.Filesystems(cluster)[0]
-	if err := fs.WaitReady(ctx); err != nil {
-		t.Fatal(err)
-	}
-	t.Logf("client: %s", harness.ExecOutput(t, ctx, client, "ceph", "--version"))
-	t.Logf("python3-cephfs: %s", harness.ExecOutput(t, ctx, client, "python3", "-c", "import cephfs;print(cephfs.__file__, cephfs.LibCephFS().version())"))
-	want, live := snapshotNames(snapshotPrefix, snapshotEntries), snapshotNames(livePrefix, snapshotEntries)
-	run := func(ctx context.Context, mode string, cache int, into any) error {
-		spec, err := json.Marshal(map[string]any{
-			"snapshot": snapshotName, "snapshot_names": want, "live_names": live, "other_names": snapshotNames("other-", snapshotOthers),
-			"first": snapshotFirst, "cache": cache, "settle": snapshotSettle,
-		})
-		if err != nil {
-			return err
-		}
-		result, err := cluster.RunNativeCommand(ctx, client, ceph.NativeCommand{
-			Argv:    []string{"python3", "-c", snapshotScript, mode, fs.FilesystemName, snapshotRoot, string(spec)},
-			Timeout: 5 * time.Minute, MaxStdout: 4 << 20, MaxStderr: 16 << 10, Label: "CephFS snapshot listing " + mode,
-		})
-		if err != nil || result.ExitCode != 0 || !result.Complete() {
-			return fmt.Errorf("%s: exit=%d err=%v stderr=%.1024s", mode, result.ExitCode, err, result.Stderr)
-		}
-		if err := json.Unmarshal(result.Stdout, into); err != nil {
-			return fmt.Errorf("%s: %w: %.1024s", mode, err, result.Stdout)
-		}
-		return nil
-	}
-	// The snapshot and the files are removed before the client and the
-	// cluster go away, also after a failure, which stays the test's first
-	// failure.
+	// Given a snapshot of a directory whose files were then all replaced by
+	// files with other names.
+	lab := harness.Start(t)
+	saved, live := snapshotNames(snapshotPrefix, snapshotEntries), snapshotNames(livePrefix, snapshotEntries)
+	c := prepareSnapshot(t, lab, saved, live)
+
+	// When a client reads the first entries of the snapshot, looks up enough
+	// other files to push the snapshot out of its small cache, and reads on
+	// through the same handle. The control has a cache with room for all.
+	control := c.listAcrossLookups(t, "default cache", defaultCache)
+	trigger := c.listAcrossLookups(t, "small cache", snapshotCache)
+
+	// Then an affected client goes on with names of the live directory, and a
+	// fixed one lists exactly the snapshot.
+	lab.Report(judgeSnapshotListings(saved, live, control, trigger))
+}
+
+// snapshotCase is the prepared directory with the names in its snapshot and in
+// its live state.
+type snapshotCase struct {
+	lab         *harness.Lab
+	saved, live []string
+}
+
+// prepareSnapshot makes the directories and the snapshot. They are removed
+// before the cluster, also after a failure.
+func prepareSnapshot(t *testing.T, lab *harness.Lab, saved, live []string) *snapshotCase {
+	t.Helper()
+	c := &snapshotCase{lab: lab, saved: saved, live: live}
 	t.Cleanup(func() {
-		cleanup, stop := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Minute)
+		ctx, stop := context.WithTimeout(context.Background(), 3*time.Minute)
 		defer stop()
 		var removed struct {
 			Failed []string `json:"failed"`
 		}
-		if err := run(cleanup, "remove", 0, &removed); err != nil || len(removed.Failed) > 0 {
+		if err := c.run(ctx, "remove", defaultCache, &removed); err != nil || len(removed.Failed) > 0 {
 			t.Errorf("remove the snapshot and the files: %v, %v", err, removed.Failed)
 		}
 	})
-	var prepared struct {
-		Client uint64 `json:"client"`
+	var prepared struct{}
+	if err := c.run(lab.Ctx, "prepare", defaultCache, &prepared); err != nil {
+		t.Fatal(err)
 	}
-	if err := run(ctx, "prepare", 0, &prepared); err != nil {
-		t.Fatalf("unavailable prerequisite: %v", err)
+	return c
+}
+
+// listAcrossLookups lists the snapshot through one handle of a new client, with
+// snapshotOthers lookups elsewhere after the first snapshotFirst entries, and
+// then the live directory.
+func (c *snapshotCase) listAcrossLookups(t *testing.T, name string, cache int) snapshotListing {
+	t.Helper()
+	var got snapshotListing
+	if err := c.run(c.lab.Ctx, "list", cache, &got); err != nil {
+		t.Fatal(err)
 	}
-	var control, trigger snapshotListing
-	for _, listing := range []struct {
-		name  string
-		cache int
-		into  *snapshotListing
-	}{{"default cache", 0, &control}, {"small cache", snapshotCache, &trigger}} {
-		if err := run(ctx, "list", listing.cache, listing.into); err != nil {
-			t.Fatalf("unavailable prerequisite: %v", err)
-		}
-		got := *listing.into
-		t.Logf("CEPHFS_SNAPSHOT_READDIR_EVICTION_RECEIPT %s: client %d with client_cache_size %d read %d snapshot entries, looked up %d files elsewhere, waited %d s and read on; snapshot dentry dropped in between: %t; readdir requests for the handle: %d, of them without the snapshot in the path: %d; snapshot listing: %s; live listing: %s; client log: %q",
-			listing.name, got.Client, got.Cache, got.First, got.Stats, snapshotSettle, got.Trimmed, got.Requests, got.HeadRequests,
-			snapshotDiffer(want, live, got.Names), snapshotDiffer(live, want, got.Live), got.Evidence)
+	t.Logf("%s: client %d with client_cache_size %d read %d snapshot entries, looked up %d files elsewhere, waited %d s and read on; snapshot dentry dropped in between: %t; readdir requests for the handle: %d, of them without the snapshot in the path: %d; snapshot listing: %s; live listing: %s; client log: %q",
+		name, got.Client, got.Cache, got.First, got.Stats, snapshotSettle, got.Trimmed, got.Requests, got.HeadRequests,
+		snapshotDiffer(c.saved, c.live, got.Names), snapshotDiffer(c.live, c.saved, got.Live), got.Evidence)
+	return got
+}
+
+// run is Lab.RunPython with a longer limit, for the thousands of files.
+func (c *snapshotCase) run(ctx context.Context, mode string, cache int, into any) error {
+	spec, err := json.Marshal(map[string]any{
+		"snapshot": snapshotName, "snapshot_names": c.saved, "live_names": c.live, "other_names": snapshotNames("other-", snapshotOthers),
+		"first": snapshotFirst, "cache": cache, "settle": snapshotSettle,
+	})
+	if err != nil {
+		return err
 	}
-	var symptoms []string
-	if err := judgeSnapshotListings(want, live, control, trigger); err != nil {
-		defect, ok := strings.CutPrefix(err.Error(), "observed defect: ")
-		if !ok {
-			t.Fatal(err)
-		}
-		symptoms = append(symptoms, defect)
+	if _, err := c.lab.RunPythonLimited(ctx, harness.PythonLimits{Timeout: 5 * time.Minute, MaxStdout: 4 << 20}, into,
+		listingProgram, mode, c.lab.FS.FilesystemName, snapshotRoot, string(spec)); err != nil {
+		return fmt.Errorf("%s: %w", mode, err)
 	}
-	if t.Failed() {
-		return
-	}
-	experiment.Report(t, image, "", symptoms)
+	return nil
 }

@@ -69,14 +69,44 @@ func testContract() (closingFlow, []string) {
 	return f, []string{testLogOpen, testLogClose, testLogJournal, testLogOpen, testLogLogged, testLogRemoved, testLogOpen}
 }
 
+// The whole judgement needs the control, the condition and an MDS log that
+// covers the overlap flow, and otherwise is the one of the overlap flow.
+func TestJudgeReclaim(t *testing.T) {
+	defect, defectLog := testDefect()
+	contract, contractLog := testContract()
+	control := testControl()
+	failedControl := testControl()
+	failedControl.MountRC = -int(syscall.EPERM)
+	unpaused := defect
+	unpaused.PausedFlags = nil
+	for _, c := range []struct {
+		name   string
+		report closingReport
+		log    []string
+		want   int
+		fault  string
+	}{
+		{"defect", closingReport{control, defect}, defectLog, 1, ""},
+		{"contract", closingReport{control, contract}, contractLog, 0, ""},
+		{"control failed", closingReport{failedControl, defect}, defectLog, 0, "control failed: "},
+		{"not paused", closingReport{control, unpaused}, defectLog, 0, "condition not established: the OSD flags"},
+		{"no session log", closingReport{control, defect}, nil, 0, "condition not established: the MDS log"},
+	} {
+		symptoms, err := judgeReclaim(c.report, c.log)
+		if c.fault != "" && (err == nil || !strings.HasPrefix(err.Error(), c.fault)) || c.fault == "" && err != nil || len(symptoms) != c.want {
+			t.Errorf("%s: symptoms %q, error %v, want %d and %q", c.name, symptoms, err, c.want, c.fault)
+		}
+	}
+}
+
 func TestJudgeClosingOverlapVerdicts(t *testing.T) {
 	f, log := testDefect()
-	if reproduced, err := judgeClosingOverlap(f, testUUID, log); err != nil || !reproduced {
-		t.Errorf("defect: reproduced=%t err=%v", reproduced, err)
+	if symptoms, err := judgeClosingOverlap(f, testUUID, log); err != nil || len(symptoms) != 1 {
+		t.Errorf("defect: symptoms %q, error %v", symptoms, err)
 	}
 	f, log = testContract()
-	if reproduced, err := judgeClosingOverlap(f, testUUID, log); err != nil || reproduced {
-		t.Errorf("contract: reproduced=%t err=%v", reproduced, err)
+	if symptoms, err := judgeClosingOverlap(f, testUUID, log); err != nil || len(symptoms) != 0 {
+		t.Errorf("contract: symptoms %q, error %v", symptoms, err)
 	}
 }
 
@@ -105,8 +135,8 @@ func TestJudgeClosingOverlapRejectsOtherOutcomes(t *testing.T) {
 	} {
 		f, log := testDefect()
 		c.mutate(&f, &log)
-		if reproduced, err := judgeClosingOverlap(f, testUUID, log); err == nil {
-			t.Errorf("%s: reproduced=%t without an error", c.name, reproduced)
+		if symptoms, err := judgeClosingOverlap(f, testUUID, log); err == nil {
+			t.Errorf("%s: symptoms %q without an error", c.name, symptoms)
 		}
 	}
 	for _, c := range []struct {
@@ -128,14 +158,14 @@ func TestJudgeClosingOverlapRejectsOtherOutcomes(t *testing.T) {
 	} {
 		f, log := testContract()
 		c.mutate(&f, &log)
-		if reproduced, err := judgeClosingOverlap(f, testUUID, log); err == nil {
-			t.Errorf("%s: reproduced=%t without an error", c.name, reproduced)
+		if symptoms, err := judgeClosingOverlap(f, testUUID, log); err == nil {
+			t.Errorf("%s: symptoms %q without an error", c.name, symptoms)
 		}
 	}
 }
 
-func TestJudgeClosingConditionAndControl(t *testing.T) {
-	if err := judgeClosingCondition(testOverlap(), testUUID, 10); err != nil {
+func TestClosingConditionAndControl(t *testing.T) {
+	if err := checkClosingCondition(testOverlap(), testUUID, 10); err != nil {
 		t.Errorf("condition: %v", err)
 	}
 	for _, c := range []struct {
@@ -156,11 +186,11 @@ func TestJudgeClosingConditionAndControl(t *testing.T) {
 	} {
 		f := testOverlap()
 		c.mutate(&f)
-		if err := judgeClosingCondition(f, testUUID, 10); err == nil {
+		if err := checkClosingCondition(f, testUUID, 10); err == nil {
 			t.Errorf("condition %s: no error", c.name)
 		}
 	}
-	if err := judgeClosingControl(testControl(), "closing-open-control", 10); err != nil {
+	if err := checkClosingControl(testControl(), "closing-open-control", 10); err != nil {
 		t.Errorf("control: %v", err)
 	}
 	for _, c := range []struct {
@@ -174,7 +204,7 @@ func TestJudgeClosingConditionAndControl(t *testing.T) {
 	} {
 		f := testControl()
 		c.mutate(&f)
-		if err := judgeClosingControl(f, "closing-open-control", 10); err == nil {
+		if err := checkClosingControl(f, "closing-open-control", 10); err == nil {
 			t.Errorf("control %s: no error", c.name)
 		}
 	}

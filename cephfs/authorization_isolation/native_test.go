@@ -1,155 +1,134 @@
 package authorization_isolation_test
 
 import (
-	"context"
-	"encoding/json"
+	_ "embed"
 	"strings"
 	"testing"
-	"time"
 
-	"github.com/JSYoo5B/ceph-experiments/internal/experiment"
 	"github.com/JSYoo5B/ceph-experiments/internal/harness"
 	"github.com/JSYoo5B/ceph-testcontainers-go/ceph"
-	"github.com/JSYoo5B/ceph-testcontainers-go/cephfs"
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/wait"
 )
 
-// The two filesystems of the cluster.
+// The two filesystems of setup.json. The first one is the Lab's FS.
 const (
-	CephFSIsolationFSA = "iso-a"
-	CephFSIsolationFSB = "iso-b"
+	filesystemA = "iso-a"
+	filesystemB = "iso-b"
 )
-
-// fixture is one cluster with both filesystems and its administrative client.
-type fixture struct {
-	image   string
-	cluster *ceph.Container
-	admin   testcontainers.Container
-	fsA     *cephfs.Filesystem
-}
 
 // TestCephFSAuthorizationIsolation evaluates three independent defects on one
 // cluster. Each subtest reports its own result after its controls held.
 func TestCephFSAuthorizationIsolation(t *testing.T) {
-	image := experiment.Image(t)
-	// The go test timeout of experiment.json, 20 minutes, skips every cleanup.
-	// End five minutes before it: the cleanup takes up to one minute for
-	// failure diagnostics and two for the cluster, besides the clients.
-	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Minute)
-	defer cancel()
-	run := func(_ context.Context, image string, opts ...testcontainers.ContainerCustomizer) (*ceph.Container, error) {
-		return ceph.Run(ctx, image, opts...)
-	}
-	f := fixture{image: image}
-	f.cluster, f.admin = harness.NewSingleImageCluster(t, run, image, harness.FunctionalOSDConfig(t),
-		cephfs.WithFilesystems(cephfs.Config{Name: CephFSIsolationFSA}, cephfs.Config{Name: CephFSIsolationFSB}))
-	for _, fs := range cephfs.Filesystems(f.cluster) {
-		if err := fs.WaitReady(ctx); err != nil {
-			t.Fatal(err)
-		}
-		if fs.FilesystemName == CephFSIsolationFSA {
-			f.fsA = fs
-		}
-	}
-	if f.fsA == nil {
-		t.Fatalf("the cluster has no filesystem %s", CephFSIsolationFSA)
-	}
+	cluster := harness.Start(t)
 
-	for _, defect := range []struct {
-		name string
-		run  func(*testing.T, context.Context, fixture) ([]string, error)
-	}{
-		{"caps-per-filesystem", observeFilesystemCaps},
-		{"snapshot-of-a-deleted-directory", observeDeletedDirectorySnapshot},
-		{"same-named-subvolumes", observeSameNamedSubvolumes},
-	} {
-		t.Run(defect.name, func(t *testing.T) {
-			symptoms, err := defect.run(t, ctx, f)
-			if err != nil {
-				t.Fatal(err)
-			}
-			experiment.Report(t, image, defect.name, symptoms)
-		})
-	}
+	t.Run("caps-per-filesystem", func(t *testing.T) {
+		// Given a world-writable directory on both filesystems and a client
+		// whose OSD caps allow writes to both, so that only its MDS caps can
+		// refuse one.
+		lab := cluster.In(t)
+		seedSharedDirectory(lab, filesystemA, filesystemB)
+		multi := newPrincipal(lab, "iso-multi", capsOnBoth(capsVariants()[0]))
+
+		// When its MDS caps make each filesystem the read-only one in turn, in
+		// either clause order, and it writes to both. The control is a client
+		// with a clause for one filesystem alone.
+		observed := accessWithEach(lab, multi, capsVariants())
+		single := newPrincipal(lab, "iso-only-a", capsOnA())
+		own, foreign := single.access(lab, filesystemA, "only"), single.access(lab, filesystemB, "only")
+
+		// Then an affected MDS lets it write to the read-only filesystem, and
+		// a fixed one refuses that with EACCES.
+		lab.Defect("caps-per-filesystem").Report(judgeCaps(observed, own, foreign))
+	})
+
+	t.Run("snapshot-of-a-deleted-directory", func(t *testing.T) {
+		// Given a client restricted to /dir1 and a snapshot of /dir1 that holds
+		// /dir1/child/file.
+		lab := cluster.In(t)
+		restricted := newPrincipal(lab, "iso-dir1", capsOnDir1(filesystemB))
+		snapshotDir1(lab, filesystemB)
+		before := restricted.readSnapshot(lab, filesystemB, "before")
+
+		// When the client deletes the live /dir1/child and reads the file in
+		// the snapshot again.
+		after := restricted.readSnapshot(lab, filesystemB, "delete")
+
+		// Then an affected MDS refuses the read with EACCES, and a fixed one
+		// returns the same bytes as before.
+		lab.Defect("snapshot-of-a-deleted-directory").Report(judgeSnapshot(before, after))
+	})
+
+	t.Run("same-named-subvolumes", func(t *testing.T) {
+		// Given two namespace-isolated subvolumes with one name in two groups,
+		// each with a file and a reader of its own.
+		lab := cluster.In(t)
+		tenants := []*tenant{newTenant(lab, "tenant-a", "shared-name"), newTenant(lab, "tenant-b", "shared-name")}
+
+		// When each reader reads its own data and then the RADOS object of the
+		// other subvolume.
+		observed := readAcross(lab, tenants)
+
+		// Then an affected version keeps both in one RADOS namespace, where
+		// each reader gets the other's bytes. A fixed one keeps two namespaces
+		// and refuses the read with EPERM.
+		lab.Defect("same-named-subvolumes").Report(judgeSubvolumes(observed))
+	})
 }
 
-// principal creates an identity with caps.
-func (f fixture) principal(t *testing.T, ctx context.Context, name string, caps ceph.ClientCaps) *ceph.ClientConfig {
-	t.Helper()
-	identity, err := f.cluster.CreateClient(ctx, name, caps)
+// principal is an identity and a container that holds only its credentials.
+type principal struct {
+	identity *ceph.ClientConfig
+	client   testcontainers.Container
+}
+
+func newPrincipal(lab *harness.Lab, name string, caps ceph.ClientCaps) principal {
+	lab.T.Helper()
+	identity, err := lab.Cluster.CreateClient(lab.Ctx, name, caps)
 	if err != nil {
-		t.Fatal(err)
+		lab.T.Fatal(err)
 	}
-	return identity
+	return principal{identity, startClient(lab, identity)}
 }
 
-// client starts a container that holds only the credentials of identity.
-func (f fixture) client(t *testing.T, ctx context.Context, identity *ceph.ClientConfig) testcontainers.Container {
-	t.Helper()
-	client, err := testcontainers.Run(ctx, f.image, identity.WithIdentity(),
+// startClient starts a container that holds only the credentials of identity.
+func startClient(lab *harness.Lab, identity *ceph.ClientConfig) testcontainers.Container {
+	lab.T.Helper()
+	client, err := testcontainers.Run(lab.Ctx, lab.Image, identity.WithIdentity(),
 		ceph.WithIdleEntrypoint(),
 		testcontainers.WithWaitStrategy(wait.ForExec([]string{"python3", "-c", "import cephfs, rados"})))
 	if client != nil {
-		testcontainers.CleanupContainer(t, client)
+		testcontainers.CleanupContainer(lab.T, client)
 	}
 	if err != nil {
-		t.Fatal(err)
+		lab.T.Fatal(err)
 	}
 	return client
 }
 
-// probe runs a Python script in client and decodes the observation that it
-// prints after "PROBE ".
-func probe[T any](t *testing.T, ctx context.Context, client testcontainers.Container, script string, args ...string) T {
-	t.Helper()
-	out := harness.ExecOutput(t, ctx, client, append([]string{"python3", "-c", CephFSIsolationPreamble + script}, args...)...)
+// preamble is what every other program of this directory begins with.
+//
+//go:embed preamble.py
+var preamble string
+
+// probe runs a program in client and decodes the observation that it prints
+// after "PROBE ".
+func probe[T any](lab *harness.Lab, client testcontainers.Container, program string, args ...string) T {
+	lab.T.Helper()
+	out := lab.ExecIn(client, append([]string{"python3", "-c", preamble + program}, args...)...)
 	for line := range strings.Lines(out) {
 		if data, ok := strings.CutPrefix(line, "PROBE "); ok {
-			var observed T
-			if err := json.Unmarshal([]byte(data), &observed); err != nil {
-				t.Fatal(err)
-			}
-			t.Logf("%+v", observed)
+			observed := harness.Decode[T](lab.T, data)
+			lab.T.Logf("%+v", observed)
 			return observed
 		}
 	}
-	t.Fatalf("missing observation: %s", out)
+	lab.T.Fatalf("missing observation: %s", out)
 	panic("unreachable")
 }
 
-// CephFSIsolationPreamble opens libcephfs handles for the administrator or for
-// one principal, and names an errno the way the probes report it.
-const CephFSIsolationPreamble = `import cephfs, errno, json, os, sys, threading
-deadline = threading.Timer(90, lambda: os._exit(124))
-deadline.daemon = True
-deadline.start()
-def handle(user=None, keyring=None):
-    fs = cephfs.LibCephFS(conffile='/etc/ceph/ceph.conf', auth_id=user) if user else cephfs.LibCephFS(conffile='/etc/ceph/ceph.conf')
-    if keyring:
-        fs.conf_set('keyring', keyring)
-    fs.conf_set('client_mount_timeout', '20')
-    return fs
-def code(error):
-    return errno.errorcode.get(abs(error.args[0]), str(error.args[0]))
-def attempt(operation):
-    try:
-        operation()
-        return 'ok'
-    except cephfs.Error as error:
-        return code(error)
-def read(fs, path):
-    try:
-        fd = fs.open(path.encode(), 'r')
-    except cephfs.Error as error:
-        return code(error)
-    try:
-        return fs.read(fd, 0, 64).decode()
-    finally:
-        fs.close(fd)
-def write(fs, path, data):
-    fd = fs.open(path.encode(), 'w', 0o644)
-    fs.write(fd, data.encode(), 0)
-    fs.fsync(fd, 0)
-    fs.close(fd)
-`
+// args returns the arguments of a program that runs as the principal: its name,
+// its keyring and the rest.
+func (p principal) args(rest ...string) []string {
+	return append([]string{p.identity.User(), p.identity.KeyringPath()}, rest...)
+}

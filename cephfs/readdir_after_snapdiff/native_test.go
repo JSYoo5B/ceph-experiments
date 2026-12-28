@@ -2,16 +2,12 @@ package readdir_after_snapdiff_test
 
 import (
 	"context"
+	_ "embed"
 	"encoding/json"
-	"fmt"
-	"strings"
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-experiments/internal/experiment"
 	"github.com/JSYoo5B/ceph-experiments/internal/harness"
-	"github.com/JSYoo5B/ceph-testcontainers-go/ceph"
-	"github.com/JSYoo5B/ceph-testcontainers-go/cephfs"
 )
 
 // snapdiffRoot is the directory of the filesystem that holds the case.
@@ -34,186 +30,83 @@ var (
 	snapdiffControl = snapdiffDir{Name: "control", Files: []string{"plain_first", "plain_second"}, Changed: "plain_second"}
 )
 
-// snapdiffScript mounts the filesystem with a libcephfs client of its own
-// and runs one of four modes. "prepare" makes each directory with its two
-// files, snapshots it as s1, writes to the changed file and snapshots it as
-// s2. "warm" does, for each directory on one mount: list the s2 state of
-// "sub" entry by entry, read the snapdiff of "sub" between s1 and s2 to its
-// end, and list the s2 state again through a new handle. "fresh" only
-// lists the s2 state of each directory. "remove" removes the snapshots and
-// everything below the root and reports what is left.
-const snapdiffScript = `import cephfs,errno,json,os,sys
-mode,filesystem,root=sys.argv[1],sys.argv[2],sys.argv[3]
-dirs=json.loads(sys.argv[4])
-fs=cephfs.LibCephFS(conffile="/etc/ceph/ceph.conf")
-fs.conf_set("client_mount_timeout","30")
-fs.mount(filesystem_name=filesystem.encode())
-def at(*names):
-    return "/".join((root,)+names).encode()
-def listing(path):
-    handle=fs.opendir(path)
-    found=[]
-    try:
-        while True:
-            item=fs.readdir(handle)
-            if item is None:
-                break
-            if item.d_name not in (b".",b".."):
-                found.append(dict(name=item.d_name.decode(),next=item.d_off))
-    finally:
-        fs.closedir(handle)
-    return found
-out=dict(client=fs.get_instance_id())
-try:
-    if mode=="prepare":
-        fs.mkdir(at(),0o755)
-        for d in dirs:
-            fs.mkdir(at(d["name"]),0o755)
-            fs.mkdir(at(d["name"],"sub"),0o755)
-            for name in d["files"]:
-                fs.close(fs.open(at(d["name"],"sub",name),os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o644))
-            fs.mkdir(at(d["name"],".snap","s1"),0o755)
-            fd=fs.open(at(d["name"],"sub",d["changed"]),os.O_WRONLY,0o644)
-            fs.write(fd,b"written between the snapshots",0)
-            fs.fsync(fd,0)
-            fs.close(fd)
-            fs.mkdir(at(d["name"],".snap","s2"),0o755)
-    elif mode=="warm":
-        for d in dirs:
-            run=dict(before=listing(at(d["name"],".snap","s2","sub")),diff=[])
-            handle=fs.opensnapdiff(at(d["name"]),b"sub",b"s1",b"s2")
-            try:
-                while True:
-                    item=handle.readdir()
-                    if item is None:
-                        break
-                    if item.d_name not in (b".",b".."):
-                        run["diff"].append(dict(name=item.d_name.decode(),snap=item.d_snapid))
-            finally:
-                handle.close()
-            run["after"]=listing(at(d["name"],".snap","s2","sub"))
-            out[d["name"]]=run
-    elif mode=="fresh":
-        for d in dirs:
-            out[d["name"]]=listing(at(d["name"],".snap","s2","sub"))
-    else:
-        failed=[]
-        def attempt(what,call,*args):
-            try:
-                call(*args)
-            except cephfs.Error as error:
-                if error.errno!=errno.ENOENT:
-                    failed.append("%s: %s"%(what,error))
-        for d in dirs:
-            for snap in ("s1","s2"):
-                attempt("rmdir snapshot %s of %s"%(snap,d["name"]),fs.rmdir,at(d["name"],".snap",snap))
-            for name in d["files"]:
-                attempt("unlink "+name,fs.unlink,at(d["name"],"sub",name))
-            attempt("rmdir sub of "+d["name"],fs.rmdir,at(d["name"],"sub"))
-            attempt("rmdir "+d["name"],fs.rmdir,at(d["name"]))
-        attempt("rmdir the root",fs.rmdir,at())
-        try:
-            fs.stat(at())
-            failed.append("the root is still there")
-        except cephfs.Error as error:
-            if error.errno!=errno.ENOENT:
-                failed.append("stat the root: %s"%error)
-        out["failed"]=failed
-finally:
-    fs.unmount()
-    fs.shutdown()
-print(json.dumps(out))
-`
+// snapdiffProgram prepares, lists or removes the directories. Each call mounts
+// the filesystem with a libcephfs client of its own.
+//
+//go:embed snapdiff.py
+var snapdiffProgram string
 
 // TestCephFSListingAfterSnapdiff reports whether a libcephfs mount that
 // read a snapdiff of a snapshot directory loses an entry when it lists the
 // snapshot again.
 func TestCephFSListingAfterSnapdiff(t *testing.T) {
-	image := experiment.Image(t)
-	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Minute)
-	defer cancel()
-	t.Logf("CEPHFS_READDIR_AFTER_SNAPDIFF image=%s", image)
-	cluster, client := harness.NewSingleImageCluster(t, harness.CephFSRun, image, harness.FunctionalOSDConfig(t))
-	fs := cephfs.Filesystems(cluster)[0]
-	if err := fs.WaitReady(ctx); err != nil {
-		t.Fatal(err)
-	}
-	t.Logf("client: %s", harness.ExecOutput(t, ctx, client, "ceph", "--version"))
-	t.Logf("python3-cephfs: %s", harness.ExecOutput(t, ctx, client, "python3", "-c", "import cephfs;print(cephfs.__file__, cephfs.LibCephFS().version(), hasattr(cephfs.LibCephFS, 'opensnapdiff'))"))
-	dirs, err := json.Marshal([]snapdiffDir{snapdiffTrigger, snapdiffControl})
-	if err != nil {
-		t.Fatal(err)
-	}
-	run := func(ctx context.Context, mode string, into any) error {
-		result, err := cluster.RunNativeCommand(ctx, client, ceph.NativeCommand{
-			Argv:    []string{"python3", "-c", snapdiffScript, mode, fs.FilesystemName, snapdiffRoot, string(dirs)},
-			Timeout: 3 * time.Minute, MaxStdout: 1 << 20, MaxStderr: 16 << 10, Label: "CephFS listing after snapdiff " + mode,
-		})
-		if err != nil || result.ExitCode != 0 || !result.Complete() {
-			return fmt.Errorf("%s: exit=%d err=%v stderr=%.1024s", mode, result.ExitCode, err, result.Stderr)
-		}
-		if err := json.Unmarshal(result.Stdout, into); err != nil {
-			return fmt.Errorf("%s: %w: %.1024s", mode, err, result.Stdout)
-		}
-		return nil
-	}
-	// The snapshots and the files are removed before the client and the
-	// cluster go away, also after a failure, which stays the test's first
-	// failure.
+	// Given two snapshots of a directory whose two names share a dentry hash,
+	// with a write to the second name in between. The control directory has
+	// names with different hashes.
+	lab := harness.Start(t)
+	preparer := prepareSnapshots(t, lab)
+
+	// When one mount lists the second snapshot, reads the snapdiff between the
+	// two and lists the second snapshot again. A fresh mount only lists it.
+	warm := runSnapdiff[dirRun](t, lab, "warm")
+	fresh := runSnapdiff[[]dirEntry](t, lab, "fresh")
+	requireThreeClients(t, preparer, warm.Client, fresh.Client)
+
+	// Then an affected client leaves the changed name out of its second
+	// listing, and a fixed one lists both names.
+	lab.Report(judgeAfterSnapdiff(snapdiffTrigger.Files, snapdiffControl.Files, snapdiffTrigger.Changed, snapdiffControl.Changed,
+		warm.Trigger, warm.Control, fresh.Trigger, fresh.Control))
+}
+
+// snapdiffReport is what one mount reports of each directory.
+type snapdiffReport[T any] struct {
+	Client  uint64 `json:"client"`
+	Trigger T      `json:"trigger"`
+	Control T      `json:"control"`
+}
+
+// prepareSnapshots makes the directories with their snapshots and returns the
+// client that did. They are removed before the cluster, also after a failure.
+func prepareSnapshots(t *testing.T, lab *harness.Lab) uint64 {
+	t.Helper()
 	t.Cleanup(func() {
-		cleanup, stop := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Minute)
+		ctx, stop := context.WithTimeout(context.Background(), 3*time.Minute)
 		defer stop()
 		var removed struct {
 			Failed []string `json:"failed"`
 		}
-		if err := run(cleanup, "remove", &removed); err != nil || len(removed.Failed) > 0 {
+		if _, err := runSnapdiffMode(ctx, lab, "remove", &removed); err != nil || len(removed.Failed) > 0 {
 			t.Errorf("remove the snapshots and the files: %v, %v", err, removed.Failed)
 		}
 	})
-	var prepared struct {
-		Client uint64 `json:"client"`
+	return runSnapdiff[struct{}](t, lab, "prepare").Client
+}
+
+// runSnapdiff runs one mode of the program on a mount of its own.
+func runSnapdiff[T any](t *testing.T, lab *harness.Lab, mode string) snapdiffReport[T] {
+	t.Helper()
+	var report snapdiffReport[T]
+	raw, err := runSnapdiffMode(lab.Ctx, lab, mode, &report)
+	if err != nil {
+		t.Fatalf("%s: %v", mode, err)
 	}
-	if err := run(ctx, "prepare", &prepared); err != nil {
-		t.Fatalf("unavailable prerequisite: %v", err)
+	t.Logf("%s: %s", mode, raw)
+	return report
+}
+
+func runSnapdiffMode(ctx context.Context, lab *harness.Lab, mode string, into any) (string, error) {
+	dirs, err := json.Marshal([]snapdiffDir{snapdiffTrigger, snapdiffControl})
+	if err != nil {
+		return "", err
 	}
-	var warm struct {
-		Client  uint64 `json:"client"`
-		Trigger dirRun `json:"trigger"`
-		Control dirRun `json:"control"`
+	return lab.RunPythonLimited(ctx, harness.PythonLimits{MaxStdout: 1 << 20}, into, snapdiffProgram, mode, lab.FS.FilesystemName, snapdiffRoot, string(dirs))
+}
+
+// requireThreeClients requires that the three steps ran on different mounts, so
+// that only the warm one has a cache from before its second listing.
+func requireThreeClients(t *testing.T, prepared, warm, fresh uint64) {
+	t.Helper()
+	if warm == 0 || fresh == 0 || warm == fresh || warm == prepared || fresh == prepared || prepared == 0 {
+		t.Fatalf("expected distinct preparation, warm and fresh clients, got %d, %d, %d", prepared, warm, fresh)
 	}
-	if err := run(ctx, "warm", &warm); err != nil {
-		t.Fatalf("unavailable prerequisite: %v", err)
-	}
-	var fresh struct {
-		Client  uint64     `json:"client"`
-		Trigger []dirEntry `json:"trigger"`
-		Control []dirEntry `json:"control"`
-	}
-	if err := run(ctx, "fresh", &fresh); err != nil {
-		t.Fatalf("unavailable prerequisite: %v", err)
-	}
-	if warm.Client == 0 || fresh.Client == 0 || warm.Client == fresh.Client || warm.Client == prepared.Client || fresh.Client == prepared.Client || prepared.Client == 0 {
-		t.Fatalf("expected distinct preparation, warm and fresh clients, got %d, %d, %d", prepared.Client, warm.Client, fresh.Client)
-	}
-	for _, seen := range []struct {
-		dir   snapdiffDir
-		run   dirRun
-		fresh []dirEntry
-	}{{snapdiffTrigger, warm.Trigger, fresh.Trigger}, {snapdiffControl, warm.Control, fresh.Control}} {
-		t.Logf("CEPHFS_READDIR_AFTER_SNAPDIFF_RECEIPT %s: warm client %d listed %s; snapdiff s1..s2 named %v; listed again %s; fresh client %d listed %s",
-			seen.dir.Name, warm.Client, positions(seen.run.Before), seen.run.Diff, positions(seen.run.After), fresh.Client, positions(seen.fresh))
-	}
-	var symptoms []string
-	if verdict := judgeAfterSnapdiff(snapdiffTrigger.Files, snapdiffControl.Files, snapdiffTrigger.Changed, snapdiffControl.Changed,
-		warm.Trigger, warm.Control, fresh.Trigger, fresh.Control); verdict != "" {
-		defect, ok := strings.CutPrefix(verdict, "observed defect: ")
-		if !ok {
-			t.Fatal(verdict)
-		}
-		symptoms = append(symptoms, defect)
-	}
-	if t.Failed() {
-		return
-	}
-	experiment.Report(t, image, "", symptoms)
 }
