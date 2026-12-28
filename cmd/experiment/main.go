@@ -12,6 +12,7 @@ import (
 	"maps"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -61,19 +62,19 @@ func execute(args []string) error {
 }
 
 func list(w io.Writer) error {
-	paths, err := filepath.Glob("experiments/*/versions.json")
+	paths, err := filepath.Glob("*/*/versions.json")
 	if err != nil {
 		return err
 	}
 	if len(paths) == 0 {
 		return errors.New("no experiments here; run from the repository root")
 	}
-	for _, path := range paths {
-		m, err := experiment.Load(path)
+	for _, manifest := range paths {
+		m, err := experiment.Load(manifest)
 		if err != nil {
 			return err
 		}
-		fmt.Fprintln(w, filepath.Base(filepath.Dir(path)))
+		fmt.Fprintln(w, filepath.ToSlash(filepath.Dir(manifest)))
 		for _, r := range m.Runs {
 			fmt.Fprintf(w, "  %-9s %s\n", r.Role, r.Image)
 		}
@@ -85,10 +86,10 @@ func list(w io.Writer) error {
 }
 
 func run(name string, role experiment.Role, image string) error {
-	if name != filepath.Base(name) {
-		return fmt.Errorf("invalid experiment name %q", name)
+	if !filepath.IsLocal(name) || path.Clean(name) != name || strings.Count(name, "/") != 1 {
+		return fmt.Errorf("invalid experiment name %q, want <service>/<case>", name)
 	}
-	m, err := experiment.Load(filepath.Join("experiments", name, "versions.json"))
+	m, err := experiment.Load(filepath.Join(name, "versions.json"))
 	if err != nil {
 		return err
 	}
@@ -125,7 +126,7 @@ func run(name string, role experiment.Role, image string) error {
 // returns it.
 func goTest(name, image, timeout string) (string, error) {
 	var log bytes.Buffer
-	cmd := exec.Command("go", "test", "-count=1", "-v", "-timeout", timeout, "./experiments/"+name)
+	cmd := exec.Command("go", "test", "-count=1", "-v", "-timeout", timeout, "./"+name)
 	cmd.Env = append(os.Environ(), experiment.ImageEnv+"="+image)
 	cmd.Stdout = io.MultiWriter(os.Stdout, &log)
 	cmd.Stderr = cmd.Stdout

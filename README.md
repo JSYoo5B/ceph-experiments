@@ -13,7 +13,7 @@ library. It has no releases and no stable API.
 
 | Path | Contents |
 | --- | --- |
-| `experiments/<service>_<case>/` | One experiment: its manual (`README.md`), its versions and required results (`versions.json`) and its test |
+| `<service>/<case>/` | One experiment: its manual (`README.md`), its versions and required results (`versions.json`) and its test |
 | `cmd/experiment` | The runner that lists experiments and compares versions |
 | `internal/experiment` | The contract between a test and the runner: image selection, result lines, `versions.json` |
 | `internal/harness` | Fixture helpers that several experiments share |
@@ -32,7 +32,7 @@ runner process at a time on an engine. From the repository root:
 
 ```sh
 go run ./cmd/experiment list
-go run ./cmd/experiment run rgw_empty_sse_header
+go run ./cmd/experiment run rgw/empty_sse_header
 ```
 
 `run` goes through every version in `versions.json`, prints a Markdown table
@@ -40,8 +40,8 @@ for the experiment's issue and exits with an error unless every version gave
 its required result. To narrow or extend it:
 
 ```sh
-go run ./cmd/experiment run -role fixed rgw_empty_sse_header
-go run ./cmd/experiment run -image quay.io/ceph/ceph:v21.2.0 rgw_empty_sse_header
+go run ./cmd/experiment run -role fixed rgw/empty_sse_header
+go run ./cmd/experiment run -image quay.io/ceph/ceph:v21.2.0 rgw/empty_sse_header
 ```
 
 `-image` accepts any image reference, including a local build with a candidate
@@ -53,7 +53,7 @@ experiment's judgement, and skips the native tests.
 The `Experiment` workflow runs the same command on demand:
 
 ```sh
-gh workflow run Experiment -f name=rgw_empty_sse_header
+gh workflow run Experiment -f name=rgw/empty_sse_header
 ```
 
 ## Reading a result

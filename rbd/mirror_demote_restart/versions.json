@@ -1,0 +1,10 @@
+{
+  "timeout": "30m",
+  "runs": [
+    {"role": "affected", "image": "quay.io/ceph/ceph:v19.2.3", "want": {"rbd/mirror_demote_restart/demotion-resume": "REPRODUCED"}},
+    {"role": "fixed", "image": "quay.io/ceph/ceph:v19.2.4", "want": {"rbd/mirror_demote_restart/demotion-resume": "NOT_REPRODUCED"}},
+    {"role": "affected", "image": "quay.io/ceph/ceph:v20.2.0", "want": {"rbd/mirror_demote_restart/demotion-resume": "REPRODUCED"}},
+    {"role": "fixed", "image": "quay.io/ceph/ceph:v20.2.1", "want": {"rbd/mirror_demote_restart/demotion-resume": "NOT_REPRODUCED"}}
+  ],
+  "unavailable": {"before": "Octopus v15.2.0, the first stable release with snapshot mirroring, marks non-primary demotions orphaned without checking completion. Earlier series lack snapshot mirroring."}
+}

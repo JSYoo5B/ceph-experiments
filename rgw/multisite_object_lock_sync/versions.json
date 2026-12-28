@@ -1,0 +1,12 @@
+{
+  "timeout": "30m",
+  "runs": [
+    {"role": "affected", "image": "quay.io/ceph/ceph:v19.2.5", "want": {"rgw/multisite_object_lock_sync": "REPRODUCED"}},
+    {"role": "affected", "image": "quay.io/ceph/ceph:v20.2.4", "want": {"rgw/multisite_object_lock_sync": "REPRODUCED"}},
+    {"role": "fixed", "image": "quay.io/ceph/ceph:v20.2.5", "want": {"rgw/multisite_object_lock_sync": "NOT_REPRODUCED"}},
+    {"role": "fixed", "image": "quay.io/ceph/ceph:v21.2.0", "want": {"rgw/multisite_object_lock_sync": "NOT_REPRODUCED"}}
+  ],
+  "unavailable": {
+    "before": "Object lock already lacked JSON transfer in Nautilus v14.2.5. Earlier Nautilus releases through v14.2.4 lack the bucket object lock field needed to apply the rule."
+  }
+}

@@ -4,7 +4,7 @@
 
 Open an issue for the experiment first. It holds the evidence: known affected
 and fixed versions, measured results and open questions. Then add
-`experiments/<service>_<case>/`, where the service is `cephfs`, `mgr`, `mon`,
+`<service>/<case>/`, where the service is `cephfs`, `mgr`, `mon`,
 `rbd` or `rgw`, with three parts.
 
 ### The test
@@ -32,8 +32,8 @@ behavior, calls no `Report` and uses the `observe` role.
 {
   "timeout": "20m",
   "runs": [
-    {"role": "before", "image": "quay.io/ceph/ceph:v19.2.2", "want": {"rgw_example": "NOT_REPRODUCED"}},
-    {"role": "affected", "image": "quay.io/ceph/ceph:v20.2.4", "want": {"rgw_example": "REPRODUCED"}}
+    {"role": "before", "image": "quay.io/ceph/ceph:v19.2.2", "want": {"rgw/example": "NOT_REPRODUCED"}},
+    {"role": "affected", "image": "quay.io/ceph/ceph:v20.2.4", "want": {"rgw/example": "REPRODUCED"}}
   ],
   "unavailable": {"fixed": "No release contains a correction."}
 }

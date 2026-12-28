@@ -1,0 +1,53 @@
+{
+  "timeout": "20m",
+  "runs": [
+    {
+      "role": "affected",
+      "image": "quay.io/ceph/ceph:v19.2.2",
+      "want": {
+        "cephfs/authorization_isolation/caps-per-filesystem": "REPRODUCED",
+        "cephfs/authorization_isolation/snapshot-of-a-deleted-directory": "REPRODUCED",
+        "cephfs/authorization_isolation/same-named-subvolumes": "REPRODUCED"
+      }
+    },
+    {
+      "role": "affected",
+      "image": "quay.io/ceph/ceph:v19.2.3",
+      "want": {
+        "cephfs/authorization_isolation/caps-per-filesystem": "REPRODUCED",
+        "cephfs/authorization_isolation/snapshot-of-a-deleted-directory": "NOT_REPRODUCED",
+        "cephfs/authorization_isolation/same-named-subvolumes": "REPRODUCED"
+      }
+    },
+    {
+      "role": "affected",
+      "image": "quay.io/ceph/ceph:v19.2.4",
+      "want": {
+        "cephfs/authorization_isolation/caps-per-filesystem": "REPRODUCED",
+        "cephfs/authorization_isolation/snapshot-of-a-deleted-directory": "NOT_REPRODUCED",
+        "cephfs/authorization_isolation/same-named-subvolumes": "NOT_REPRODUCED"
+      }
+    },
+    {
+      "role": "fixed",
+      "image": "quay.io/ceph/ceph:v19.2.5",
+      "want": {
+        "cephfs/authorization_isolation/caps-per-filesystem": "NOT_REPRODUCED",
+        "cephfs/authorization_isolation/snapshot-of-a-deleted-directory": "NOT_REPRODUCED",
+        "cephfs/authorization_isolation/same-named-subvolumes": "NOT_REPRODUCED"
+      }
+    },
+    {
+      "role": "fixed",
+      "image": "quay.io/ceph/ceph:v20.2.4",
+      "want": {
+        "cephfs/authorization_isolation/caps-per-filesystem": "NOT_REPRODUCED",
+        "cephfs/authorization_isolation/snapshot-of-a-deleted-directory": "NOT_REPRODUCED",
+        "cephfs/authorization_isolation/same-named-subvolumes": "NOT_REPRODUCED"
+      }
+    }
+  ],
+  "unavailable": {
+    "before": "No unaffected predecessor is established. MDS caps accept fsname since v16.2.0, whose MDSAuthCaps::is_capable already ignores it. v12.2.0 already checks only the immediate stray parent in src/mds/SessionMap.cc. The volumes module of v14.2.4 already derives the RADOS namespace from the subvolume name without its group."
+  }
+}

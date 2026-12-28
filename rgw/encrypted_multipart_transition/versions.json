@@ -1,0 +1,12 @@
+{
+  "timeout": "20m",
+  "runs": [
+    {"role": "affected", "image": "quay.io/ceph/ceph:v19.2.6", "want": {"rgw/encrypted_multipart_transition": "REPRODUCED"}},
+    {"role": "fixed", "image": "quay.io/ceph/ceph:v19.2.7", "want": {"rgw/encrypted_multipart_transition": "NOT_REPRODUCED"}},
+    {"role": "affected", "image": "quay.io/ceph/ceph:v20.2.1", "want": {"rgw/encrypted_multipart_transition": "REPRODUCED"}},
+    {"role": "fixed", "image": "quay.io/ceph/ceph:v20.2.2", "want": {"rgw/encrypted_multipart_transition": "NOT_REPRODUCED"}}
+  ],
+  "unavailable": {
+    "before": "Mimic v13.2.10 lacks the lifecycle transition. Nautilus v14.2.0 already copies objects to the new pool without preserving multipart lengths in RGWRados::transition_obj (src/rgw/rgw_rados.cc). No earlier qualifying transition is available."
+  }
+}

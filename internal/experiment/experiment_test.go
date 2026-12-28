@@ -69,9 +69,13 @@ func TestLoadValidates(t *testing.T) {
 // TestRepositoryExperiments requires a manual and a valid manifest in every
 // experiment directory.
 func TestRepositoryExperiments(t *testing.T) {
-	dirs, err := filepath.Glob("../../experiments/*")
-	if err != nil || len(dirs) == 0 {
-		t.Fatalf("experiments: %v, %v", dirs, err)
+	var dirs []string
+	for _, service := range []string{"cephfs", "mgr", "mon", "rbd", "rgw"} {
+		found, err := filepath.Glob("../../" + service + "/*")
+		if err != nil || len(found) == 0 {
+			t.Fatalf("%s: %v, %v", service, found, err)
+		}
+		dirs = append(dirs, found...)
 	}
 	for _, dir := range dirs {
 		if _, err := Load(filepath.Join(dir, "versions.json")); err != nil {

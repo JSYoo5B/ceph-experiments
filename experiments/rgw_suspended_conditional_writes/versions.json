@@ -1,9 +1,0 @@
-{
-  "timeout": "15m",
-  "runs": [
-    {"role": "affected", "image": "quay.io/ceph/ceph:v20.2.4", "want": {"rgw_suspended_conditional_writes": "REPRODUCED"}},
-    {"role": "fixed", "image": "quay.io/ceph/ceph:v20.2.5", "want": {"rgw_suspended_conditional_writes": "NOT_REPRODUCED"}},
-    {"role": "fixed", "image": "quay.io/ceph/ceph:v21.2.0", "want": {"rgw_suspended_conditional_writes": "NOT_REPRODUCED"}}
-  ],
-  "unavailable": {"before": "Squid 19.2.5 and Tentacle 20.2.0 lack multipart preconditions and compare quoted If-Match directly to the stored ETag. The never-versioned control requires both. Tentacle 20.2.1 adds support with the instance-only lookup already present."}
-}
