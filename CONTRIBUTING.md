@@ -14,30 +14,111 @@ replace `observe` and keep the directory, so that its name and records stay.
 ## Adding an experiment
 
 Add `<service>/<case>/`, where the service is `cephfs`, `mgr`, `mon`, `rbd` or
-`rgw`, with a test, `experiment.json`, a manual and the recorded results.
+`rgw`, with a test, its fixture in `setup.json`, `experiment.json`, a manual and the
+recorded results.
 
 ### The test
 
-- The native test starts with `image := experiment.Image(t)` and runs every
-  Ceph container from that image. If one component must stay on a fixed
-  version, the manual names it and says why.
-- A failed setup, condition, control or trigger fails the test. An observation
-  that could not be made is a failure too, never an absent symptom.
-- After everything held, `experiment.Report` prints one result per
-  independently evaluated defect. It takes the defect's name in
-  `experiment.json` and the observed symptoms. An empty list means
-  `NOT_REPRODUCED`. `experiment.ReportVariant` also names the variant.
-- Derive the result from what was observed, never from the version.
-- Put the judgement in a function that takes plain values and test it without
-  Docker, including the observations it must refuse.
-- Remove everything the test creates, also after a failure.
-- `native_test.go` holds the native test, `judge_test.go` the judgement and
-  `judge_cases_test.go` its tests without Docker. A small judgement can stay in
-  `native_test.go`.
+The test function reads as one sentence: on this cluster (given), doing this
+(when) shows the defect or not (then). A reader should understand the
+experiment from it alone.
 
-An observation calls `experiment.Observe` instead of `Report`, at least once,
-after its controls held. Give each behavior a stable name and a short value
-without sizes, times or generated names, so that runs can be compared.
+```go
+// removeMalformed removes schedules with malformed arguments and prints the
+// exit codes by handler.
+//
+//go:embed remove_malformed.py
+var removeMalformed string
+
+// TestMalformedScheduleRemoval reports whether removing an RBD schedule with
+// malformed arguments succeeds when there is no schedule.
+func TestMalformedScheduleRemoval(t *testing.T) {
+	// Given a cluster without trash purge and mirror snapshot schedules.
+	lab := harness.Start(t)
+	lab.Exec("ceph", "mgr", "module", "enable", "rbd_support")
+
+	// When "schedule remove dummy" and "schedule remove 1d dummy" run without
+	// a schedule and, as the control, with one.
+	codes := harness.Decode[map[string][]int](t, lab.Python(removeMalformed))
+	t.Logf("exit codes: %v", codes)
+
+	// Then an affected version accepts them without a schedule instead of
+	// returning EINVAL, which it returns with one.
+	lab.Report(judge(codes))
+}
+```
+
+- **Given**: `harness.Start` creates the fixture that `setup.json` and
+  `ceph.conf` describe, from the image under test, and removes it when the test
+  ends. If one component must stay on a fixed version, the manual names it and
+  says why. The preparation and the controls that must hold first follow in
+  short calls.
+- **When**: only the operation that causes the defect. Values that decide the
+  result, such as sizes, offsets, flags and the order of steps, stay visible in
+  the code.
+- **Then**: one judgement, passed to `Report`.
+
+Long steps go into helpers named after what they establish, not into comments
+that divide a long function. Write plain Go without a test framework.
+
+The judgement is `func(observed ...) ([]string, error)` on plain values:
+
+- It returns the observed symptoms. None means `NOT_REPRODUCED`.
+- It returns an error if the observation is incomplete or fits neither outcome.
+  `Report` then fails the test.
+- It derives the result from what was observed, never from the version.
+- Its tests run without Docker and include the observations it must refuse.
+
+A failed setup, condition, control or trigger fails the test. An observation
+that could not be made is a failure too, never an absent symptom. Remove
+everything the test creates, also after a failure.
+
+`lab.Defect(name).Report` reports one of several defects by its name in
+`experiment.json`. `harness.OnNetwork` selects the network and names the
+variant. `lab.In(t)` binds the lab to a subtest.
+
+An experiment of the kind observation calls `lab.Observe` instead of `Report`,
+at least once, after its controls held. Give each behavior a stable name and a
+short value without sizes, times or generated names, so that runs can be
+compared.
+
+| File | Contents |
+| --- | --- |
+| `native_test.go` | The native test and its steps |
+| `judge_test.go` | The judgement. A small one can stay in `native_test.go` |
+| `judge_cases_test.go` | The tests of the judgement without Docker |
+| `*.py` | Programs that run in a container, embedded with `go:embed`. A few lines can stay in the test |
+| `setup.json`, `ceph.conf` | The fixture |
+
+### `setup.json` and `ceph.conf`
+
+`setup.json` holds what the experiment needs to run but a reader does not need
+in order to understand the defect:
+
+```json
+{
+  "timeout": "15m",
+  "cluster": {
+    "osds": 1,
+    "replicas": 1,
+    "min_size": 1,
+    "pools": [{"name": "example", "application": "rbd", "pgs": 8}]
+  }
+}
+```
+
+- `timeout` bounds the test without its cleanup and is shorter than the one in
+  `experiment.json`.
+- `clusters` starts several equal clusters, `gateway` an RGW gateway, and
+  `s3_client` changes the S3 client. `internal/harness/setup.go` describes every
+  field.
+- `ceph.conf` holds the Ceph options of the clusters, with RGW options under
+  `[client.admin]`. An option that is itself the trigger stays in the test.
+
+`go test ./...` refuses unknown keys and invalid values in both files. Ceph
+ignores an option that it does not know, so `internal/harness/setup.go` lists
+the accepted ones: add an option there before its first use. `Start` also
+requires that the running cluster has the values.
 
 ### `experiment.json`
 
@@ -103,7 +184,9 @@ history in it; results belong to `results.jsonl`.
 ## Shared helpers
 
 A helper that one experiment uses stays in its directory. When a second one
-needs it, move it to `internal/harness`.
+needs it, move it to `internal/harness`, and remove one that nothing uses any
+more. `Lab` has the clusters, the client, the gateway and the calls that most
+experiments need.
 
 The `internal` packages of ceph-testcontainers-go cannot be imported: use its
 public API or port the part that is needed.
