@@ -132,7 +132,10 @@ func (l *Lab) startSite(config startConfig) Site {
 			s.FS = fs
 		}
 	}
-	l.WaitClean(s)
+	// Without a pool there are no PGs to wait for. Old releases create none.
+	if l.ExecIn(client, "ceph", "osd", "pool", "ls") != "" {
+		l.WaitClean(s)
+	}
 	l.T.Logf("daemons: %s", strings.Join(strings.Fields(l.ExecIn(client, "ceph", "versions")), " "))
 	return s
 }
