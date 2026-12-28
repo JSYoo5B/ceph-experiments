@@ -1,6 +1,7 @@
 package harness
 
 import (
+	"cmp"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -183,12 +184,21 @@ func (l *Lab) StartGateway(config rgw.Config, opts ...testcontainers.ContainerCu
 }
 
 // StartRealm starts the multisite realm that config describes, with gateways
-// from the image under test, and terminates it before the clusters.
+// from the image under test, and terminates it before the clusters. A failed
+// test first logs the sync status of every zone.
 func (l *Lab) StartRealm(config testcontainers.ContainerCustomizer) *multisite.Fixture {
 	l.T.Helper()
 	realm, err := multisite.Run(l.Ctx, l.Image, config)
 	if realm != nil {
 		l.T.Cleanup(func() {
+			if l.T.Failed() {
+				for _, zone := range realm.Zones() {
+					ctx, stop := context.WithTimeout(context.Background(), 35*time.Second)
+					status, err := realm.SyncStatus(ctx, zone.Name)
+					stop()
+					l.T.Logf("sync status of zone %s: %+v (%v)", zone.Name, status, err)
+				}
+			}
 			ctx, stop := context.WithTimeout(context.Background(), 3*time.Minute)
 			defer stop()
 			if err := realm.Terminate(ctx); err != nil {
@@ -263,21 +273,35 @@ func Decode[T any](t *testing.T, document string) T {
 	return value
 }
 
+// PythonLimits bounds one Python program. Zero fields have the defaults of
+// RunPython.
+type PythonLimits struct {
+	Timeout              time.Duration
+	MaxStdout, MaxStderr int
+}
+
 // RunPython runs a Python program in the client of the first cluster for at
 // most three minutes, under a supervisor that also ends it in the container,
 // and decodes the JSON document that it prints. It returns the document as
 // well. Cleanups use it with a context of their own, because Ctx has ended.
 func (l *Lab) RunPython(ctx context.Context, into any, program string, args ...string) (string, error) {
+	return l.RunPythonLimited(ctx, PythonLimits{}, into, program, args...)
+}
+
+// RunPythonLimited is RunPython with other limits. Output beyond a limit is an
+// error.
+func (l *Lab) RunPythonLimited(ctx context.Context, limits PythonLimits, into any, program string, args ...string) (string, error) {
 	result, err := l.Cluster.RunNativeCommand(ctx, l.Client, ceph.NativeCommand{
 		Argv:    append([]string{"python3", "-c", program}, args...),
-		Timeout: 3 * time.Minute, MaxStdout: 256 << 10, MaxStderr: 16 << 10, Label: "Python program",
+		Timeout: cmp.Or(limits.Timeout, 3*time.Minute), MaxStdout: cmp.Or(limits.MaxStdout, 256<<10), MaxStderr: cmp.Or(limits.MaxStderr, 16<<10),
+		Label: "Python program",
 	})
 	out := string(result.Stdout)
 	if err != nil || result.ExitCode != 0 || !result.Complete() {
-		return out, fmt.Errorf("exit=%d err=%v stderr=%.1024s", result.ExitCode, err, result.Stderr)
+		return out, fmt.Errorf("exit=%d err=%v stderr=%.2048s", result.ExitCode, err, result.Stderr)
 	}
 	if err := json.Unmarshal(result.Stdout, into); err != nil {
-		return out, fmt.Errorf("%w: %s", err, out)
+		return out, fmt.Errorf("%w: %.2048s", err, out)
 	}
 	return out, nil
 }
