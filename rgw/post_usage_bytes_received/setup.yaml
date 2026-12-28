@@ -1,0 +1,8 @@
+timeout: 15m
+cluster:
+  osds: 1
+gateway:
+  no_user: true
+s3_client:
+  timeout: 2m
+  new_connections: true

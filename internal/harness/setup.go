@@ -2,7 +2,6 @@ package harness
 
 import (
 	"bytes"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -18,85 +17,86 @@ import (
 	"github.com/JSYoo5B/ceph-testcontainers-go/ceph"
 	"github.com/JSYoo5B/ceph-testcontainers-go/cephfs"
 	"github.com/testcontainers/testcontainers-go"
+	"go.yaml.in/yaml/v3"
 )
 
 const (
 	// SetupName is the file in an experiment's directory that describes the
 	// fixture that Start creates.
-	SetupName = "setup.json"
+	SetupName = "setup.yaml"
 	// CephConfName is the optional file with the Ceph options of its clusters.
 	CephConfName = "ceph.conf"
 )
 
-// Setup is a setup.json: what an experiment needs to run but a reader does not
+// Setup is a setup.yaml: what an experiment needs to run but a reader does not
 // need in order to understand the defect. Values that decide the result belong
 // in the test.
 type Setup struct {
 	// Timeout bounds the test without its cleanup. It is shorter than the
 	// timeout in experiment.json, which would skip the cleanup.
-	Timeout Duration `json:"timeout"`
+	Timeout Duration `yaml:"timeout"`
 	// Clusters is the number of clusters, all like Cluster. The default is 1.
-	Clusters int          `json:"clusters,omitempty"`
-	Cluster  ClusterSetup `json:"cluster"`
+	Clusters int          `yaml:"clusters"`
+	Cluster  ClusterSetup `yaml:"cluster"`
 	// Gateway starts an RGW gateway on the first cluster.
-	Gateway *GatewaySetup `json:"gateway,omitempty"`
+	Gateway *GatewaySetup `yaml:"gateway"`
 	// S3Client changes the HTTP client of Lab.S3Client.
-	S3Client S3ClientSetup `json:"s3_client,omitzero"`
+	S3Client S3ClientSetup `yaml:"s3_client"`
 }
 
 // ClusterSetup describes one cluster. What is left out has the default of
 // ceph-testcontainers-go.
 type ClusterSetup struct {
-	Mons int `json:"mons,omitempty"`
-	OSDs int `json:"osds"`
+	Mons int `yaml:"mons"`
+	OSDs int `yaml:"osds"`
 	// Replicas and MinSize are the defaults of pools that name none.
-	Replicas int `json:"replicas,omitempty"`
-	MinSize  int `json:"min_size,omitempty"`
+	Replicas int `yaml:"replicas"`
+	MinSize  int `yaml:"min_size"`
 	// CephxKeyType is the type of the keys that the fixture generates.
-	CephxKeyType string `json:"cephx_key_type,omitempty"`
+	CephxKeyType string `yaml:"cephx_key_type"`
 	// StartupTimeout bounds the start of the cluster.
-	StartupTimeout Duration `json:"startup_timeout,omitzero"`
+	StartupTimeout Duration `yaml:"startup_timeout"`
 	// Filesystems are the names of the CephFS filesystems.
-	Filesystems []string    `json:"filesystems,omitempty"`
-	Pools       []PoolSetup `json:"pools,omitempty"`
+	Filesystems []string    `yaml:"filesystems"`
+	Pools       []PoolSetup `yaml:"pools"`
 }
 
 // PoolSetup is a pool that exists before the experiment begins.
 type PoolSetup struct {
-	Name        string `json:"name"`
-	Application string `json:"application"`
-	PGs         int    `json:"pgs,omitempty"`
-	Replicas    int    `json:"replicas,omitempty"`
-	MinSize     int    `json:"min_size,omitempty"`
+	Name        string `yaml:"name"`
+	Application string `yaml:"application"`
+	PGs         int    `yaml:"pgs"`
+	Replicas    int    `yaml:"replicas"`
+	MinSize     int    `yaml:"min_size"`
 }
 
 // GatewaySetup describes the gateway.
 type GatewaySetup struct {
 	// TLS adds an HTTPS listener with a certificate of a new private CA, which
 	// Lab.S3 then uses and verifies.
-	TLS bool `json:"tls,omitempty"`
+	TLS bool `yaml:"tls"`
 	// NoUser leaves out the S3 user of the gateway, and with it the
 	// credentials of Lab.S3.
-	NoUser bool `json:"no_user,omitempty"`
+	NoUser bool `yaml:"no_user"`
 }
 
 // S3ClientSetup describes the HTTP client that sends S3 requests.
 type S3ClientSetup struct {
 	// Timeout bounds one request. The default is 30s.
-	Timeout Duration `json:"timeout,omitzero"`
+	Timeout Duration `yaml:"timeout"`
 	// NoTimeout leaves requests to the deadlines of the test.
-	NoTimeout bool `json:"no_timeout,omitempty"`
+	NoTimeout bool `yaml:"no_timeout"`
 	// NewConnections opens a connection for each request, so that none is
 	// sent twice over a connection that the gateway closed.
-	NewConnections bool `json:"new_connections,omitempty"`
+	NewConnections bool `yaml:"new_connections"`
 }
 
 // Duration is a time.Duration written as a string, such as "15m".
 type Duration time.Duration
 
-func (d *Duration) UnmarshalJSON(data []byte) error {
+func (d *Duration) UnmarshalYAML(node *yaml.Node) error {
 	var text string
-	if err := json.Unmarshal(data, &text); err != nil {
+	if err := node.Decode(&text); err != nil {
 		return err
 	}
 	value, err := time.ParseDuration(text)
@@ -110,26 +110,52 @@ func (d *Duration) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// LoadSetup reads and validates the setup.json in dir.
+// LoadSetup reads and validates the setup.yaml in dir.
 func LoadSetup(dir string) (Setup, error) {
 	path := filepath.Join(dir, SetupName)
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return Setup{}, err
 	}
-	var s Setup
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&s); err != nil {
-		return Setup{}, fmt.Errorf("%s: %w", path, err)
-	}
-	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
-		return Setup{}, fmt.Errorf("%s: data after the setup", path)
-	}
-	if err := s.validate(); err != nil {
+	s, err := parseSetup(data)
+	if err != nil {
 		return Setup{}, fmt.Errorf("%s: %w", path, err)
 	}
 	return s, nil
+}
+
+func parseSetup(data []byte) (Setup, error) {
+	var document yaml.Node
+	if err := yaml.Unmarshal(data, &document); err != nil {
+		return Setup{}, err
+	}
+	if err := refuseEmpty(&document); err != nil {
+		return Setup{}, err
+	}
+	var s Setup
+	decoder := yaml.NewDecoder(bytes.NewReader(data))
+	decoder.KnownFields(true)
+	if err := decoder.Decode(&s); err != nil {
+		return Setup{}, err
+	}
+	if err := decoder.Decode(new(yaml.Node)); !errors.Is(err, io.EOF) {
+		return Setup{}, errors.New("data after the setup")
+	}
+	return s, s.validate()
+}
+
+// refuseEmpty refuses a key without a value. YAML reads it as null, which
+// would leave out what the key asks for, such as a gateway.
+func refuseEmpty(node *yaml.Node) error {
+	if node.Tag == "!!null" {
+		return fmt.Errorf("line %d: a value is missing", node.Line)
+	}
+	for _, child := range node.Content {
+		if err := refuseEmpty(child); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 var setupName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]*$`)

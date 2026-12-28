@@ -18,7 +18,7 @@ a library. It has no releases and no stable API.
 
 | Path | Contents |
 | --- | --- |
-| `<service>/<case>/` | One experiment: its manual (`README.md`), its defects or observed versions with their tracker numbers (`experiment.json`), its recorded runs (`results.jsonl`), its fixture (`setup.json` and, for Ceph options, `ceph.conf`) and its test |
+| `<service>/<case>/` | One experiment: its manual (`README.md`), its defects or observed versions with their tracker numbers (`experiment.json`), its recorded runs (`results.jsonl`), its fixture (`setup.yaml` and, for Ceph options, `ceph.conf`) and its test |
 | `experiment` | The script that finds, runs and records experiments. It runs `cmd/experiment` with `go run`, so there is nothing to build or install |
 | `cmd/experiment` | Its source |
 | `internal/experiment` | The contract between a test and the runner: image selection, result lines, `experiment.json` and its index |

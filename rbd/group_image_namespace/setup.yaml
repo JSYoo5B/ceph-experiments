@@ -1,0 +1,9 @@
+timeout: 15m
+cluster:
+  osds: 1
+  replicas: 1
+  min_size: 1
+  pools:
+    - name: group-ns
+      application: rbd
+      pgs: 1

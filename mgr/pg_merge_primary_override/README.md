@@ -29,7 +29,7 @@ the repository root with Go 1.26 or later.
 ./experiment run mgr/pg_merge_primary_override
 ```
 
-The cluster and the client run the same image. `setup.json` gives it three
+The cluster and the client run the same image. `setup.yaml` gives it three
 OSDs and three replicated pools with two PGs each, size three and minimum size
 two. The test writes 16 objects per pool and checks their bytes before the
 trigger, after sampling and after restoration.
@@ -56,7 +56,7 @@ outcome within the sampling window fail the run. The test does not cover
 an override on the source or multiple merges in one pool.
 
 The test samples at five-second intervals for up to six minutes. Each PG
-count wait is bounded by five minutes. The timeout in `setup.json` covers
+count wait is bounded by five minutes. The timeout in `setup.yaml` covers
 everything from the start of the cluster, and the longer one in
 `experiment.json` also the cleanup. Each override has a separate one-minute
 cleanup context before client removal and the two-minute cluster termination.

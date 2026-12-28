@@ -1,0 +1,5 @@
+timeout: 5m
+cluster:
+  osds: 1
+  replicas: 1
+  min_size: 1

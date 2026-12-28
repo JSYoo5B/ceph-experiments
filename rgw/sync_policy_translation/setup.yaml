@@ -1,0 +1,19 @@
+timeout: 30m
+clusters: 2
+cluster:
+  osds: 1
+  pools:
+    - name: tc-sync-index
+      application: rgw
+      pgs: 1
+    - name: tc-sync-extra
+      application: rgw
+      pgs: 1
+    - name: tc-sync-standard
+      application: rgw
+      pgs: 1
+    - name: tc-sync-ia
+      application: rgw
+      pgs: 1
+s3_client:
+  timeout: 15s

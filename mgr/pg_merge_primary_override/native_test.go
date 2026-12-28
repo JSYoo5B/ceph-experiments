@@ -13,7 +13,7 @@ import (
 	"github.com/JSYoo5B/ceph-testcontainers-go/ceph"
 )
 
-// The pools of setup.json: the pool whose PG count is reduced with a primary
+// The pools of setup.yaml: the pool whose PG count is reduced with a primary
 // override on its merge target, the pool that keeps its PG count and its
 // override, and the pool whose PG count is reduced without an override.
 const (

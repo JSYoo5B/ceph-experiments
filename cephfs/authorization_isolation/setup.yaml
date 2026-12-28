@@ -1,0 +1,6 @@
+timeout: 15m
+cluster:
+  osds: 2
+  filesystems:
+    - iso-a
+    - iso-b

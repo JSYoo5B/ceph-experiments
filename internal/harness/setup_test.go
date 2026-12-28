@@ -12,31 +12,62 @@ import (
 )
 
 func TestLoadSetupValidates(t *testing.T) {
-	for name, tc := range map[string]struct{ json, want string }{
-		"smallest": {`{"timeout":"5m","cluster":{"osds":1}}`, ""},
-		"everything": {`{"timeout":"5m","clusters":2,"cluster":{"mons":3,"osds":3,"replicas":3,"min_size":2,"cephx_key_type":"aes","startup_timeout":"5m",
-			"filesystems":["a","b"],"pools":[{"name":"p","application":"rbd","pgs":2,"replicas":3,"min_size":2}]},
-			"gateway":{"tls":true,"no_user":true},"s3_client":{"timeout":"2m","new_connections":true}}`, ""},
-		"unknown key":            {`{"timeout":"5m","cluster":{"osds":1,"osd":2}}`, "unknown field"},
-		"unknown top-level key":  {`{"timeout":"5m","cluster":{"osds":1},"gatway":{}}`, "unknown field"},
-		"trailing data":          {`{"timeout":"5m","cluster":{"osds":1}} {}`, "data after"},
-		"no timeout":             {`{"cluster":{"osds":1}}`, "no timeout"},
-		"bad timeout":            {`{"timeout":"soon","cluster":{"osds":1}}`, "invalid duration"},
-		"negative timeout":       {`{"timeout":"-5m","cluster":{"osds":1}}`, "not positive"},
-		"number as timeout":      {`{"timeout":5,"cluster":{"osds":1}}`, "cannot unmarshal"},
-		"no OSD":                 {`{"timeout":"5m","cluster":{}}`, "needs an OSD"},
-		"negative clusters":      {`{"timeout":"5m","clusters":-1,"cluster":{"osds":1}}`, "negative"},
-		"too many replicas":      {`{"timeout":"5m","cluster":{"osds":1,"replicas":2,"min_size":1}}`, "do not fit"},
-		"replicas alone":         {`{"timeout":"5m","cluster":{"osds":1,"replicas":1}}`, "go together"},
-		"unknown key type":       {`{"timeout":"5m","cluster":{"osds":1,"cephx_key_type":"des"}}`, "unknown cephx_key_type"},
-		"repeated filesystem":    {`{"timeout":"5m","cluster":{"osds":1,"filesystems":["a","a"]}}`, "repeated"},
-		"repeated pool":          {`{"timeout":"5m","cluster":{"osds":1,"pools":[{"name":"p","application":"rbd"},{"name":"p","application":"rbd"}]}}`, "repeated"},
-		"unknown application":    {`{"timeout":"5m","cluster":{"osds":1,"pools":[{"name":"p","application":"rdb"}]}}`, "unknown application"},
-		"pool does not fit":      {`{"timeout":"5m","cluster":{"osds":1,"pools":[{"name":"p","application":"rbd","replicas":3,"min_size":2}]}}`, "do not fit"},
-		"contradictory timeouts": {`{"timeout":"5m","cluster":{"osds":1},"s3_client":{"timeout":"1m","no_timeout":true}}`, "no_timeout"},
+	const smallest = "timeout: 5m\ncluster:\n  osds: 1\n"
+	for name, tc := range map[string]struct{ yaml, want string }{
+		"smallest": {smallest, ""},
+		"everything": {`timeout: 5m
+clusters: 2
+cluster:
+  mons: 3
+  osds: 3
+  replicas: 3
+  min_size: 2
+  cephx_key_type: aes
+  startup_timeout: 5m
+  filesystems:
+    - a
+    - b
+  pools:
+    - name: p
+      application: rbd
+      pgs: 2
+      replicas: 3
+      min_size: 2
+gateway:
+  tls: true
+  no_user: true
+s3_client:
+  timeout: 2m
+  new_connections: true
+`, ""},
+		"empty gateway":              {smallest + "gateway: {}\n", ""},
+		"empty file":                 {"# nothing\n", "EOF"},
+		"unknown key":                {smallest + "  osd: 2\n", "not found"},
+		"unknown top-level key":      {smallest + "gatway: {}\n", "not found"},
+		"repeated key":               {smallest + "  osds: 2\n", "already defined"},
+		"repeated top-level key":     {smallest + "timeout: 6m\n", "already defined"},
+		"second document":            {smallest + "---\n" + smallest, "data after"},
+		"empty second document":      {smallest + "---\n", "data after"},
+		"key without a value":        {smallest + "gateway:\n", "value is missing"},
+		"nested key without a value": {smallest + "  replicas:\n", "value is missing"},
+		"no timeout":                 {"cluster:\n  osds: 1\n", "no timeout"},
+		"bad timeout":                {"timeout: soon\ncluster:\n  osds: 1\n", "invalid duration"},
+		"negative timeout":           {"timeout: -5m\ncluster:\n  osds: 1\n", "not positive"},
+		"number as timeout":          {"timeout: 5\ncluster:\n  osds: 1\n", "missing unit"},
+		"text as number":             {"timeout: 5m\ncluster:\n  osds: one\n", "cannot unmarshal"},
+		"no OSD":                     {"timeout: 5m\ncluster: {}\n", "needs an OSD"},
+		"negative clusters":          {smallest + "clusters: -1\n", "negative"},
+		"too many replicas":          {smallest + "  replicas: 2\n  min_size: 1\n", "do not fit"},
+		"replicas alone":             {smallest + "  replicas: 1\n", "go together"},
+		"unknown key type":           {smallest + "  cephx_key_type: des\n", "unknown cephx_key_type"},
+		"repeated filesystem":        {smallest + "  filesystems: [a, a]\n", "repeated"},
+		"repeated pool":              {smallest + "  pools:\n    - {name: p, application: rbd}\n    - {name: p, application: rbd}\n", "repeated"},
+		"unknown application":        {smallest + "  pools:\n    - {name: p, application: rdb}\n", "unknown application"},
+		"pool does not fit":          {smallest + "  pools:\n    - {name: p, application: rbd, replicas: 3, min_size: 2}\n", "do not fit"},
+		"contradictory timeouts":     {smallest + "s3_client:\n  timeout: 1m\n  no_timeout: true\n", "no_timeout"},
 	} {
 		dir := t.TempDir()
-		if err := os.WriteFile(filepath.Join(dir, SetupName), []byte(tc.json), 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, SetupName), []byte(tc.yaml), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		_, err := LoadSetup(dir)

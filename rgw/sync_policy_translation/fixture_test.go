@@ -35,7 +35,7 @@ type syncFixture struct {
 	bucketBody []byte
 }
 
-// newSyncFixture starts the realm on the clusters of setup.json, gives both
+// newSyncFixture starts the realm on the clusters of setup.yaml, gives both
 // zones the tiered placement, permits the flow from source to destination and
 // creates the users with their clients.
 func newSyncFixture(lab *harness.Lab) *syncFixture {

@@ -1,0 +1,12 @@
+timeout: 12m
+cluster:
+  osds: 3
+  replicas: 1
+  min_size: 1
+  pools:
+    - name: rbd-meta
+      application: rbd
+      pgs: 4
+    - name: rbd-control
+      application: rbd
+      pgs: 4

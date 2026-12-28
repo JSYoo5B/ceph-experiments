@@ -11,7 +11,7 @@ import (
 	"github.com/testcontainers/testcontainers-go/wait"
 )
 
-// The two filesystems of setup.json. The first one is the Lab's FS.
+// The two filesystems of setup.yaml. The first one is the Lab's FS.
 const (
 	filesystemA = "iso-a"
 	filesystemB = "iso-b"

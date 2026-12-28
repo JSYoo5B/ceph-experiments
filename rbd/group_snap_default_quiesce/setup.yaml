@@ -1,0 +1,9 @@
+timeout: 12m
+cluster:
+  osds: 1
+  replicas: 1
+  min_size: 1
+  pools:
+    - name: snap-mode
+      application: rbd
+      pgs: 1

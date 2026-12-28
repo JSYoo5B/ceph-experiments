@@ -14,8 +14,8 @@ replace `observe` and keep the directory, so that its name and records stay.
 ## Adding an experiment
 
 Add `<service>/<case>/`, where the service is `cephfs`, `mgr`, `mon`, `rbd` or
-`rgw`, with a test, its fixture in `setup.json`, `experiment.json`, a manual and the
-recorded results.
+`rgw`, with a test, its fixture in `setup.yaml`, `experiment.json`, a manual and
+the recorded results.
 
 ### The test
 
@@ -48,7 +48,7 @@ func TestMalformedScheduleRemoval(t *testing.T) {
 }
 ```
 
-- **Given**: `harness.Start` creates the fixture that `setup.json` and
+- **Given**: `harness.Start` creates the fixture that `setup.yaml` and
   `ceph.conf` describe, from the image under test, and removes it when the test
   ends. If one component must stay on a fixed version, the manual names it and
   says why. The preparation and the controls that must hold first follow in
@@ -88,23 +88,23 @@ compared.
 | `judge_test.go` | The judgement. A small one can stay in `native_test.go` |
 | `judge_cases_test.go` | The tests of the judgement without Docker |
 | `*.py` | Programs that run in a container, embedded with `go:embed`. A few lines can stay in the test |
-| `setup.json`, `ceph.conf` | The fixture |
+| `setup.yaml`, `ceph.conf` | The fixture |
 
-### `setup.json` and `ceph.conf`
+### `setup.yaml` and `ceph.conf`
 
-`setup.json` holds what the experiment needs to run but a reader does not need
+`setup.yaml` holds what the experiment needs to run but a reader does not need
 in order to understand the defect:
 
-```json
-{
-  "timeout": "15m",
-  "cluster": {
-    "osds": 1,
-    "replicas": 1,
-    "min_size": 1,
-    "pools": [{"name": "example", "application": "rbd", "pgs": 8}]
-  }
-}
+```yaml
+timeout: 15m
+cluster:
+  osds: 1
+  replicas: 1
+  min_size: 1
+  pools:
+    - name: example
+      application: rbd
+      pgs: 8
 ```
 
 - `timeout` bounds the test without its cleanup and is shorter than the one in
@@ -115,10 +115,10 @@ in order to understand the defect:
 - `ceph.conf` holds the Ceph options of the clusters, with RGW options under
   `[client.admin]`. An option that is itself the trigger stays in the test.
 
-`go test ./...` refuses unknown keys and invalid values in both files. Ceph
-ignores an option that it does not know, so `internal/harness/setup.go` lists
-the accepted ones: add an option there before its first use. `Start` also
-requires that the running cluster has the values.
+`go test ./...` refuses unknown or repeated keys and missing or invalid values
+in both files. Ceph ignores an option that it does not know, so
+`internal/harness/setup.go` lists the accepted ones: add an option there before
+its first use. `Start` also requires that the running cluster has the values.
 
 ### `experiment.json`
 

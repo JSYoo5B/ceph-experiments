@@ -1,9 +1,0 @@
-{
-  "timeout": "6m",
-  "cluster": {
-    "osds": 1
-  },
-  "gateway": {
-    "tls": true
-  }
-}

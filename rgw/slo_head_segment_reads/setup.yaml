@@ -1,0 +1,8 @@
+timeout: 15m
+cluster:
+  osds: 1
+# An HTTP listener and an S3 user, without further settings.
+gateway: {}
+s3_client:
+  timeout: 2m
+  new_connections: true

@@ -20,12 +20,12 @@ import (
 	"github.com/testcontainers/testcontainers-go"
 )
 
-// Lab is the running fixture of an experiment: what setup.json and ceph.conf
+// Lab is the running fixture of an experiment: what setup.yaml and ceph.conf
 // in its directory describe, on the image under test. Its methods fail T, so a
 // subtest uses the Lab that In returns.
 type Lab struct {
 	T *testing.T
-	// Ctx ends at the timeout of setup.json.
+	// Ctx ends at the timeout of setup.yaml.
 	Ctx context.Context
 	// Image is the image under test.
 	Image string
@@ -33,7 +33,7 @@ type Lab struct {
 	// Site is the first of Sites.
 	Site
 	Sites []Site
-	// Gateway and S3, a client with its user's credentials, exist if setup.json
+	// Gateway and S3, a client with its user's credentials, exist if setup.yaml
 	// has a gateway.
 	Gateway *rgw.Gateway
 	S3      S3Client
@@ -59,7 +59,7 @@ type startConfig struct {
 	before                func(*testing.T, context.Context, string)
 }
 
-// ClustersFrom runs the clusters and the gateway of setup.json from image
+// ClustersFrom runs the clusters and the gateway of setup.yaml from image
 // instead of the image under test.
 func ClustersFrom(image string) Option {
 	return func(c *startConfig) { c.clusterImage = image }
@@ -72,7 +72,7 @@ func OnNetwork(network string) Option {
 }
 
 // AfterCheck runs check before the clusters start, with the image under test.
-// The timeout of setup.json covers it.
+// The timeout of setup.yaml covers it.
 func AfterCheck(check func(t *testing.T, ctx context.Context, image string)) Option {
 	return func(c *startConfig) { c.before = check }
 }
@@ -229,7 +229,7 @@ func (l *Lab) StartRealm(config testcontainers.ContainerCustomizer) *multisite.F
 }
 
 // S3Client returns a client for gateway with its user's credentials and the
-// HTTP client of setup.json. It uses HTTPS if setup.json has a TLS gateway. A
+// HTTP client of setup.yaml. It uses HTTPS if setup.yaml has a TLS gateway. A
 // restarted gateway has a new endpoint and needs a new client.
 func (l *Lab) S3Client(gateway *rgw.Gateway) S3Client {
 	l.T.Helper()

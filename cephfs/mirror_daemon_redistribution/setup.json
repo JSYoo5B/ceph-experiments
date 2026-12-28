@@ -1,7 +1,0 @@
-{
-  "timeout": "20m",
-  "clusters": 2,
-  "cluster": {
-    "osds": 1
-  }
-}

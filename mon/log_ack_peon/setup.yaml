@@ -1,0 +1,4 @@
+timeout: 15m
+cluster:
+  mons: 3
+  osds: 3

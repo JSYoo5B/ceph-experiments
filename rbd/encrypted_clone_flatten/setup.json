@@ -1,9 +1,0 @@
-{
-  "timeout": "15m",
-  "cluster": {
-    "osds": 1,
-    "pools": [
-      {"name": "clone-test", "application": "rbd", "pgs": 8, "replicas": 1, "min_size": 1}
-    ]
-  }
-}
