@@ -29,11 +29,10 @@ the repository root with Go 1.26 or later.
 ./experiment run mgr/pg_merge_primary_override
 ```
 
-`TestPGMergeWithPrimaryOverride` uses the same image for the cluster and
-client. It skips the OSD startup benchmark and creates three replicated
-pools with two PGs each, size three and minimum size two. It writes 16
-objects per pool and checks their bytes before the trigger, after sampling
-and after restoration.
+The cluster and the client run the same image. `setup.json` gives it three
+OSDs and three replicated pools with two PGs each, size three and minimum size
+two. The test writes 16 objects per pool and checks their bytes before the
+trigger, after sampling and after restoration.
 
 - The target pool gets an override on .0 to an acting OSD that is initially
   primary of neither PG. The test verifies that the primaries differ.
@@ -56,11 +55,10 @@ unreadable observations, unexpected overrides, lost data or neither
 outcome within the sampling window fail the run. The test does not cover
 an override on the source or multiple merges in one pool.
 
-The test samples at five-second intervals for up to six minutes. The
-startup timeout and each PG count wait are five minutes. The operations
-share a 19-minute budget measured from before startup, although the
-harness starts the cluster on the test context. The 25-minute runner
-timeout includes cleanup. Each override has a separate one-minute cleanup
-context before client removal and the two-minute cluster termination.
+The test samples at five-second intervals for up to six minutes. Each PG
+count wait is bounded by five minutes. The timeout in `setup.json` covers
+everything from the start of the cluster, and the longer one in
+`experiment.json` also the cleanup. Each override has a separate one-minute
+cleanup context before client removal and the two-minute cluster termination.
 Restoring the last override releases any temporary increase in
 `require_min_compat_client`.

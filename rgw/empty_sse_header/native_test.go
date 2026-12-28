@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/xml"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -13,14 +12,130 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-experiments/internal/experiment"
 	"github.com/JSYoo5B/ceph-experiments/internal/harness"
-	ceph "github.com/JSYoo5B/ceph-testcontainers-go/ceph"
-	"github.com/JSYoo5B/ceph-testcontainers-go/rgw"
 )
 
-const sseHeader = "X-Amz-Server-Side-Encryption"
+const (
+	sseHeader = "X-Amz-Server-Side-Encryption"
 
+	bucket    = "/tc-sse-empty"
+	versioned = "/tc-sse-empty-versioned"
+)
+
+// TestRGWEmptySSEHeader reports whether RGW accepts a PUT whose
+// x-amz-server-side-encryption header is present with an empty value, instead
+// of refusing it as it refuses an invalid algorithm.
+func TestRGWEmptySSEHeader(t *testing.T) {
+	// Given a gateway with two buckets without default encryption, one of them
+	// with a version of an object, and a client that sends and signs an empty
+	// header. The gateway refuses an invalid algorithm and stores an object
+	// without the header unencrypted.
+	lab := harness.Start(t)
+	c := newSSECase(t, lab)
+	requireWireHeader(t, lab.S3)
+	c.requireInvalidRefused(t, bucket+"/invalid")
+	c.requireOmittedStored(t, bucket+"/omitted")
+	seed := c.seedVersion(t, versioned+"/key")
+
+	// When the header is sent empty for a new key and over the version.
+	created := c.putNewKey(t, bucket+"/empty", sseHeaders(""))
+	replaced := c.putOver(t, seed, sseHeaders(""))
+
+	// Then an affected version stores both without encryption, and a fixed one
+	// refuses both with InvalidArgument and changes nothing.
+	lab.Report(judge(created, replaced))
+}
+
+// newSSECase creates the buckets and requires that neither has a default
+// encryption.
+func newSSECase(t *testing.T, lab *harness.Lab) *sseCase {
+	t.Helper()
+	c := &sseCase{ctx: lab.Ctx, client: lab.S3, objects: map[string]bool{}}
+	if err := harness.S3OwnBuckets(t, harness.S3BucketCreator(t, lab.Ctx, lab.S3), func(created []string) { c.cleanup(t, created) }, bucket, versioned); err != nil {
+		t.Fatal(err)
+	}
+	c.requireNoDefaultEncryption(t, bucket)
+	c.requireNoDefaultEncryption(t, versioned)
+	harness.RGWSetVersioning(t, lab.Ctx, lab.S3, versioned, "Enabled")
+	return c
+}
+
+// requireInvalidRefused is the control that establishes how RGW refuses an
+// algorithm that it does not know.
+func (c *sseCase) requireInvalidRefused(t *testing.T, path string) {
+	t.Helper()
+	invalid := c.put(t, path, []byte("invalid algorithm"), sseHeaders("AES-INVALID"))
+	if invalid.Code != http.StatusBadRequest || invalid.Failure.Code != "InvalidArgument" || invalid.Failure.Message == "" {
+		t.Fatalf("control not established: invalid algorithm answered %d %s %q", invalid.Code, invalid.Failure.Code, invalid.Failure.Message)
+	}
+	if c.get(t, path).Data != nil {
+		t.Fatal("control not established: the refused invalid-algorithm PUT created an object")
+	}
+}
+
+// requireOmittedStored is the control that writes without the header.
+func (c *sseCase) requireOmittedStored(t *testing.T, path string) {
+	t.Helper()
+	data := []byte("header omitted")
+	if r := c.put(t, path, data, nil); r.Code != http.StatusOK || r.Encryption != "" {
+		t.Fatalf("PUT without the header: status %d, response encryption %q", r.Code, r.Encryption)
+	}
+	if got := c.get(t, path); !bytes.Equal(got.Data, data) || got.Encryption != "" {
+		t.Fatalf("GET of the object written without the header: %d bytes, encryption %q", len(got.Data), got.Encryption)
+	}
+}
+
+// seededVersion is the only version of an object before the trigger.
+type seededVersion struct {
+	path   string
+	object sseObject
+}
+
+func (c *sseCase) seedVersion(t *testing.T, path string) seededVersion {
+	t.Helper()
+	data := []byte("seed bytes")
+	r := c.put(t, path, data, nil)
+	if r.Code != http.StatusOK || r.VersionID == "" || r.VersionID == "null" {
+		t.Fatalf("condition not established: seed PUT answered %d with version %q", r.Code, r.VersionID)
+	}
+	object := c.get(t, path)
+	if !bytes.Equal(object.Data, data) || object.VersionID != r.VersionID {
+		t.Fatalf("condition not established: the seed reads back %d bytes of version %q, want version %q", len(object.Data), object.VersionID, r.VersionID)
+	}
+	return seededVersion{path, object}
+}
+
+// putNewKey sends a PUT for a key without an object and reads the key.
+func (c *sseCase) putNewKey(t *testing.T, path string, headers http.Header) emptyPUT {
+	t.Helper()
+	data := []byte("header present and empty")
+	r := c.put(t, path, data, headers)
+	got := c.get(t, path)
+	return emptyPUT{Name: "new key", Answer: r,
+		Unchanged: got.Data == nil,
+		Stored:    bytes.Equal(got.Data, data) && got.Encryption == ""}
+}
+
+// putOver sends a PUT for the key of seed and reads the key and its versions.
+func (c *sseCase) putOver(t *testing.T, seed seededVersion, headers http.Header) emptyPUT {
+	t.Helper()
+	data := []byte("replacement from an empty header")
+	r := c.put(t, seed.path, data, headers)
+	got := c.get(t, seed.path)
+	list, markers := c.versions(t, versioned, "key")
+	has := func(id string, latest bool) bool {
+		return slices.ContainsFunc(list, func(v sseVersion) bool { return v.VersionID == id && v.IsLatest == latest })
+	}
+	old := seed.object
+	return emptyPUT{Name: "overwrite", Answer: r,
+		Unchanged: bytes.Equal(got.Data, old.Data) && got.ETag == old.ETag && got.VersionID == old.VersionID &&
+			len(list) == 1 && len(markers) == 0 && list[0].VersionID == old.VersionID,
+		Stored: bytes.Equal(got.Data, data) && got.Encryption == "" &&
+			r.VersionID != "" && r.VersionID != "null" && r.VersionID != old.VersionID && got.VersionID == r.VersionID &&
+			len(list) == 2 && len(markers) == 0 && has(r.VersionID, true) && has(old.VersionID, false)}
+}
+
+// sseCase sends the requests of the experiment and owns what they create.
 type sseCase struct {
 	ctx    context.Context
 	client harness.S3Client
@@ -56,7 +171,7 @@ func (c *sseCase) put(t *testing.T, path string, data []byte, headers http.Heade
 	return result
 }
 
-// get reads path with a fresh request; Data is nil for 404 NoSuchKey.
+// sseObject is a stored object. Data is nil if there is none.
 type sseObject struct {
 	Data       []byte
 	ETag       string
@@ -64,6 +179,7 @@ type sseObject struct {
 	VersionID  string
 }
 
+// get reads path with a fresh request.
 func (c *sseCase) get(t *testing.T, path string) sseObject {
 	t.Helper()
 	r := c.signed(t, c.ctx, http.MethodGet, path, nil, nil)
@@ -179,118 +295,4 @@ func requireWireHeader(t *testing.T, client harness.S3Client) {
 	if !s.present || s.value != "" || !signed {
 		t.Fatalf("condition not established: the client did not send and sign an empty %s header", sseHeader)
 	}
-}
-
-// TestRGWEmptySSEHeader reports whether RGW accepts a PUT whose
-// x-amz-server-side-encryption header is present with an empty value,
-// instead of refusing it as it refuses an invalid algorithm.
-//
-// Given a gateway whose buckets have no default encryption, a client that
-// sends and signs the empty header, and the controls (an invalid algorithm is
-// refused and creates nothing; an omitted header writes an ordinary object),
-// when the empty header is sent for a new key and over an existing version,
-// then the defect is REPRODUCED if either PUT succeeds and stores the
-// supplied bytes without SSE, and NOT_REPRODUCED if both are refused with
-// 400 InvalidArgument and preserve the original state.
-//
-// A failure of the given or when steps fails the test; the result does not.
-func TestRGWEmptySSEHeader(t *testing.T) {
-	image := experiment.Image(t)
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Minute)
-	defer cancel()
-	t.Logf("RGW_SSE image=%s", image)
-	cluster, _ := harness.NewSingleImageCluster(t, ceph.Run, image, ceph.WithClusterConfig(ceph.ClusterConfig{}.WithOSDCount(1)))
-	gateway, err := rgw.Start(ctx, cluster, rgw.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	versions, err := cluster.Ceph(ctx, "versions")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Logf("RGW_SSE daemons=%s", strings.Join(strings.Fields(string(versions)), " "))
-	t.Logf("RGW_SSE gateway=%s", strings.TrimSpace(harness.ExecOutput(t, ctx, gateway, "radosgw", "--version")))
-	endpoint, err := gateway.S3Endpoint(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	c := &sseCase{ctx: ctx, objects: map[string]bool{},
-		client: harness.S3Client{Endpoint: endpoint, AccessKey: gateway.AccessKey, SecretKey: gateway.SecretKey, Region: gateway.Region, HTTP: &http.Client{Timeout: 30 * time.Second}}}
-	requireWireHeader(t, c.client)
-
-	const bucket, versioned = "/tc-sse-empty", "/tc-sse-empty-versioned"
-	if err := harness.S3OwnBuckets(t, harness.S3BucketCreator(t, ctx, c.client), func(created []string) { c.cleanup(t, created) }, bucket, versioned); err != nil {
-		t.Fatal(err)
-	}
-	c.requireNoDefaultEncryption(t, bucket)
-	c.requireNoDefaultEncryption(t, versioned)
-
-	// The invalid nonempty algorithm establishes the expected S3 error
-	// category for validation refusals.
-	invalid := c.put(t, bucket+"/invalid", []byte("invalid algorithm"), sseHeaders("AES-INVALID"))
-	if invalid.Code != http.StatusBadRequest || invalid.Failure.Code != "InvalidArgument" || invalid.Failure.Message == "" {
-		t.Fatalf("control not established: invalid algorithm answered %d %s %q", invalid.Code, invalid.Failure.Code, invalid.Failure.Message)
-	}
-	if c.get(t, bucket+"/invalid").Data != nil {
-		t.Fatal("control not established: the refused invalid-algorithm PUT created an object")
-	}
-
-	t.Run("omitted", func(t *testing.T) {
-		data := []byte("header omitted")
-		if r := c.put(t, bucket+"/omitted", data, nil); r.Code != http.StatusOK || r.Encryption != "" {
-			t.Fatalf("PUT without the header: status %d, response encryption %q", r.Code, r.Encryption)
-		}
-		if got := c.get(t, bucket+"/omitted"); !bytes.Equal(got.Data, data) || got.Encryption != "" {
-			t.Fatalf("GET of the object written without the header: %d bytes, encryption %q", len(got.Data), got.Encryption)
-		}
-	})
-
-	// Each symptom observed by the then step; none means NOT_REPRODUCED.
-	var symptoms []string
-	t.Run("empty-new-key", func(t *testing.T) {
-		data := []byte("header present and empty")
-		r := c.put(t, bucket+"/empty", data, sseHeaders(""))
-		got := c.get(t, bucket+"/empty")
-		t.Logf("RGW_SSE empty-new-key stored=%t bytes-match=%t etag=%s encryption=%q", got.Data != nil, bytes.Equal(got.Data, data), got.ETag, got.Encryption)
-		reproduced, err := judgeEmptyPUT(r, got.Data == nil, bytes.Equal(got.Data, data) && got.Encryption == "")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if reproduced {
-			symptoms = append(symptoms, "new key: empty algorithm accepted and stored without SSE")
-		}
-	})
-
-	t.Run("empty-overwrite", func(t *testing.T) {
-		state := c.signed(t, ctx, http.MethodPut, versioned+"?versioning", []byte(`<VersioningConfiguration xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Status>Enabled</Status></VersioningConfiguration>`), nil)
-		harness.S3Require(t, state, http.StatusOK)
-		seed := []byte("seed bytes")
-		seeded := c.put(t, versioned+"/key", seed, nil)
-		if seeded.Code != http.StatusOK || seeded.VersionID == "" || seeded.VersionID == "null" {
-			t.Fatalf("condition not established: seed PUT answered %d with version %q", seeded.Code, seeded.VersionID)
-		}
-		before := c.get(t, versioned+"/key")
-		replacement := []byte("replacement from an empty header")
-		r := c.put(t, versioned+"/key", replacement, sseHeaders(""))
-		after := c.get(t, versioned+"/key")
-		list, markers := c.versions(t, versioned, "key")
-		unchanged := bytes.Equal(after.Data, seed) && after.ETag == before.ETag && after.VersionID == seeded.VersionID &&
-			len(list) == 1 && len(markers) == 0 && list[0].VersionID == seeded.VersionID
-		ordinary := bytes.Equal(after.Data, replacement) && after.Encryption == "" &&
-			r.VersionID != "" && r.VersionID != "null" && r.VersionID != seeded.VersionID && after.VersionID == r.VersionID &&
-			len(list) == 2 && len(markers) == 0 &&
-			slices.ContainsFunc(list, func(v sseVersion) bool { return v.VersionID == r.VersionID && v.IsLatest }) &&
-			slices.ContainsFunc(list, func(v sseVersion) bool { return v.VersionID == seeded.VersionID && !v.IsLatest })
-		reproduced, err := judgeEmptyPUT(r, unchanged, ordinary)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if reproduced {
-			symptoms = append(symptoms, fmt.Sprintf("overwrite: empty algorithm accepted and stored without SSE in version %q", r.VersionID))
-		}
-	})
-	if t.Failed() {
-		return
-	}
-	experiment.Report(t, image, "", symptoms)
 }

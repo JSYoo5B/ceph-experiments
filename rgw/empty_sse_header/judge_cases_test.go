@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestJudgeEmptyPUT(t *testing.T) {
+func TestJudge(t *testing.T) {
 	for _, tc := range []struct {
 		name                  string
 		status                int
@@ -23,7 +23,9 @@ func TestJudgeEmptyPUT(t *testing.T) {
 		{"server failure", http.StatusInternalServerError, "InternalError", "", "", true, false, false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := judgeEmptyPUT(sseResult{Code: tc.status, Failure: sseFailure{Code: tc.code, Message: tc.message}, Encryption: tc.sse}, tc.unchanged, tc.stored)
+			answer := sseResult{Code: tc.status, Failure: sseFailure{Code: tc.code, Message: tc.message}, Encryption: tc.sse}
+			symptoms, err := judge(emptyPUT{Name: "put", Answer: answer, Unchanged: tc.unchanged, Stored: tc.stored})
+			got := len(symptoms) == 1
 			if got != tc.reproduced || (err != nil) != tc.wantError {
 				t.Fatalf("reproduced=%t err=%v, want reproduced=%t error=%t", got, err, tc.reproduced, tc.wantError)
 			}
