@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -92,7 +93,7 @@ func (r Record) Append(path string) error {
 	return errors.Join(err, file.Close())
 }
 
-// LoadRecords reads the records at path in their order. No file means none.
+// LoadRecords reads the records at path by time. No file means none.
 func LoadRecords(path string) ([]Record, error) {
 	file, err := os.Open(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -114,5 +115,6 @@ func LoadRecords(path string) ([]Record, error) {
 		}
 		records = append(records, r)
 	}
+	slices.SortStableFunc(records, func(a, b Record) int { return strings.Compare(a.Time, b.Time) })
 	return records, lines.Err()
 }

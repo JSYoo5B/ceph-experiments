@@ -25,6 +25,7 @@ const usage = `usage:
   ./experiment list [-q] [filters] [NAME...]
   ./experiment run [-n] [-record] [-only NAME] [filters] [-image IMAGE] [NAME...]
   ./experiment report [filters] [NAME...]
+  ./experiment import RUN
   ./experiment index
 
 NAME is an experiment as <service>/<case>. The filters narrow the selection:
@@ -48,7 +49,8 @@ selected experiments, for running each on its own machine.
 
 -record appends every run that passed to the results.jsonl of its experiment,
 also when its result is not the required one. It needs a commit without local
-changes. report prints what was recorded for each defect, observation and
+changes. import adds the records of a run of the Experiment workflow, given by
+its ID, that results.jsonl does not have yet. report prints what was recorded for each defect, observation and
 version.
 `
 
@@ -60,7 +62,7 @@ func main() {
 }
 
 func execute(args []string) error {
-	if len(args) == 0 || !slices.Contains([]string{"list", "run", "report", "index"}, args[0]) {
+	if len(args) == 0 || !slices.Contains([]string{"list", "run", "report", "import", "index"}, args[0]) {
 		return errors.New(usage)
 	}
 	var filter experiment.Filter
@@ -85,7 +87,12 @@ func execute(args []string) error {
 	if err := flags.Parse(args[1:]); err != nil {
 		return err
 	}
-	filter.Names = flags.Args()
+	var runs []string
+	if args[0] == "import" {
+		runs = flags.Args()
+	} else {
+		filter.Names = flags.Args()
+	}
 	filter.Version = strings.TrimPrefix(filter.Version, "v")
 	if filter.Kind != "" && !slices.Contains(experiment.Kinds, filter.Kind) {
 		return fmt.Errorf("unknown kind %q", filter.Kind)
@@ -108,6 +115,15 @@ func execute(args []string) error {
 		return list(os.Stdout, cases, filter, quiet)
 	case "report":
 		return report(os.Stdout, ".", cases, filter)
+	case "import":
+		if flags.NFlag() > 0 || len(runs) != 1 {
+			return errors.New("import takes one run ID")
+		}
+		dir, err := download(runs[0])
+		if err != nil {
+			return err
+		}
+		return errors.Join(importRecords(os.Stdout, ".", dir, cases), os.RemoveAll(dir))
 	case "index":
 		if flags.NFlag() > 0 || flags.NArg() > 0 {
 			return errors.New("index takes no arguments")

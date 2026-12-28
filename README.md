@@ -80,8 +80,8 @@ tests.
 ### Recording results
 
 `run -record` appends each passing run to the experiment's `results.jsonl`: the
-result and symptoms of every defect or the observations, the image digest, the commit, the
-architecture, the kernel and the Docker version. It needs a commit without
+result and symptoms of every defect or the observations, the image digest, the
+commit, the architecture, the kernel and the Docker version. It needs a commit without
 local changes. `report` prints what was recorded for each defect and version,
 with the same filters:
 
@@ -102,8 +102,12 @@ experiment its own runner:
 gh workflow run Experiment -f args='-service rbd -version 20.2.7'
 ```
 
-It records its runs. To keep them, download the `results-*` artifacts and append
-their new lines to the files in the repository.
+It records its runs. `import` downloads them with `gh`, adds the ones that are not
+in the repository yet and leaves the commit to you:
+
+```sh
+./experiment import 1234567890
+```
 
 ## Reading a result
 
