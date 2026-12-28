@@ -57,12 +57,12 @@ func TestRedistributionRequiresCompleteCurrentEvidence(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			after := redistributionMembership{services: admitted.services, watchers: tc.after}
-			got, err := judgeRedistribution([]byte(tc.raw), admitted, admitted, after, "2", "3", 4)
+			symptoms, err := judgeRedistribution(redistributionSample{Distribution: []byte(tc.raw), Admitted: admitted, Before: admitted, After: after, Survivor: "2", Replacement: "3", Directories: 4})
 			if (err == errRedistributionInFlight) != (tc.name == "incomplete tally") {
 				t.Fatalf("unexpected retry classification: %v", err)
 			}
-			if got != tc.spread || (err != nil) != tc.invalid {
-				t.Fatalf("spread=%t error=%v, want spread=%t invalid=%t", got, err, tc.spread, tc.invalid)
+			if stuck := !tc.spread && !tc.invalid; (len(symptoms) != 0) != stuck || (err != nil) != tc.invalid {
+				t.Fatalf("symptoms=%q error=%v, want spread=%t invalid=%t", symptoms, err, tc.spread, tc.invalid)
 			}
 		})
 	}
@@ -83,12 +83,13 @@ func TestRedistributionJoinsSeparateServiceAndWatcherIdentities(t *testing.T) {
 		t.Fatalf("filesystem watchers %v: %v", watchers, err)
 	}
 	admitted := redistributionMembership{services: services, watchers: watchers}
-	raw := []byte(`{"mapping":{"4288":"4 directories","4311":"0 directories"}}`)
-	if spread, err := judgeRedistribution(raw, admitted, admitted, admitted, "4288", "4311", 4); err != nil || spread {
-		t.Fatalf("four directories at the survivor: spread=%t, %v", spread, err)
+	sample := redistributionSample{Distribution: []byte(`{"mapping":{"4288":"4 directories","4311":"0 directories"}}`),
+		Admitted: admitted, Before: admitted, After: admitted, Survivor: "4288", Replacement: "4311", Directories: 4}
+	if symptoms, err := judgeRedistribution(sample); err != nil || len(symptoms) != 1 {
+		t.Fatalf("four directories at the survivor: symptoms=%q, %v", symptoms, err)
 	}
-	changedService := redistributionMembership{watchers: watchers, services: map[string]bool{"4273": true, "4302": true}}
-	if _, err := judgeRedistribution(raw, admitted, admitted, changedService, "4288", "4311", 4); err == nil {
+	sample.After = redistributionMembership{watchers: watchers, services: map[string]bool{"4273": true, "4302": true}}
+	if _, err := judgeRedistribution(sample); err == nil {
 		t.Fatal("admitted a different service session with the same watchers")
 	}
 }

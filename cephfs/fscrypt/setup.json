@@ -1,0 +1,10 @@
+{
+  "timeout": "25m",
+  "cluster": {
+    "osds": 2,
+    "cephx_key_type": "aes",
+    "filesystems": [
+      "tc-cephfs"
+    ]
+  }
+}

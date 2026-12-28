@@ -1,6 +1,7 @@
 package log_ack_peon_test
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -119,8 +120,7 @@ func TestJudgeLogAcksRequiresAnObservedCoveringRoute(t *testing.T) {
 	const ack = "handle_route tid 198 log(last 5)"
 	const empty = "handle_route tid 198 null\n"
 	const discard = "don't have routed request tid 198"
-	roles := map[string]string{"osd.0": "peon", "osd.1": "leader"}
-	sessions := map[string]logAckSessionID{"osd.0": {Mon: "b"}, "osd.1": {Mon: "a"}}
+	layout := logAckLayout{Leader: "a", Epoch: 4, Sessions: map[string]logAckSessionID{"osd.0": {Mon: "b"}, "osd.1": {Mon: "a"}}}
 	for _, test := range []struct {
 		name           string
 		progress       logClientProgress
@@ -142,9 +142,9 @@ func TestJudgeLogAcksRequiresAnObservedCoveringRoute(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			progress := map[string]logClientProgress{"osd.0": test.progress, "osd.1": {Sent: 5, Acked: 5, Trimmed: 5}}
-			symptoms, routes, err := judgeLogAcks(roles, sessions, progress, map[string][]byte{"b": []byte(test.log)})
+			symptoms, err := judgeLogAcks(logAckObservation{Before: layout, After: layout, Progress: progress, PeonLogs: map[string][]byte{"b": []byte(test.log)}})
 			if (err != nil) != test.wantError || (len(symptoms) != 0) != test.wantReproduced {
-				t.Fatalf("symptoms %v, routes %v, error %v", symptoms, routes, err)
+				t.Fatalf("symptoms %v, error %v", symptoms, err)
 			}
 		})
 	}
@@ -154,7 +154,7 @@ func TestCommittedScrubsMustFollowThisWindowsMarker(t *testing.T) {
 	const first = `{"name":"osd.0","rank":"osd.0","channel":"cluster","message":"purged_snaps scrub ok"}`
 	const second = `{"name":"osd.1","rank":"osd.1","channel":"cluster","message":"purged_snaps scrub ok"}`
 	const marker = `{"channel":"cluster","message":"window-b"}`
-	roles := map[string]string{"osd.0": "leader", "osd.1": "peon"}
+	sessions := map[string]logAckSessionID{"osd.0": {"a", 1}, "osd.1": {"b", 2}}
 	for _, tc := range []struct {
 		name          string
 		log           string
@@ -167,7 +167,7 @@ func TestCommittedScrubsMustFollowThisWindowsMarker(t *testing.T) {
 		{"marker-rolled-out", "[" + first + "," + second + "]", nil, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			missing, err := missingScrubCommits([]byte(tc.log), "window-b", roles)
+			missing, err := missingScrubCommits([]byte(tc.log), "window-b", sessions)
 			if (err != nil) != tc.markerMissing || !slices.Equal(missing, tc.want) {
 				t.Fatalf("missing %v, error %v", missing, err)
 			}
@@ -175,25 +175,56 @@ func TestCommittedScrubsMustFollowThisWindowsMarker(t *testing.T) {
 	}
 }
 
+const logAckDeliveredRoute = "preprocess_query log(1 entries from seq 5 at sample) from osd.1 address\n" +
+	"forward_request 198 request log(1 entries from seq 5 at sample)\nhandle_route tid 198 log(last 5)"
+
 func TestLeaderControl(t *testing.T) {
-	sessions := map[string]logAckSessionID{"osd.0": {"a", 1}, "osd.1": {"b", 2}}
-	const route = "preprocess_query log(1 entries from seq 5 at sample) from osd.1 address\n" +
-		"forward_request 198 request log(1 entries from seq 5 at sample)\nhandle_route tid 198 log(last 5)"
+	onLeader, onPeon := logAckSessionID{"a", 1}, logAckSessionID{"b", 2}
+	both := map[string]logAckSessionID{"osd.0": onLeader, "osd.1": onPeon}
 	complete := logClientProgress{Sent: 5, Acked: 5, Trimmed: 5}
 	for _, tc := range []struct {
-		name   string
-		roles  map[string]string
-		leader logClientProgress
+		name     string
+		sessions map[string]logAckSessionID
+		leader   logClientProgress
 	}{
-		{"no leader", map[string]string{"osd.1": "peon"}, complete},
-		{"no peon", map[string]string{"osd.0": "leader"}, complete},
-		{"leader outstanding", map[string]string{"osd.0": "leader", "osd.1": "peon"}, logClientProgress{Sent: 5}},
-		{"leader queue untrimmed", map[string]string{"osd.0": "leader", "osd.1": "peon"}, logClientProgress{Sent: 5, Acked: 5}},
+		{"no leader", map[string]logAckSessionID{"osd.1": onPeon}, complete},
+		{"no peon", map[string]logAckSessionID{"osd.0": onLeader}, complete},
+		{"leader outstanding", both, logClientProgress{Sent: 5}},
+		{"leader queue untrimmed", both, logClientProgress{Sent: 5, Acked: 5}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			layout := logAckLayout{Leader: "a", Epoch: 4, Sessions: tc.sessions}
 			progress := map[string]logClientProgress{"osd.0": tc.leader, "osd.1": complete}
-			if _, _, err := judgeLogAcks(tc.roles, sessions, progress, map[string][]byte{"b": []byte(route)}); err == nil {
+			if _, err := judgeLogAcks(logAckObservation{Before: layout, After: layout, Progress: progress, PeonLogs: map[string][]byte{"b": []byte(logAckDeliveredRoute)}}); err == nil {
 				t.Fatal("accepted invalid control")
+			}
+		})
+	}
+}
+
+func TestJudgeLogAcksRefusesAChangedWindow(t *testing.T) {
+	layout := func(leader string, epoch int, peonSession uint64) logAckLayout {
+		return logAckLayout{Leader: leader, Epoch: epoch, Sessions: map[string]logAckSessionID{"osd.0": {"a", 1}, "osd.1": {"b", peonSession}}}
+	}
+	complete := logClientProgress{Sent: 5, Acked: 5, Trimmed: 5}
+	for _, tc := range []struct {
+		name    string
+		change  func(*logAckObservation)
+		invalid bool
+	}{
+		{"unchanged", func(*logAckObservation) {}, false},
+		{"another leader", func(o *logAckObservation) { o.After = layout("c", 4, 2) }, true},
+		{"another election epoch", func(o *logAckObservation) { o.After = layout("a", 6, 2) }, true},
+		{"a renewed session", func(o *logAckObservation) { o.After = layout("a", 4, 3) }, true},
+		{"a session transition", func(o *logAckObservation) { o.Transitions = map[string][]string{"osd.1": {"found mon.b"}} }, true},
+		{"the layout could not be read", func(o *logAckObservation) { o.AfterErr = errors.New("timed out") }, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := logAckObservation{Before: layout("a", 4, 2), After: layout("a", 4, 2),
+				Progress: map[string]logClientProgress{"osd.0": complete, "osd.1": complete}, PeonLogs: map[string][]byte{"b": []byte(logAckDeliveredRoute)}}
+			tc.change(&got)
+			if symptoms, err := judgeLogAcks(got); (err != nil) != tc.invalid || len(symptoms) != 0 {
+				t.Fatalf("symptoms %v, error %v", symptoms, err)
 			}
 		})
 	}

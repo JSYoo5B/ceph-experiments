@@ -85,6 +85,35 @@ func logAckRole(sessionMon, leader string) string {
 	return "peon"
 }
 
+// logAckLayout is who leads the MONs and where the OSDs have their sessions.
+type logAckLayout struct {
+	Leader   string
+	Epoch    int
+	Sessions map[string]logAckSessionID
+}
+
+func (l logAckLayout) equal(other logAckLayout) bool {
+	return l.Leader == other.Leader && l.Epoch == other.Epoch && maps.Equal(l.Sessions, other.Sessions)
+}
+
+func (l logAckLayout) role(entity string) string {
+	return logAckRole(l.Sessions[entity].Mon, l.Leader)
+}
+
+// hasBothRoles reports whether one OSD reaches the leader directly and one
+// through a peon.
+func (l logAckLayout) hasBothRoles() bool {
+	roles := map[string]bool{}
+	for entity := range l.Sessions {
+		roles[l.role(entity)] = true
+	}
+	return roles["leader"] && roles["peon"]
+}
+
+func (l logAckLayout) String() string {
+	return fmt.Sprintf("leader mon.%s, election epoch %d, sessions %v", l.Leader, l.Epoch, l.Sessions)
+}
+
 var (
 	// LogClient at debug_monc 10: "will send <stamp> osd.0 (osd.0) 5 : cluster [DBG] ..."
 	logClientSend = regexp.MustCompile(`log_client\s+will send \S+ (\S+) \(\S+\) (\d+) : `)
@@ -217,48 +246,91 @@ func hasTID(pattern *regexp.Regexp, log []byte, tid string) bool {
 	return false
 }
 
-// judgeLogAcks interprets the captured window after the caller has confirmed
-// the scrub records and stable MON layout. Every participant needs positive
-// send evidence and the peon route must explain the client's observed outcome.
-func judgeLogAcks(roles map[string]string, sessions map[string]logAckSessionID, progress map[string]logClientProgress, peonLogs map[string][]byte) ([]string, map[string]string, error) {
-	routes := make(map[string]string)
-	var symptoms []string
-	if !slices.Contains(slices.Collect(maps.Values(roles)), "leader") || !slices.Contains(slices.Collect(maps.Values(roles)), "peon") {
-		return nil, routes, fmt.Errorf("need both leader and peon sessions: %v", roles)
+// logAckObservation is what the window left.
+type logAckObservation struct {
+	// Before and After are the layouts around the window. AfterErr says why
+	// After could not be read.
+	Before, After logAckLayout
+	AfterErr      error
+	// Transitions are the MON session changes in the OSD logs, by OSD.
+	Transitions map[string][]string
+	// Progress is by OSD, PeonLogs by the MON's name.
+	Progress map[string]logClientProgress
+	PeonLogs map[string][]byte
+}
+
+// route finds the forwarded request that explains whether the OSD entity on a
+// peon got its acknowledgement, as routedLogAck does.
+func (o logAckObservation) route(entity string) (tid, why string) {
+	p := o.Progress[entity]
+	return routedLogAck(o.PeonLogs[o.Before.Sessions[entity].Mon], entity, p.Sent, p.Acked < p.Sent)
+}
+
+// routes describes the route of every OSD on a peon for the log.
+func (o logAckObservation) routes() map[string]string {
+	routes := map[string]string{}
+	for entity, session := range o.Before.Sessions {
+		if o.Before.role(entity) == "leader" {
+			continue
+		}
+		p := o.Progress[entity]
+		tid, why := o.route(entity)
+		switch {
+		case why != "":
+			routes[entity] = "unexplained through mon." + session.Mon + ": " + why
+		case p.Acked < p.Sent:
+			routes[entity] = "discarded by mon." + session.Mon + " tid " + tid
+		default:
+			routes[entity] = "acknowledged through mon." + session.Mon + " tid " + tid
+		}
 	}
-	for _, entity := range slices.Sorted(maps.Keys(roles)) {
-		p := progress[entity]
+	return routes
+}
+
+// judgeLogAcks interprets the captured window after the caller has confirmed
+// the scrub records. The window is valid only if no OSD's MON session changed
+// in it, even to return to the same MON, and the leader and election epoch
+// held. Every participant needs positive send evidence and the peon route must
+// explain the client's observed outcome.
+func judgeLogAcks(got logAckObservation) ([]string, error) {
+	if got.AfterErr != nil || len(got.Transitions) != 0 || !got.After.equal(got.Before) {
+		return nil, fmt.Errorf("the window changed, so the comparison is invalid: %s, then %s, session transitions %v: %v", got.Before, got.After, got.Transitions, got.AfterErr)
+	}
+	if !got.Before.hasBothRoles() {
+		return nil, fmt.Errorf("need both leader and peon sessions: %s", got.Before)
+	}
+	var symptoms []string
+	for _, entity := range slices.Sorted(maps.Keys(got.Before.Sessions)) {
+		p := got.Progress[entity]
 		if p.Trimmed != p.Acked || p.Acked > p.Sent {
-			return nil, routes, fmt.Errorf("%s inconsistent send, ACK and trim: %+v", entity, p)
+			return nil, fmt.Errorf("%s inconsistent send, ACK and trim: %+v", entity, p)
 		}
 		if p.Sent == 0 {
-			return nil, routes, fmt.Errorf("%s has no observed log send", entity)
+			return nil, fmt.Errorf("%s has no observed log send", entity)
 		}
 		outstanding := p.Acked < p.Sent
-		if roles[entity] == "leader" {
+		if got.Before.role(entity) == "leader" {
 			if outstanding {
-				return nil, routes, fmt.Errorf("leader-connected %s was not acknowledged through sequence %d", entity, p.Sent)
+				return nil, fmt.Errorf("leader-connected %s was not acknowledged through sequence %d", entity, p.Sent)
 			}
 			continue
 		}
-		mon := sessions[entity].Mon
-		tid, why := routedLogAck(peonLogs[mon], entity, p.Sent, outstanding)
+		mon := got.Before.Sessions[entity].Mon
+		tid, why := got.route(entity)
 		if why != "" {
-			return nil, routes, fmt.Errorf("%s through mon.%s: %s", entity, mon, why)
+			return nil, fmt.Errorf("%s through mon.%s: %s", entity, mon, why)
 		}
 		if outstanding {
-			routes[entity] = "discarded by mon." + mon + " tid " + tid
 			symptoms = append(symptoms, fmt.Sprintf("%s remained unacknowledged at sequence %d after mon.%s discarded its MLogAck on tid %s", entity, p.Sent, mon, tid))
-		} else {
-			routes[entity] = "acknowledged through mon." + mon + " tid " + tid
 		}
 	}
-	return symptoms, routes, nil
+	return symptoms, nil
 }
 
-// missingScrubCommits checks the cluster log's commit order within one
+// missingScrubCommits returns the OSDs of sessions without a committed scrub
+// completion. It checks the cluster log's commit order within one
 // channel. The marker must still be in the returned tail to bound the window.
-func missingScrubCommits(data []byte, marker string, roles map[string]string) ([]string, error) {
+func missingScrubCommits(data []byte, marker string, sessions map[string]logAckSessionID) ([]string, error) {
 	var entries []struct {
 		Name, Rank, Channel, Message string
 	}
@@ -283,7 +355,7 @@ func missingScrubCommits(data []byte, marker string, roles map[string]string) ([
 		return nil, fmt.Errorf("measurement marker %q is missing from the committed cluster log tail", marker)
 	}
 	var missing []string
-	for entity := range roles {
+	for entity := range sessions {
 		if !committed[entity] {
 			missing = append(missing, entity)
 		}

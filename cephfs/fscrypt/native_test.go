@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	_ "embed"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -17,37 +18,85 @@ import (
 	"github.com/JSYoo5B/ceph-experiments/internal/experiment"
 	"github.com/JSYoo5B/ceph-experiments/internal/harness"
 	ceph "github.com/JSYoo5B/ceph-testcontainers-go/ceph"
-	"github.com/JSYoo5B/ceph-testcontainers-go/cephfs"
 	cephfssession "github.com/JSYoo5B/ceph-testcontainers-go/cephfs/session"
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/exec"
 )
 
-// fscryptCluster is the case's cluster: one filesystem with one active MDS
-// and the fixture's admin client container.
+// fscryptProbe mounts CephFS and calls the fscrypt ioctls. Each command prints
+// one JSON object.
+//
+//go:embed probe.py
+var fscryptProbe string
+
+// TestCephFSFscrypt observes the fscrypt API of the Linux kernel client and of
+// ceph-fuse on one filesystem.
+func TestCephFSFscrypt(t *testing.T) {
+	requireHost(t)
+	lab := harness.Start(t)
+	c := newFscryptCluster(t, lab)
+	for _, path := range []string{kernelPath, fusePath} {
+		t.Run(path, func(t *testing.T) {
+			testFscryptPath(t, c.in(t), path)
+		})
+	}
+}
+
+func testFscryptPath(t *testing.T, c *fscryptCluster, path string) {
+	// Given client a with a mount of the filesystem and three empty
+	// directories. A client without the privileges to mount is refused.
+	p := newFscryptCase(t, c, path)
+
+	// When client a asks for the policy of an empty directory.
+	supported := p.queryPolicy(t)
+
+	// Then the answer shows whether the client has the fscrypt ioctls.
+	if !supported {
+		p.a.umount(t, c.lab.Ctx)
+		c.lab.Observe(path+": fscrypt ioctls", "absent")
+		return
+	}
+
+	// When client a encrypts a directory, next to a plain control directory
+	// with the same files, and client b mounts the filesystem without the key.
+	p.encryptDirectory(t)
+	p.mountWithoutKey(t)
+
+	// Then b and the stored objects show nothing of the plaintext, also after
+	// a loses the key and until it adds the key again.
+	p.requireLockedForB(t)
+	p.requireEncryptedObjects(t)
+	p.requireLockedAfterKeyRemoval(t)
+	p.requireUnlockedAfterRemount(t)
+	snapshotName := p.observeSnapshotName(t)
+	p.release(t)
+	c.lab.Observe(path+": fscrypt ioctls", "present")
+	c.lab.Observe(path+": snapshot name without the key", snapshotName)
+}
+
+// fscryptCluster is the experiment's cluster: one filesystem with one active
+// MDS. Its keys are AES, because the kernel client decodes only AES Cephx keys
+// and tickets, and Tentacle 20.2.4 and later default to aes256k.
 type fscryptCluster struct {
-	cluster *ceph.Container
-	admin   testcontainers.Container
-	fs      *cephfs.Filesystem
+	lab     *harness.Lab
 	mds     string
 	version string
 }
 
-func startFscryptCluster(t *testing.T, ctx context.Context, image string) *fscryptCluster {
+func newFscryptCluster(t *testing.T, lab *harness.Lab) *fscryptCluster {
 	t.Helper()
-
-	// The kernel client decodes only AES Cephx keys and tickets; Tentacle
-	// 20.2.4 and later default to aes256k.
-	cluster, admin := harness.NewSingleImageCluster(t, harness.CephFSRun, image, ceph.WithAuthConfig(ceph.AuthConfig{KeyType: ceph.CipherAES}))
-	fs := cephfs.Filesystems(cluster)[0]
-	if err := fs.WaitReady(ctx); err != nil {
-		t.Fatal(err)
-	}
-	status, err := fs.MDSStatus(ctx)
+	status, err := lab.FS.MDSStatus(lab.Ctx)
 	if err != nil || len(status.Active) != 1 {
 		t.Fatalf("want one active MDS: %+v, %v", status, err)
 	}
-	return &fscryptCluster{cluster: cluster, admin: admin, fs: fs, mds: status.Active[0].Name, version: NativeBinaryRelease(t, ctx, admin, "ceph")}
+	return &fscryptCluster{lab: lab, mds: status.Active[0].Name, version: NativeBinaryRelease(t, lab.Ctx, lab.Client, "ceph")}
+}
+
+// in returns the cluster for the subtest t.
+func (c *fscryptCluster) in(t *testing.T) *fscryptCluster {
+	sub := *c
+	sub.lab = c.lab.In(t)
+	return &sub
 }
 
 func NativeBinaryRelease(t *testing.T, ctx context.Context, ctr testcontainers.Container, binary string) string {
@@ -92,8 +141,13 @@ func mountOptions[T any](with func(func(*T)) testcontainers.CustomizeRequestOpti
 	})
 }
 
-func checkHost(t *testing.T, ctx context.Context, image string) {
+// requireHost requires what both client paths need from the host, in a
+// disposable container of the image under test and before the cluster starts.
+func requireHost(t *testing.T) {
 	t.Helper()
+	image := experiment.Image(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Minute)
+	defer cancel()
 	ctr, err := testcontainers.Run(ctx, image, ceph.WithIdleEntrypoint(), mountOptions(testcontainers.WithHostConfigModifier, fusePath))
 	if ctr != nil {
 		testcontainers.CleanupContainer(t, ctr)
@@ -118,7 +172,7 @@ func checkHost(t *testing.T, ctx context.Context, image string) {
 
 func (c *fscryptCluster) rados(t *testing.T, ctx context.Context, args ...string) []byte {
 	t.Helper()
-	result, err := c.cluster.RunNativeCommand(ctx, c.admin, ceph.NativeCommand{
+	result, err := c.lab.Cluster.RunNativeCommand(ctx, c.lab.Client, ceph.NativeCommand{
 		Argv: append([]string{"rados"}, args...), Timeout: 2 * time.Minute, MaxStdout: 1 << 20, MaxStderr: 64 << 10, Label: "rados " + args[len(args)-2],
 	})
 	if err != nil || result.ExitCode != 0 || result.StdoutTruncated {
@@ -154,7 +208,7 @@ type fscryptClient struct {
 // runs out of time does not leave the next one without any, and a ceph-fuse
 // call that has not returned by then is stopped again once the container is
 // terminated.
-func startFscryptClient(t *testing.T, ctx context.Context, c *fscryptCluster, path, name, image string, privileged bool) *fscryptClient {
+func startFscryptClient(t *testing.T, ctx context.Context, c *fscryptCluster, path, name string, privileged bool) *fscryptClient {
 	t.Helper()
 	// ceph-fuse sets a policy through the ceph.fscrypt.auth and
 	// ceph.fscrypt.file virtual xattrs, and the second one becomes a
@@ -167,8 +221,8 @@ func startFscryptClient(t *testing.T, ctx context.Context, c *fscryptCluster, pa
 	if path == fusePath {
 		mds = "allow *"
 	}
-	identity, err := c.cluster.CreateClient(ctx, "fscrypt-"+path+"-"+name, ceph.ClientCaps{
-		Mon: "allow r", MDS: mds, OSD: "allow rw tag cephfs data=" + c.fs.FilesystemName,
+	identity, err := c.lab.Cluster.CreateClient(ctx, "fscrypt-"+path+"-"+name, ceph.ClientCaps{
+		Mon: "allow r", MDS: mds, OSD: "allow rw tag cephfs data=" + c.lab.FS.FilesystemName,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -188,7 +242,7 @@ func startFscryptClient(t *testing.T, ctx context.Context, c *fscryptCluster, pa
 			t.Errorf("ceph-fuse of %s after its container was terminated: %v", name, err)
 		}
 	})
-	ctr, err := testcontainers.Run(ctx, image, opts...)
+	ctr, err := testcontainers.Run(ctx, c.lab.Image, opts...)
 	testcontainers.CleanupContainer(t, ctr)
 	if err != nil {
 		t.Fatal(err)
@@ -245,7 +299,7 @@ func (f *fscryptClient) probe(t *testing.T, ctx context.Context, value any, inpu
 			_ = in.Close()
 		}()
 	}
-	result, err := f.c.cluster.RunNativeCommand(ctx, f.ctr, command)
+	result, err := f.c.lab.Cluster.RunNativeCommand(ctx, f.ctr, command)
 	if err != nil || result.ExitCode != 0 || json.Unmarshal([]byte(LastJSONLine(string(result.Stdout))), value) != nil {
 		t.Fatalf("fscrypt probe %s in %s client %s: exit=%d err=%v stdout=%.2048s stderr=%.2048s", args[0], f.path, f.name, result.ExitCode, err, result.Stdout, result.Stderr)
 	}
@@ -280,7 +334,7 @@ func (f *fscryptClient) mount(t *testing.T, ctx context.Context, admission fscry
 	switch f.path {
 	case kernelPath:
 		var mounted kernelMountReport
-		f.probe(t, ctx, &mounted, nil, "kmount", f.identity.User(), f.c.fs.FilesystemName, "/", f.point, "")
+		f.probe(t, ctx, &mounted, nil, "kmount", f.identity.User(), f.c.lab.FS.FilesystemName, "/", f.point, "")
 		if err := mounted.validate(); err != nil {
 			t.Fatal(err)
 		}
@@ -291,7 +345,7 @@ func (f *fscryptClient) mount(t *testing.T, ctx context.Context, admission fscry
 			if refusal := mountRefusal(f.path, *mounted.Errno, admission); refusal != nil {
 				return refusal
 			}
-			t.Fatalf("kernel mount of %s by client %s: errno %d %s (%d MONs)", f.c.fs.FilesystemName, f.name, *mounted.Errno, mounted.Error, mounted.Monitors)
+			t.Fatalf("kernel mount of %s by client %s: errno %d %s (%d MONs)", f.c.lab.FS.FilesystemName, f.name, *mounted.Errno, mounted.Error, mounted.Monitors)
 		}
 	case fusePath:
 		fstype = "fuse.ceph-fuse"
@@ -299,10 +353,10 @@ func (f *fscryptClient) mount(t *testing.T, ctx context.Context, admission fscry
 		mountCtx, cancel := context.WithCancel(ctx)
 		process := &fuseProcess{cancel: cancel, done: make(chan struct{})}
 		f.fuse = process
-		argv := []string{"ceph-fuse", "-f", "--id", f.identity.User(), "--client_fs", f.c.fs.FilesystemName, "--client_mount_timeout", "30", "-r", "/", f.point}
+		argv := []string{"ceph-fuse", "-f", "--id", f.identity.User(), "--client_fs", f.c.lab.FS.FilesystemName, "--client_mount_timeout", "30", "-r", "/", f.point}
 		go func() {
 			defer close(process.done)
-			process.result, process.err = f.c.cluster.RunNativeCommand(mountCtx, f.ctr, ceph.NativeCommand{
+			process.result, process.err = f.c.lab.Cluster.RunNativeCommand(mountCtx, f.ctr, ceph.NativeCommand{
 				Argv: argv, Timeout: 20 * time.Minute, MaxStdout: 64 << 10, MaxStderr: 256 << 10, Label: "ceph-fuse",
 			})
 		}()
@@ -359,7 +413,7 @@ func (f *fscryptClient) umount(t *testing.T, ctx context.Context) {
 func (f *fscryptClient) sessionsGone(t *testing.T, ctx context.Context) {
 	t.Helper()
 	seen, err := harness.Poll(ctx, 2*time.Minute, 30*time.Second, time.Second, func(probeCtx context.Context) ([]cephfssession.Session, bool, error) {
-		sessions, err := cephfssession.List(probeCtx, f.c.fs)
+		sessions, err := cephfssession.List(probeCtx, f.c.lab.FS)
 		var own []cephfssession.Session
 		for _, session := range sessions {
 			if session.EntityID == f.identity.User() {
@@ -442,6 +496,22 @@ func (f *fscryptClient) addKey(t *testing.T, ctx context.Context, key []byte) fs
 		}
 	}
 	return added
+}
+
+func (f *fscryptClient) getPolicy(t *testing.T, ctx context.Context, dir string) fscryptPolicy {
+	t.Helper()
+	var policy fscryptPolicy
+	f.probe(t, ctx, &policy, nil, "getpolicy", f.path, f.point+dir)
+	return policy
+}
+
+// setPolicy sets the policy of dir for the key with identifier and returns the
+// errno.
+func (f *fscryptClient) setPolicy(t *testing.T, ctx context.Context, dir, identifier string) int {
+	t.Helper()
+	var set fscryptErrno
+	f.probe(t, ctx, &set, nil, "setpolicy", f.path, f.point+dir, identifier)
+	return set.Errno
 }
 
 func (f *fscryptClient) keyStatus(t *testing.T, ctx context.Context, identifier string) fscryptKeyStatus {
@@ -600,18 +670,52 @@ func exposed(t *testing.T, keyed, locked fscryptListing, clientPath string, qual
 	return strings.Join(same, " ")
 }
 
-// testFscryptPath runs the case for one client path on c: admission, the
-// policy query that decides whether the client implements fscrypt, the
-// encrypted directory with a real key next to a control directory, the
-// views of a second, independent client without the key and with a wrong
-// key, the stored bytes and names in RADOS, the removal of the key with a
-// retained open file, a remount and one snapshot.
-func testFscryptPath(t *testing.T, ctx context.Context, c *fscryptCluster, path, image string) {
+// fscryptCase is one client path on the cluster with what its steps created.
+type fscryptCase struct {
+	c    *fscryptCluster
+	ctx  context.Context
+	path string
+	// base is the directory of the path. It holds the encrypted directory
+	// enc, the plain directory control and nokey, whose policy names a key
+	// that was never added.
+	base string
+	// a is the client with the key, b an independent one without it.
+	a, b      *fscryptClient
+	admission fscryptAdmission
+	// clientRelease is the client's release. The answers of a qualified client are
+	// required, those of another one are only logged.
+	clientRelease string
+	qualified     bool
 
-	// An unprivileged container of the same image is refused before any
-	// mount.
-	plain := startFscryptClient(t, ctx, c, path, "unprivileged", image, false)
-	if _, refused := plain.admit(t, ctx); refused == nil {
+	key, wrongKey      fscryptMasterKey
+	policy             fscryptPolicy
+	names              fscryptNames
+	encrypted, control fscryptSeed
+	keyed              fscryptListing
+}
+
+// fscryptMasterKey is a raw key and the identifier it got when it was added.
+type fscryptMasterKey struct {
+	raw        []byte
+	identifier string
+}
+
+func newMasterKey(t *testing.T) fscryptMasterKey {
+	t.Helper()
+	raw := make([]byte, 64)
+	if _, err := rand.Read(raw); err != nil {
+		t.Fatal(err)
+	}
+	return fscryptMasterKey{raw: raw}
+}
+
+// newFscryptCase requires that an unprivileged container is refused, mounts
+// client a and creates the empty directories.
+func newFscryptCase(t *testing.T, c *fscryptCluster, path string) *fscryptCase {
+	t.Helper()
+	p := &fscryptCase{c: c, ctx: c.lab.Ctx, path: path, base: "/fscrypt-" + path}
+	plain := startFscryptClient(t, p.ctx, c, path, "unprivileged", false)
+	if _, refused := plain.admit(t, p.ctx); refused == nil {
 		t.Fatalf("an unprivileged %s client container was admitted", path)
 	} else {
 		t.Logf("unprivileged control: %v", refused)
@@ -619,211 +723,243 @@ func testFscryptPath(t *testing.T, ctx context.Context, c *fscryptCluster, path,
 	if err := testcontainers.TerminateContainer(plain.ctr); err != nil {
 		t.Fatal(err)
 	}
+	p.a, p.admission = p.mountClient(t, "a")
+	at := p.a.point + p.base
+	c.lab.ExecIn(p.a.ctr, "mkdir", "-p", at+"/control", at+"/enc", at+"/nokey")
+	return p
+}
 
-	a := startFscryptClient(t, ctx, c, path, "a", image, true)
-	admission, refused := a.admit(t, ctx)
+// mountClient starts a privileged client and mounts the filesystem in it.
+func (p *fscryptCase) mountClient(t *testing.T, name string) (*fscryptClient, fscryptAdmission) {
+	t.Helper()
+	client := startFscryptClient(t, p.ctx, p.c, p.path, name, true)
+	admission, refused := client.admit(t, p.ctx)
 	if refused != nil {
 		t.Fatal(refused)
 	}
-	if refused := a.mount(t, ctx, admission); refused != nil {
+	if refused := client.mount(t, p.ctx, admission); refused != nil {
 		t.Fatal(refused)
 	}
-	base := "/fscrypt-" + path
-	harness.ExecOutput(t, ctx, a.ctr, "mkdir", "-p", a.point+base+"/control", a.point+base+"/enc", a.point+base+"/nokey")
+	return client, admission
+}
 
-	// Whether the client implements fscrypt: the policy query on an empty,
-	// unencrypted directory.
-	var query fscryptPolicy
-	a.probe(t, ctx, &query, nil, "getpolicy", path, a.point+base+"/enc")
-	// The client whose behavior the case judges: the host kernel's CephFS
+// queryPolicy reads the policy of the empty, unencrypted directory through
+// client a and returns whether the client implements fscrypt.
+func (p *fscryptCase) queryPolicy(t *testing.T) bool {
+	t.Helper()
+	query := p.a.getPolicy(t, p.ctx, p.base+"/enc")
+	// The client whose behavior is observed: the host kernel's CephFS
 	// client for the cluster's release, or the ceph-fuse binary that this
 	// container runs, whatever image supplied it.
-	clientRelease := c.version
-	if path == fusePath {
-		clientRelease = NativeBinaryRelease(t, ctx, a.ctr, "ceph-fuse")
+	p.clientRelease = p.c.version
+	if p.path == fusePath {
+		p.clientRelease = NativeBinaryRelease(t, p.ctx, p.a.ctr, "ceph-fuse")
 	}
-	if clientRelease != c.version {
-		t.Fatalf("ceph-fuse %s differs from cluster %s", clientRelease, c.version)
+	if p.clientRelease != p.c.version {
+		t.Fatalf("ceph-fuse %s differs from cluster %s", p.clientRelease, p.c.version)
 	}
-	qualified := admission.qualifiedView(clientRelease)
-	if !qualified {
-		t.Logf("%s client %s on Linux %s %s has no established answers: they are logged, not required", path, clientRelease, admission.Kernel, admission.Machine)
-	}
-	supported, err := policySupport(path, clientRelease, query.Errno, qualified)
+	p.qualified = p.admission.qualifiedView(p.clientRelease)
+	t.Logf("%s client %s on Linux %s %s: errno %d on directory policy query, established answers required: %t", p.path, p.clientRelease, p.admission.Kernel, p.admission.Machine, query.Errno, p.qualified)
+	supported, err := policySupport(p.path, p.clientRelease, query.Errno, p.qualified)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !supported {
-		a.umount(t, ctx)
-		t.Logf("ceph-fuse %s has no fscrypt ioctls: errno %d on directory policy query", clientRelease, query.Errno)
-		experiment.Observe(t, path+": fscrypt ioctls", "absent")
-		return
-	}
+	return supported
+}
 
+// encryptDirectory sets the policies through client a, the one of the data
+// directory with a real key, and writes the same files into the encrypted and
+// the control directory. Client a must read them back in plaintext.
+func (p *fscryptCase) encryptDirectory(t *testing.T) {
+	t.Helper()
 	// A qualified client accepts a policy whose key was never added, because
 	// this container is privileged.
-	var noKey fscryptErrno
-	a.probe(t, ctx, &noKey, nil, "setpolicy", path, a.point+base+"/nokey", randomHex(t, 16))
-	if qualified && noKey.Errno != 0 {
-		t.Fatalf("privileged policy for a never-added key: errno %d", noKey.Errno)
+	if errno := p.a.setPolicy(t, p.ctx, p.base+"/nokey", randomHex(t, 16)); p.qualified && errno != 0 {
+		t.Fatalf("privileged policy for a never-added key: errno %d", errno)
+	} else {
+		t.Logf("policy for a never-added key: errno %d", errno)
 	}
 
-	// The real key and policy.
-	key := make([]byte, 64)
-	if _, err := rand.Read(key); err != nil {
-		t.Fatal(err)
-	}
-	added := a.addKey(t, ctx, key)
+	p.key = newMasterKey(t)
+	added := p.a.addKey(t, p.ctx, p.key.raw)
 	if added.Errno != 0 || len(added.Identifier) != 32 {
 		t.Fatalf("add the key through client a: %+v", added)
 	}
-	var set fscryptErrno
-	a.probe(t, ctx, &set, nil, "setpolicy", path, a.point+base+"/enc", added.Identifier)
-	if set.Errno != 0 {
-		t.Fatalf("set the v2 policy through client a: errno %d", set.Errno)
+	p.key.identifier = added.Identifier
+	if errno := p.a.setPolicy(t, p.ctx, p.base+"/enc", added.Identifier); errno != 0 {
+		t.Fatalf("set the v2 policy through client a: errno %d", errno)
 	}
-	var policy fscryptPolicy
-	a.probe(t, ctx, &policy, nil, "getpolicy", path, a.point+base+"/enc")
-	if policy.Errno != 0 || policy.Version != 2 || policy.Contents != 1 || policy.Filenames != 4 || policy.Flags != 3 || policy.Identifier != added.Identifier {
+	p.policy = p.a.getPolicy(t, p.ctx, p.base+"/enc")
+	if policy := p.policy; policy.Errno != 0 || policy.Version != 2 || policy.Contents != 1 || policy.Filenames != 4 || policy.Flags != 3 || policy.Identifier != added.Identifier {
 		t.Fatalf("policy read back through client a: %+v, want v2 AES-256-XTS/AES-256-CTS pad 32 with %s", policy, added.Identifier)
 	}
 
-	names := newFscryptNames(t)
-	encSeed := a.seed(t, ctx, base+"/enc", names)
-	controlSeed := a.seed(t, ctx, base+"/control", names)
-	keyed := a.inspect(t, ctx, base+"/enc")
-	requirePlain(t, keyed, names, "client a with the key")
+	p.names = newFscryptNames(t)
+	p.encrypted = p.a.seed(t, p.ctx, p.base+"/enc", p.names)
+	p.control = p.a.seed(t, p.ctx, p.base+"/control", p.names)
+	p.keyed = p.a.inspect(t, p.ctx, p.base+"/enc")
+	requirePlain(t, p.keyed, p.names, "client a with the key")
+}
 
-	// A second, independent client without the key.
-	b := startFscryptClient(t, ctx, c, path, "b", image, true)
-	admissionB, refused := b.admit(t, ctx)
-	if refused != nil {
-		t.Fatal(refused)
-	}
-	if refused := b.mount(t, ctx, admissionB); refused != nil {
-		t.Fatal(refused)
-	}
-	if status := b.keyStatus(t, ctx, added.Identifier); status.Status != keyAbsent {
+// mountWithoutKey mounts client b, which must see the policy but not the key
+// of client a.
+func (p *fscryptCase) mountWithoutKey(t *testing.T) {
+	t.Helper()
+	p.b, _ = p.mountClient(t, "b")
+	if status := p.b.keyStatus(t, p.ctx, p.key.identifier); status.Status != keyAbsent {
 		t.Fatalf("client b sees client a's key: %+v", status)
 	}
-	var bPolicy fscryptPolicy
-	b.probe(t, ctx, &bPolicy, nil, "getpolicy", path, b.point+base+"/enc")
-	if bPolicy != policy {
-		t.Fatalf("policy read through client b: %+v", bPolicy)
+	if policy := p.b.getPolicy(t, p.ctx, p.base+"/enc"); policy != p.policy {
+		t.Fatalf("policy read through client b: %+v", policy)
 	}
-	locked := b.inspect(t, ctx, base+"/enc", names.all()...)
-	requireLocked(t, locked, names, "client b without the key")
-	exposedMetadata := exposed(t, keyed, locked, path, qualified)
-	requirePlain(t, b.inspect(t, ctx, base+"/control"), names, "client b, control directory")
+}
 
-	// A wrong key in client b.
-	wrong := make([]byte, 64)
-	if _, err := rand.Read(wrong); err != nil {
-		t.Fatal(err)
-	}
-	wrongAdded := b.addKey(t, ctx, wrong)
-	if wrongAdded.Errno != 0 || len(wrongAdded.Identifier) != 32 || wrongAdded.Identifier == added.Identifier {
-		t.Fatalf("add a wrong key through client b: %+v", wrongAdded)
-	}
-	requireLocked(t, b.inspect(t, ctx, base+"/enc", names.all()...), names, "client b with a wrong key")
+// requireLockedForB requires that client b sees the encrypted directory
+// locked, without a key and with a wrong one, and the control directory in
+// plaintext.
+func (p *fscryptCase) requireLockedForB(t *testing.T) {
+	t.Helper()
+	locked := p.requireLocked(t, p.b, "client b without the key")
+	t.Logf("locked metadata: %s", exposed(t, p.keyed, locked, p.path, p.qualified))
+	requirePlain(t, p.b.inspect(t, p.ctx, p.base+"/control"), p.names, "client b, control directory")
 
-	// The stored bytes and names. The journal flush puts the dentries in
-	// the directory objects.
-	if _, err := c.cluster.Ceph(ctx, "tell", "mds."+c.mds, "flush", "journal"); err != nil {
+	p.wrongKey = newMasterKey(t)
+	added := p.b.addKey(t, p.ctx, p.wrongKey.raw)
+	if added.Errno != 0 || len(added.Identifier) != 32 || added.Identifier == p.key.identifier {
+		t.Fatalf("add a wrong key through client b: %+v", added)
+	}
+	p.wrongKey.identifier = added.Identifier
+	p.requireLocked(t, p.b, "client b with a wrong key")
+}
+
+// requireLocked requires the locked view of the encrypted directory through
+// client and returns it.
+func (p *fscryptCase) requireLocked(t *testing.T, client *fscryptClient, view string) fscryptListing {
+	t.Helper()
+	listing := client.inspect(t, p.ctx, p.base+"/enc", p.names.all()...)
+	requireLocked(t, listing, p.names, view)
+	return listing
+}
+
+// requireEncryptedObjects requires that RADOS stores the bytes and names of
+// the encrypted directory without plaintext and those of the control directory
+// as they are. The journal flush puts the dentries in the directory objects.
+func (p *fscryptCase) requireEncryptedObjects(t *testing.T) {
+	t.Helper()
+	c, names := p.c, p.names
+	if _, err := c.lab.Cluster.Ceph(p.ctx, "tell", "mds."+c.mds, "flush", "journal"); err != nil {
 		t.Fatal(err)
 	}
 	object := func(ino uint64) string { return fmt.Sprintf("%x.%08x", ino, 0) }
-	stored := c.rados(t, ctx, "-p", c.fs.DataPool, "get", object(encSeed.Ino), "-")
-	control := c.rados(t, ctx, "-p", c.fs.DataPool, "get", object(controlSeed.Ino), "-")
+	stored := c.rados(t, p.ctx, "-p", c.lab.FS.DataPool, "get", object(p.encrypted.Ino), "-")
+	control := c.rados(t, p.ctx, "-p", c.lab.FS.DataPool, "get", object(p.control.Ino), "-")
 	if !bytes.Equal(control, names.data) {
-		t.Fatalf("control file object %s: %d bytes, equal %t", object(controlSeed.Ino), len(control), bytes.Equal(control, names.data))
+		t.Fatalf("control file object %s: %d bytes, equal %t", object(p.control.Ino), len(control), bytes.Equal(control, names.data))
 	}
 	if len(stored) != 8192 || bytes.Contains(stored, names.data[:32]) || bytes.Contains(stored, names.data[len(names.data)-32:]) {
-		t.Fatalf("encrypted file object %s: %d bytes, expected 8192 without plaintext samples", object(encSeed.Ino), len(stored))
+		t.Fatalf("encrypted file object %s: %d bytes, expected 8192 without plaintext samples", object(p.encrypted.Ino), len(stored))
 	}
-	encKeys := string(c.rados(t, ctx, "-p", c.fs.MetadataPool, "listomapkeys", object(encSeed.DirIno)))
-	controlKeys := string(c.rados(t, ctx, "-p", c.fs.MetadataPool, "listomapkeys", object(controlSeed.DirIno)))
+	encKeys := string(c.rados(t, p.ctx, "-p", c.lab.FS.MetadataPool, "listomapkeys", object(p.encrypted.DirIno)))
+	controlKeys := string(c.rados(t, p.ctx, "-p", c.lab.FS.MetadataPool, "listomapkeys", object(p.control.DirIno)))
 	if !strings.Contains(controlKeys, names.file+"_head") || strings.Contains(encKeys, "plaintext") || len(strings.Fields(encKeys)) != 4 {
 		t.Fatalf("directory objects: control keys %q, encrypted keys %q", controlKeys, encKeys)
 	}
+}
 
-	// The key is removed while client a keeps the file open. Once it is
-	// gone, the plaintext path no longer opens: ENOENT where the name no
-	// longer resolves, ENOKEY where it does but the contents stay locked.
+// requireLockedAfterKeyRemoval removes the key while client a keeps a file
+// open. Once it is gone, the plaintext path no longer opens: ENOENT where the
+// name no longer resolves, ENOKEY where it does but the contents stay locked.
+func (p *fscryptCase) requireLockedAfterKeyRemoval(t *testing.T) {
+	t.Helper()
 	var retained fscryptRetained
-	a.probe(t, ctx, &retained, nil, "retain", path, a.point, added.Identifier, a.point+base+"/enc/"+names.file, a.point+base+"/enc/"+names.second)
-	retainedDescription := fmt.Sprintf("remove errno=%d flags=%v status=%d; retained fd read equal=%t errno=%d; other file open errno=%d; after close remove errno=%d flags=%v status=%d; reopen errno=%d",
-		retained.RemoveErrno, deref(retained.RemoveFlags), retained.BusyStatus, retained.Retained == hex.EncodeToString(names.data), retained.RetainedErrno,
+	dir := p.a.point + p.base + "/enc/"
+	p.a.probe(t, p.ctx, &retained, nil, "retain", p.path, p.a.point, p.key.identifier, dir+p.names.file, dir+p.names.second)
+	description := fmt.Sprintf("remove errno=%d flags=%v status=%d; retained fd read equal=%t errno=%d; other file open errno=%d; after close remove errno=%d flags=%v status=%d; reopen errno=%d",
+		retained.RemoveErrno, deref(retained.RemoveFlags), retained.BusyStatus, retained.Retained == hex.EncodeToString(p.names.data), retained.RetainedErrno,
 		retained.OtherErrno, retained.FinalErrno, deref(retained.FinalFlags), retained.FinalStatus, retained.ReopenErrno)
-	if !retained.matches(names.data) {
-		t.Fatalf("key removal with a retained open file: %s", retainedDescription)
+	if !retained.matches(p.names.data) {
+		t.Fatalf("key removal with a retained open file: %s", description)
 	}
-	requireLocked(t, a.inspect(t, ctx, base+"/enc", names.all()...), names, "client a after the key removal")
+	t.Logf("key removal with a retained open file: %s", description)
+	p.requireLocked(t, p.a, "client a after the key removal")
+}
 
-	// A remount of client a starts locked; the same key unlocks it again.
-	a.umount(t, ctx)
-	if refused := a.mount(t, ctx, admission); refused != nil {
+// requireUnlockedAfterRemount remounts client a, which starts locked. The same
+// key unlocks it again.
+func (p *fscryptCase) requireUnlockedAfterRemount(t *testing.T) {
+	t.Helper()
+	p.a.umount(t, p.ctx)
+	if refused := p.a.mount(t, p.ctx, p.admission); refused != nil {
 		t.Fatal(refused)
 	}
-	requireLocked(t, a.inspect(t, ctx, base+"/enc", names.all()...), names, "client a after the remount")
-	readded := a.addKey(t, ctx, key)
-	if readded.Errno != 0 || readded.Identifier != added.Identifier {
-		t.Fatalf("add the key again after the remount: %+v, want %s", readded, added.Identifier)
+	p.requireLocked(t, p.a, "client a after the remount")
+	readded := p.a.addKey(t, p.ctx, p.key.raw)
+	if readded.Errno != 0 || readded.Identifier != p.key.identifier {
+		t.Fatalf("add the key again after the remount: %+v, want %s", readded, p.key.identifier)
 	}
-	requirePlain(t, a.inspect(t, ctx, base+"/enc"), names, "client a after the remount with the key")
+	requirePlain(t, p.a.inspect(t, p.ctx, p.base+"/enc"), p.names, "client a after the remount with the key")
+}
 
-	// One snapshot of the encrypted directory.
+// observeSnapshotName takes a snapshot of the encrypted directory through
+// client a and returns whether client b, without the key, lists its name in
+// "plaintext" or "encrypted". The snapshot must be readable for a and locked
+// for b.
+func (p *fscryptCase) observeSnapshotName(t *testing.T) string {
+	t.Helper()
 	const snapName = "fscrypt-snapshot"
+	snapshots := p.base + "/enc/.snap"
 	var snapped fscryptErrno
-	a.probe(t, ctx, &snapped, nil, "mkdir", a.point+base+"/enc/.snap/"+snapName)
+	p.a.probe(t, p.ctx, &snapped, nil, "mkdir", p.a.point+snapshots+"/"+snapName)
 	if snapped.Errno != 0 {
 		t.Fatalf("snapshot of the encrypted directory through client a: errno %d", snapped.Errno)
 	}
-	keyedSnaps := a.inspect(t, ctx, base+"/enc/.snap")
-	if _, ok := keyedSnaps.byName(snapName); !ok || len(keyedSnaps.Entries) != 1 {
-		t.Fatalf("client a with the key lists the snapshots %s", describe(keyedSnaps))
+	keyed := p.a.inspect(t, p.ctx, snapshots)
+	if _, ok := keyed.byName(snapName); !ok || len(keyed.Entries) != 1 {
+		t.Fatalf("client a with the key lists the snapshots %s", describe(keyed))
 	}
-	requirePlain(t, a.inspect(t, ctx, base+"/enc/.snap/"+snapName), names, "client a, snapshot with the key")
-	lockedSnaps := b.inspect(t, ctx, base+"/enc/.snap", snapName)
-	if len(lockedSnaps.Entries) != 1 {
-		t.Fatalf("client b without the key lists the snapshots %s", describe(lockedSnaps))
+	requirePlain(t, p.a.inspect(t, p.ctx, snapshots+"/"+snapName), p.names, "client a, snapshot with the key")
+	locked := p.b.inspect(t, p.ctx, snapshots, snapName)
+	if len(locked.Entries) != 1 {
+		t.Fatalf("client b without the key lists the snapshots %s", describe(locked))
 	}
-	snapVisible := lockedSnaps.Entries[0].plainName() == snapName
-	if qualified && snapVisible != (path == fusePath) {
-		t.Fatalf("%s: unexpected plaintext snapshot name visibility %t", path, snapVisible)
+	visible := locked.Entries[0].plainName() == snapName
+	if p.qualified && visible != (p.path == fusePath) {
+		t.Fatalf("%s: unexpected plaintext snapshot name visibility %t", p.path, visible)
 	}
-	requireLocked(t, b.inspect(t, ctx, base+"/enc/.snap/"+lockedSnaps.Entries[0].plainName(), names.all()...), names, "client b, snapshot without the key")
+	requireLocked(t, p.b.inspect(t, p.ctx, snapshots+"/"+locked.Entries[0].plainName(), p.names.all()...), p.names, "client b, snapshot without the key")
 	var unsnapped fscryptErrno
-	a.probe(t, ctx, &unsnapped, nil, "rmdir", a.point+base+"/enc/.snap/"+snapName)
+	p.a.probe(t, p.ctx, &unsnapped, nil, "rmdir", p.a.point+snapshots+"/"+snapName)
 	if unsnapped.Errno != 0 {
 		t.Fatalf("remove the snapshot through client a: errno %d", unsnapped.Errno)
 	}
-
-	// Cleanup of the keys and mounts this case added. A key whose inodes the
-	// client still caches stays incompletely removed until the unmount.
-	var cleanup []string
-	for _, removal := range []struct {
-		client     *fscryptClient
-		identifier string
-	}{{a, added.Identifier}, {b, wrongAdded.Identifier}} {
-		var removed fscryptErrno
-		removal.client.probe(t, ctx, &removed, nil, "removekey", path, removal.client.point, removal.identifier)
-		status := removal.client.keyStatus(t, ctx, removal.identifier)
-		if removed.Errno != 0 || (status.Status != keyAbsent && status.Status != keyIncompletelyRemoved) {
-			t.Fatalf("remove key %s through client %s: errno %d, then %+v", removal.identifier, removal.client.name, removed.Errno, status)
-		}
-		cleanup = append(cleanup, fmt.Sprintf("client %s key status %d", removal.client.name, status.Status))
-		removal.client.umount(t, ctx)
+	if visible {
+		return "plaintext"
 	}
-	for _, client := range []*fscryptClient{a, b} {
+	return "encrypted"
+}
+
+// release removes the keys and mounts that the steps added. A key whose inodes
+// the client still caches stays incompletely removed until the unmount.
+func (p *fscryptCase) release(t *testing.T) {
+	t.Helper()
+	for _, removal := range []struct {
+		client *fscryptClient
+		key    fscryptMasterKey
+	}{{p.a, p.key}, {p.b, p.wrongKey}} {
+		var removed fscryptErrno
+		removal.client.probe(t, p.ctx, &removed, nil, "removekey", p.path, removal.client.point, removal.key.identifier)
+		status := removal.client.keyStatus(t, p.ctx, removal.key.identifier)
+		if removed.Errno != 0 || (status.Status != keyAbsent && status.Status != keyIncompletelyRemoved) {
+			t.Fatalf("remove key %s through client %s: errno %d, then %+v", removal.key.identifier, removal.client.name, removed.Errno, status)
+		}
+		t.Logf("client %s: key status %d after the removal", removal.client.name, status.Status)
+		removal.client.umount(t, p.ctx)
+	}
+	for _, client := range []*fscryptClient{p.a, p.b} {
 		if err := testcontainers.TerminateContainer(client.ctr); err != nil {
 			t.Fatal(err)
 		}
 	}
-
-	t.Logf("%s %s on %s: answers required=%t, policy for a never-added key errno %d, v2 policy, %d bytes verified, locked metadata %s, RADOS object %d bytes, %s, remount unlocked with original key, snapshot name visible=%t, %s", path, clientRelease, admission.Kernel, qualified, noKey.Errno, len(names.data), exposedMetadata, len(stored), retainedDescription, snapVisible, strings.Join(cleanup, ", "))
-	experiment.Observe(t, path+": fscrypt ioctls", "present")
-	experiment.Observe(t, path+": snapshot name without the key", map[bool]string{true: "plaintext", false: "encrypted"}[snapVisible])
 }
 
 func deref(p *int) any {
@@ -831,23 +967,4 @@ func deref(p *int) any {
 		return nil
 	}
 	return *p
-}
-
-// One filesystem, two independent client containers per client path, a
-// control directory and a directory with a real fscrypt v2 policy and key.
-// The kernel path runs on the engine's kernel and fails, never loading a
-// module, when the kernel has not registered the ceph filesystem type. The
-// ceph-fuse path ends after the policy query when the client build has no
-// fscrypt ioctls.
-func TestCephFSFscrypt(t *testing.T) {
-	image := experiment.Image(t)
-	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Minute)
-	defer cancel()
-	checkHost(t, ctx, image)
-	c := startFscryptCluster(t, ctx, image)
-	for _, path := range []string{kernelPath, fusePath} {
-		t.Run(path, func(t *testing.T) {
-			testFscryptPath(t, ctx, c, path, image)
-		})
-	}
 }

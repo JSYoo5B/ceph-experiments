@@ -146,52 +146,69 @@ func redistributionCandidate(prior, current map[string]bool, survivor string) st
 
 var errRedistributionInFlight = errors.New("directory reassignment in progress")
 
+// redistributionSample is one read of the directory distribution after the
+// replacement joined.
+type redistributionSample struct {
+	Distribution []byte
+	// Admitted is the membership with which the window began, Before and After
+	// the one on either side of the read.
+	Admitted, Before, After redistributionMembership
+	// Survivor and Replacement are the watchers of the two daemons.
+	Survivor, Replacement string
+	// Directories is the number of mirrored directories.
+	Directories int
+}
+
 // judgeRedistribution requires matching peer membership on both sides of
 // the distribution read. A complete 4/0 map differs from unreadable or stale
 // evidence. Only keeping all directories on the survivor is the target
 // symptom; moving all directories to the replacement is a different result.
-func judgeRedistribution(raw []byte, expected, before, after redistributionMembership, survivor, replacement string, total int) (bool, error) {
-	if survivor == replacement || len(expected.watchers) != 2 || len(expected.services) != 2 ||
-		!expected.watchers[survivor] || !expected.watchers[replacement] ||
+func judgeRedistribution(got redistributionSample) ([]string, error) {
+	expected, before, after := got.Admitted, got.Before, got.After
+	if got.Survivor == got.Replacement || len(expected.watchers) != 2 || len(expected.services) != 2 ||
+		!expected.watchers[got.Survivor] || !expected.watchers[got.Replacement] ||
 		!maps.Equal(expected.watchers, before.watchers) || !maps.Equal(expected.watchers, after.watchers) ||
 		!maps.Equal(expected.services, before.services) || !maps.Equal(expected.services, after.services) {
-		return false, fmt.Errorf("observed membership before %+v and after %+v must match admitted services and watchers %+v", before, after, expected)
+		return nil, fmt.Errorf("observed membership before %+v and after %+v must match admitted services and watchers %+v", before, after, expected)
 	}
 	var distribution struct {
 		Mapping map[string]string `json:"mapping"`
 	}
-	if err := decode(raw, &distribution); err != nil {
-		return false, err
+	if err := decode(got.Distribution, &distribution); err != nil {
+		return nil, err
 	}
 	if len(distribution.Mapping) != 2 {
-		return false, fmt.Errorf("expected two distribution entries, got %d", len(distribution.Mapping))
+		return nil, fmt.Errorf("expected two distribution entries, got %d", len(distribution.Mapping))
 	}
 	count := func(id string) (int, error) {
 		value, ok := strings.CutSuffix(distribution.Mapping[id], " directories")
 		n, err := strconv.Atoi(value)
-		if !ok || err != nil || n < 0 || n > total || strconv.Itoa(n) != value {
+		if !ok || err != nil || n < 0 || n > got.Directories || strconv.Itoa(n) != value {
 			return 0, fmt.Errorf("invalid directory count %q for instance %s", distribution.Mapping[id], id)
 		}
 		return n, nil
 	}
-	kept, err := count(survivor)
+	kept, err := count(got.Survivor)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
-	moved, err := count(replacement)
+	moved, err := count(got.Replacement)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
-	if kept+moved < total {
-		return false, errRedistributionInFlight
+	if kept+moved < got.Directories {
+		return nil, errRedistributionInFlight
 	}
-	if kept+moved != total {
-		return false, fmt.Errorf("distribution accounts for %d directories, want %d", kept+moved, total)
+	if kept+moved != got.Directories {
+		return nil, fmt.Errorf("distribution accounts for %d directories, want %d", kept+moved, got.Directories)
 	}
 	if kept == 0 {
-		return false, fmt.Errorf("all directories moved to the replacement without redistribution")
+		return nil, fmt.Errorf("all directories moved to the replacement without redistribution")
 	}
-	return moved != 0, nil
+	if moved == 0 {
+		return []string{fmt.Sprintf("the MGR kept all directories on the survivor after the replacement joined: %s", got.Distribution)}, nil
+	}
+	return nil, nil
 }
 
 // CephFSPeerStatusDirectories reads one reply of `fs mirror peer status

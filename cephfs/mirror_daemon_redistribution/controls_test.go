@@ -2,6 +2,7 @@ package mirror_daemon_redistribution_test
 
 import (
 	"context"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,11 +20,11 @@ import (
 	tcexec "github.com/testcontainers/testcontainers-go/exec"
 )
 
-// Read the expected checkpoint from the source native client. Destination snap
+// CephFSReadSourceSnapshot reads the expected checkpoint from the source native client. Destination snap
 // IDs and mirror-reported last_synced_snap cannot supply this independent value.
-func CephFSReadSourceSnapshot(t *testing.T, ctx context.Context, client testcontainers.Container, filesystem, script, directory, name string) cephfsmirror.Snapshot {
+func CephFSReadSourceSnapshot(t *testing.T, ctx context.Context, client testcontainers.Container, filesystem, directory, name string) cephfsmirror.Snapshot {
 	t.Helper()
-	raw := []byte(harness.ExecOutput(t, ctx, client, "python3", script, filesystem, "snapshot-checkpoint", directory, name))
+	raw := []byte(harness.ExecOutput(t, ctx, client, "python3", "-c", CephFSMirrorDaemonScript, filesystem, "snapshot-checkpoint", directory, name))
 	var checkpoint cephfsmirror.Snapshot
 	if err := json.Unmarshal(raw, &checkpoint); err != nil || checkpoint.ID == 0 || checkpoint.ID > ^uint64(0)-2 || checkpoint.Name != name {
 		t.Fatalf("invalid independent CephFS source snapshot %s/.snap/%s: data=%s error=%v", directory, name, raw, err)
@@ -118,7 +119,7 @@ func CephFSAssertObservedIdentity(t *testing.T, status, expected cephfsmirror.Di
 	}
 }
 
-func CephFSWaitObservedSnapshot(t *testing.T, ctx context.Context, mirror *cephfsmirror.Container, sourceClient testcontainers.Container, script string, expected cephfsmirror.DirectoryStatus, directory string, checkpoint cephfsmirror.Snapshot) cephfsmirror.DirectoryStatus {
+func CephFSWaitObservedSnapshot(t *testing.T, ctx context.Context, mirror *cephfsmirror.Container, sourceClient testcontainers.Container, expected cephfsmirror.DirectoryStatus, directory string, checkpoint cephfsmirror.Snapshot) cephfsmirror.DirectoryStatus {
 	t.Helper()
 	waitCtx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 	defer cancel()
@@ -132,7 +133,7 @@ func CephFSWaitObservedSnapshot(t *testing.T, ctx context.Context, mirror *cephf
 		t.Fatalf("wait exact source CephFS snapshot %s/.snap/%s id=%d: status=%+v error=%v", directory, checkpoint.Name, checkpoint.ID, status, err)
 	}
 	CephFSAssertObservedIdentity(t, status, expected, directory)
-	current := CephFSReadSourceSnapshot(t, waitCtx, sourceClient, expected.SourceFilesystem, script, directory, checkpoint.Name)
+	current := CephFSReadSourceSnapshot(t, waitCtx, sourceClient, expected.SourceFilesystem, directory, checkpoint.Name)
 	if current != checkpoint {
 		t.Fatalf("source CephFS snapshot was recreated during observation: before=%+v after=%+v", checkpoint, current)
 	}
@@ -230,7 +231,7 @@ func CephFSWaitForDaemonSnapshots(t *testing.T, ctx context.Context, client test
 	defer cancel()
 	last := ""
 	for {
-		code, reader, err := client.Exec(waitCtx, []string{"python3", "/tmp/cephfs-mirror-daemons.py", filesystem, "verify", snapshot}, tcexec.Multiplexed())
+		code, reader, err := client.Exec(waitCtx, []string{"python3", "-c", CephFSMirrorDaemonScript, filesystem, "verify", snapshot}, tcexec.Multiplexed())
 		if err == nil {
 			output, readErr := io.ReadAll(reader)
 			last = string(output)
@@ -248,70 +249,11 @@ func CephFSWaitForDaemonSnapshots(t *testing.T, ctx context.Context, client test
 	}
 }
 
-const CephFSMirrorDaemonScript = `import cephfs
-import json
-import os
-import sys
-
-filesystem, phase, *args = sys.argv[1:]
-fs = cephfs.LibCephFS(conffile='/etc/ceph/ceph.conf', auth_id='admin')
-fs.conf_set('client_mount_timeout', '30')
-fs.mount(filesystem_name=filesystem.encode())
-directories = ['/daemon-a', '/daemon-b', '/daemon-c', '/daemon-d']
-def payload(directory):
-    return (snapshot + ':' + directory + ':').encode() * 1024 + bytes(range(256))
-try:
-    if phase == 'snapshot-checkpoint':
-        root, name = args
-        assert root.startswith('/') and '\x00' not in root, 'invalid snapshot root'
-        assert name and name not in ('.', '..') and '/' not in name and '\x00' not in name, 'invalid snapshot name'
-        snapshot_path = root.rstrip('/') + '/.snap/' + name
-        info = fs.snap_info(snapshot_path)
-        snapshot_id = info['id']
-        assert type(snapshot_id) is int and 1 <= snapshot_id <= 18446744073709551613, 'invalid source snapshot ID'
-        print(json.dumps({'id': snapshot_id, 'name': name}, sort_keys=True))
-    else:
-        snapshot, = args
-        failures = []
-        for directory in directories:
-            root = directory.encode()
-            path = root + b'/.snap/' + snapshot.encode()
-            if phase == 'checkpoint':
-                try:
-                    fs.mkdir(root, 0o755)
-                except cephfs.ObjectExists:
-                    pass
-                fd = fs.open(root + b'/payload', os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o640)
-                try:
-                    data = payload(directory)
-                    assert fs.write(fd, data, 0) == len(data)
-                    fs.fsync(fd, False)
-                finally:
-                    fs.close(fd)
-                fs.sync_fs()
-                fs.mkdir(path, 0o755)
-            elif phase == 'verify':
-                try:
-                    fd = fs.open(path + b'/payload', os.O_RDONLY)
-                    try:
-                        expected = payload(directory)
-                        actual = fs.read(fd, 0, len(expected) + 1)
-                    finally:
-                        fs.close(fd)
-                    result = 'matched' if actual == expected else 'byte mismatch'
-                except cephfs.Error as error:
-                    result = "read failed: " + str(error)
-                print(directory, result, flush=True)
-                if result != 'matched':
-                    failures.append(directory)
-            else:
-                raise AssertionError('unknown phase: ' + phase)
-        if failures:
-            raise AssertionError('missing or wrong payloads: ' + repr(failures))
-        print(phase + ' ' + snapshot + ': four directory snapshots checked')
-finally:
-    fs.shutdown()
-`
+// CephFSMirrorDaemonScript writes, snapshots and verifies the four mirrored
+// directories.
+//
+//go:embed daemons.py
+var CephFSMirrorDaemonScript string
 
 func CephFSOriginalProcessWatchers(ctx context.Context, source *ceph.Container, pool string) (map[string]string, error) {
 	client, err := source.ClientContainer(ctx)
@@ -359,6 +301,8 @@ func CephFSOriginalProcessExec(ctx context.Context, client testcontainers.Contai
 	return out, ctx.Err()
 }
 
+// daemonStatus reads the mirror daemons of a filesystem. Only Pacific 16.2.6
+// requires the filesystem as an argument.
 func daemonStatus(ctx context.Context, source *ceph.Container, filesystem string) ([]byte, error) {
 	args := []string{"fs", "snapshot", "mirror", "daemon", "status"}
 	facts, err := ceph.FactsOf(source)
