@@ -34,6 +34,19 @@ func TestParseLockConfig(t *testing.T) {
 	}
 }
 
+// outcome is an error, a symptom after "symptom: ", or "" for neither.
+func outcome(symptoms []string, err error) string {
+	switch {
+	case err != nil && len(symptoms) != 0:
+		return "both symptoms and an error"
+	case err != nil:
+		return err.Error()
+	case len(symptoms) != 0:
+		return "symptom: " + strings.Join(symptoms, "; ")
+	}
+	return ""
+}
+
 func TestJudgeLockReads(t *testing.T) {
 	want := lockConfig{Enabled: true, Mode: "GOVERNANCE", Days: 1}
 	answer := func(config lockConfig) lockRead {
@@ -58,10 +71,11 @@ func TestJudgeLockReads(t *testing.T) {
 		"transport":              {Zone: "b", Bucket: "tc-lock", Err: "context deadline exceeded"},
 		"transport, stale 200":   {Zone: "b", Bucket: "tc-lock", Err: "reset", Status: http.StatusOK, Config: want},
 	}
-	// Per read: the prefix of the destination, source and control verdicts.
+	// Per read: the prefix of the outcome of the destination, the source and
+	// the control. An outcome is the symptom after "symptom: ", or the error.
 	// The destination names a defect only for an answer about the
 	// configuration; the source and the control accept one answer each.
-	const defect, fault, condition, control = "observed defect: ", "another fault: ", "condition not established: ", "control failed: "
+	const defect, fault, condition, control = "symptom: ", "another fault: ", "condition not established: ", "control failed: "
 	expect := map[string][3]string{
 		"the configuration":      {"", "", control},
 		"absent":                 {defect + "the destination zone has no object lock configuration", condition, ""},
@@ -84,7 +98,7 @@ func TestJudgeLockReads(t *testing.T) {
 		t.Fatalf("%d expectations for %d reads", len(expect), len(reads))
 	}
 	for name, read := range reads {
-		got := [3]string{judgeDestination(read, want), judgeSource(read, want), judgeUnlocked(read)}
+		got := [3]string{outcome(judgeDestination(read, want)), outcome(nil, checkSource(read, want)), outcome(nil, checkUnlocked(read))}
 		for i, verdict := range got {
 			if prefix := expect[name][i]; prefix == "" && verdict != "" || prefix != "" && !strings.HasPrefix(verdict, prefix) {
 				t.Errorf("%s, judge %d: %q, want prefix %q", name, i, verdict, prefix)
@@ -93,7 +107,7 @@ func TestJudgeLockReads(t *testing.T) {
 	}
 }
 
-func TestJudgeVersioning(t *testing.T) {
+func TestCheckVersioning(t *testing.T) {
 	for name, test := range map[string]struct {
 		status int
 		body   string
@@ -110,7 +124,7 @@ func TestJudgeVersioning(t *testing.T) {
 		"enabled in a 500":  {http.StatusInternalServerError, `<VersioningConfiguration><Status>Enabled</Status></VersioningConfiguration>`, nil, false},
 		"transport":         {0, "", errors.New("reset"), false},
 	} {
-		got := judgeVersioning(test.status, []byte(test.body), test.err)
+		got := outcome(nil, checkVersioning(test.status, []byte(test.body), test.err))
 		if (got == "") != test.ok || got != "" && !strings.HasPrefix(got, "condition not established: ") {
 			t.Errorf("%s: %q, want ok %t", name, got, test.ok)
 		}
@@ -128,7 +142,7 @@ func TestLockReadJudgementDistinguishesAbsentRuleFromUnreadableLayout(t *testing
 		verdict string
 	}{
 		{"recognized rule", string(want.document()), ""},
-		{"recognized absent rule", prefix + suffix, "observed defect:"},
+		{"recognized absent rule", prefix + suffix, "symptom:"},
 		{"unknown rule layout", prefix + "<Rules><Retention><Mode>GOVERNANCE</Mode></Retention></Rules>" + suffix, "another fault:"},
 		{"unknown retention layout", prefix + "<Rule><Retention/></Rule>" + suffix, "another fault:"},
 		{"duplicate configuration", prefix + suffix + prefix + suffix, "another fault:"},
@@ -147,7 +161,7 @@ func TestLockReadJudgementDistinguishesAbsentRuleFromUnreadableLayout(t *testing
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			read := observeLockRead("b", "tc-lock", http.StatusOK, []byte(tc.body), nil)
-			got := judgeDestination(read, want)
+			got := outcome(judgeDestination(read, want))
 			if tc.verdict == "" && got != "" || tc.verdict != "" && !strings.HasPrefix(got, tc.verdict) {
 				t.Fatalf("verdict=%q, want %q; read=%+v", got, tc.verdict, read)
 			}
@@ -166,5 +180,35 @@ func TestRawBody(t *testing.T) {
 	}
 	if got := rawBody([]byte("line one\nline two")); strings.Contains(got, "\n") {
 		t.Fatalf("raw body spans lines: %s", got)
+	}
+}
+
+func TestJudgeRules(t *testing.T) {
+	rules := []lockRule{
+		{"initial", lockConfig{Enabled: true, Mode: "GOVERNANCE", Days: 1}},
+		{"update", lockConfig{Enabled: true, Mode: "COMPLIANCE", Years: 1}},
+	}
+	has := func(config lockConfig) lockRead { return lockRead{Status: http.StatusOK, Config: config} }
+	first, second := has(rules[0].Config), has(rules[1].Config)
+	absent := lockRead{Status: http.StatusNotFound, Code: lockAbsent}
+	refused := lockRead{Status: http.StatusForbidden, Code: "AccessDenied"}
+	for name, test := range map[string]struct {
+		arrivals []lockRead
+		want     string
+	}{
+		"both arrive":                  {[]lockRead{first, second}, ""},
+		"the first is lost":            {[]lockRead{absent}, "symptom: the destination zone has no"},
+		"the update is lost":           {[]lockRead{first, absent}, "symptom: the destination zone has no"},
+		"the update does not replace":  {[]lockRead{first, first}, "symptom: the destination zone answers another"},
+		"the first is refused":         {[]lockRead{refused}, "initial: another fault: "},
+		"the update is refused":        {[]lockRead{first, refused}, "update: another fault: "},
+		"no read":                      {nil, "outcome not observed: "},
+		"no update":                    {[]lockRead{first}, "outcome not observed: "},
+		"an update after a lost first": {[]lockRead{absent, second}, "outcome not observed: "},
+		"too many reads":               {[]lockRead{first, second, second}, "outcome not observed: "},
+	} {
+		if got := outcome(judgeRules(rules, test.arrivals)); test.want == "" && got != "" || !strings.HasPrefix(got, test.want) {
+			t.Errorf("%s: %q, want prefix %q", name, got, test.want)
+		}
 	}
 }

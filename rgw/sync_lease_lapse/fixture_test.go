@@ -1,7 +1,6 @@
 package sync_lease_lapse_test
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -15,19 +14,12 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-experiments/internal/harness"
-	ceph "github.com/JSYoo5B/ceph-testcontainers-go/ceph"
 	"github.com/JSYoo5B/ceph-testcontainers-go/rgw/multisite"
 	"github.com/testcontainers/testcontainers-go"
 	tcexec "github.com/testcontainers/testcontainers-go/exec"
 )
 
 const (
-	// leaseLapsePeriod is the sync lease period of a fixture gateway
-	// (rgw_sync_lease_period). A freeze of leaseLapseFreeze outlasts it;
-	// one of leaseLapseShortFreeze does not.
-	leaseLapsePeriod      = 30 * time.Second
-	leaseLapseFreeze      = leaseLapsePeriod + 6*time.Second
-	leaseLapseShortFreeze = 8 * time.Second
 	// leaseLapseLogWindow is the time in which the source records one data
 	// log entry per bucket shard (rgw_data_log_window); a round waits it
 	// out so that its writes make entries of their own.
@@ -46,8 +38,11 @@ const (
 type leaseLapse struct {
 	t       *testing.T
 	ctx     context.Context
+	lab     *harness.Lab
 	fixture *multisite.Fixture
 	zones   []multisite.Zone
+	// pids are the gateway processes before the first round.
+	pids map[string]int
 
 	a, b      harness.S3Client
 	buckets   []string
@@ -86,86 +81,86 @@ func (s leaseLapseSeen) String() string {
 	return fmt.Sprintf("objects not served %v; shards behind %+v; error %q", s.Missing, s.Behind, s.Err)
 }
 
-func newLeaseLapse(t *testing.T, ctx context.Context, image string) *leaseLapse {
+// newLeaseLapse starts the realm, waits until zone b serves the seeds and
+// leaves zone a's data log as the only way for b to learn of a write.
+func newLeaseLapse(t *testing.T, lab *harness.Lab) *leaseLapse {
 	t.Helper()
-	t.Logf("image: %s", image)
-	source, _ := harness.NewSingleImageCluster(t, ceph.Run, image, ceph.WithClusterConfig(ceph.ClusterConfig{}.WithOSDCount(1)))
-	destination, _ := harness.NewSingleImageCluster(t, ceph.Run, image, ceph.WithClusterConfig(ceph.ClusterConfig{}.WithOSDCount(1)))
-	fixture, err := multisite.Run(ctx, image, multisite.WithTopologyConfig(multisite.TopologyConfig{
+	fixture := lab.StartRealm(multisite.WithTopologyConfig(multisite.TopologyConfig{
 		Zonegroup: "us", MetadataMaster: "a",
-		Zones: []multisite.ZoneConfig{{Name: "a", Cluster: source}, {Name: "b", Cluster: destination}},
+		Zones: []multisite.ZoneConfig{{Name: "a", Cluster: lab.Sites[0].Cluster}, {Name: "b", Cluster: lab.Sites[1].Cluster}},
 	}))
-	l := &leaseLapse{t: t, ctx: ctx, fixture: fixture, paused: map[string]bool{}}
-	if fixture != nil {
-		t.Cleanup(func() {
-			cleanup, stop := context.WithTimeout(context.Background(), 3*time.Minute)
-			defer stop()
-			// A paused gateway cannot be stopped in an orderly way.
-			for name := range l.paused {
-				if err := l.resume(cleanup, name); err != nil {
-					t.Error(err)
-				}
+	l := &leaseLapse{t: t, ctx: lab.Ctx, lab: lab, fixture: fixture, paused: map[string]bool{}}
+	// This runs before the realm is terminated: a paused gateway cannot be
+	// stopped in an orderly way.
+	t.Cleanup(func() {
+		cleanup, stop := context.WithTimeout(context.Background(), 3*time.Minute)
+		defer stop()
+		for name := range l.paused {
+			if err := l.resume(cleanup, name); err != nil {
+				t.Error(err)
 			}
-			if err := fixture.Terminate(cleanup); err != nil {
-				t.Errorf("terminate the realm: %v", err)
-			}
-		})
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
+		}
+	})
 	l.zones = fixture.Zones()
 	if len(l.zones) != 2 || l.zones[0].Name != "a" || l.zones[1].Name != "b" {
 		t.Fatal("expected zones a and b in order")
 	}
-	l.a, l.b = l.client(0), l.client(1)
+	l.a, l.b = lab.S3Client(l.zones[0].Gateway), lab.S3Client(l.zones[1].Gateway)
+	l.seed()
+	l.traceSync()
+	l.stopNotifications()
+	l.pids = l.gatewayPIDs()
+	return l
+}
+
+// seed creates the buckets with one object each in zone a and waits until
+// zone b serves the objects.
+func (l *leaseLapse) seed() {
+	l.t.Helper()
 	seed := []byte("synced before any freeze")
 	for i := range leaseLapseBuckets {
 		bucket := fmt.Sprintf("/tc-lease-lapse-%d", i)
 		l.buckets = append(l.buckets, bucket)
 		// Objects written before every zone has the bucket's metadata can
 		// be lost by the data sync of a new bucket; wait for the metadata.
-		harness.S3Require(t, harness.S3Do(t, ctx, l.a, "s3", http.MethodPut, bucket, nil, nil), http.StatusOK)
+		harness.S3Require(l.t, harness.S3Do(l.t, l.ctx, l.a, "s3", http.MethodPut, bucket, nil, nil), http.StatusOK)
 		for _, zone := range l.zones {
-			if _, err := fixture.WaitSyncReady(ctx, zone.Name); err != nil {
-				t.Fatalf("metadata of %s in zone %s: %v", bucket, zone.Name, err)
+			if _, err := l.fixture.WaitSyncReady(l.ctx, zone.Name); err != nil {
+				l.t.Fatalf("metadata of %s in zone %s: %v", bucket, zone.Name, err)
 			}
 		}
-		harness.S3Require(t, harness.S3Do(t, ctx, l.a, "s3", http.MethodPut, bucket+"/seed", seed, nil), http.StatusOK)
+		harness.S3Require(l.t, harness.S3Do(l.t, l.ctx, l.a, "s3", http.MethodPut, bucket+"/seed", seed, nil), http.StatusOK)
 	}
 	l.lastWrite = time.Now()
-	served, err := harness.Poll(ctx, 6*time.Minute, time.Minute, 2*time.Second, func(probe context.Context) ([]string, bool, error) {
+	served, err := harness.Poll(l.ctx, 6*time.Minute, time.Minute, 2*time.Second, func(probe context.Context) ([]string, bool, error) {
 		missing, err := l.missing(probe, "seed", seed)
 		return missing, len(missing) == 0, err
 	})
 	if err != nil {
-		t.Fatalf("zone b does not serve the seeds of %v: %v", served.Value, err)
+		l.t.Fatalf("zone b does not serve the seeds of %v: %v", served.Value, err)
 	}
-	if _, err := fixture.WaitSyncReady(ctx, "b", "a"); err != nil {
-		t.Fatal(err)
-	}
-	// Zone b's gateway logs each data sync shard's passes.
-	if out, err := l.gatewayExec(1, `for s in /var/run/ceph/*.asok; do ceph --admin-daemon "$s" config set debug_rgw_sync 20/20 >/dev/null && ceph --admin-daemon "$s" config get debug_rgw_sync; done`); err != nil || !strings.Contains(out, "20/20") {
-		t.Fatalf("debug_rgw_sync of zone b's gateway: %s, %v", out, err)
-	}
-	// Zone a's gateway stops telling b which shards changed, so that b
-	// learns of a write only by reading a's data log. A notification makes
-	// b sync the named bucket shard apart from its data log position, which
-	// would hide an entry that the position passed.
-	if out, err := l.gatewayExec(0, `for s in /var/run/ceph/*.asok; do ceph --admin-daemon "$s" config set rgw_data_notify_interval_msec 0 >/dev/null && ceph --admin-daemon "$s" config get rgw_data_notify_interval_msec; done`); err != nil || !strings.Contains(out, `"0"`) {
-		t.Fatalf("rgw_data_notify_interval_msec of zone a's gateway: %s, %v", out, err)
-	}
-	return l
-}
-
-func (l *leaseLapse) client(zone int) harness.S3Client {
-	l.t.Helper()
-	gateway := l.zones[zone].Gateway
-	endpoint, err := gateway.S3Endpoint(l.ctx)
-	if err != nil {
+	if _, err := l.fixture.WaitSyncReady(l.ctx, "b", "a"); err != nil {
 		l.t.Fatal(err)
 	}
-	return harness.S3Client{Endpoint: endpoint, AccessKey: gateway.AccessKey, SecretKey: gateway.SecretKey, Region: gateway.Region, HTTP: &http.Client{Timeout: 20 * time.Second}}
+}
+
+// traceSync makes zone b's gateway log each data sync shard's passes.
+func (l *leaseLapse) traceSync() {
+	l.t.Helper()
+	if out, err := l.gatewayExec(1, `for s in /var/run/ceph/*.asok; do ceph --admin-daemon "$s" config set debug_rgw_sync 20/20 >/dev/null && ceph --admin-daemon "$s" config get debug_rgw_sync; done`); err != nil || !strings.Contains(out, "20/20") {
+		l.t.Fatalf("debug_rgw_sync of zone b's gateway: %s, %v", out, err)
+	}
+}
+
+// stopNotifications makes zone a's gateway stop telling b which shards
+// changed, so that b learns of a write only by reading a's data log. A
+// notification makes b sync the named bucket shard apart from its data log
+// position, which would hide an entry that the position passed.
+func (l *leaseLapse) stopNotifications() {
+	l.t.Helper()
+	if out, err := l.gatewayExec(0, `for s in /var/run/ceph/*.asok; do ceph --admin-daemon "$s" config set rgw_data_notify_interval_msec 0 >/dev/null && ceph --admin-daemon "$s" config get rgw_data_notify_interval_msec; done`); err != nil || !strings.Contains(out, `"0"`) {
+		l.t.Fatalf("rgw_data_notify_interval_msec of zone a's gateway: %s, %v", out, err)
+	}
 }
 
 // gatewayExec runs a shell script in a zone's gateway container.
@@ -307,20 +302,10 @@ func (l *leaseLapse) traces(round *leaseLapseRound) map[int]*shardTrace {
 	return readShardTraces(l.gatewayLog(), round.Started)
 }
 
-// round writes one object per bucket to zone a while zone b's gateway is
-// frozen, so that b learns of them from a's data log afterwards.
-//
-// Without holdSource b's gateway stays frozen for freeze after the writes
-// and a's gateway answers: b's shards are idle when b is frozen and when
-// it resumes.
-//
-// With holdSource a's gateway is frozen right after the writes and b's is
-// resumed. Each of b's shards reads a's data log within its poll interval
-// and gets no answer, and once leaseLapseWindow of b's sync coroutines wait
-// for I/O, b's gateway runs no other sync coroutine: no shard starts a read
-// and no lease is renewed. From then on a's gateway stays frozen for freeze
-// and is resumed; its answers end the waits.
-func (l *leaseLapse) round(name string, freeze time.Duration, holdSource bool) *leaseLapseRound {
+// write starts a round: it freezes zone b's gateway and writes one object per
+// bucket to zone a, so that b learns of them from a's data log afterwards.
+// Zone b's gateway is still frozen when write returns.
+func (l *leaseLapse) write(name string) *leaseLapseRound {
 	l.t.Helper()
 	if since := time.Since(l.lastWrite); since < leaseLapseLogWindow+5*time.Second {
 		l.wait(leaseLapseLogWindow + 5*time.Second - since)
@@ -347,11 +332,29 @@ func (l *leaseLapse) round(name string, freeze time.Duration, holdSource bool) *
 	if len(round.Shards) == 0 {
 		l.t.Fatalf("condition not established in round %s: the writes added no entry to zone a's data log", name)
 	}
-	if !holdSource {
-		l.wait(freeze)
-		round.Resumed = l.unpause("b")
-		return round
-	}
+	return round
+}
+
+// freezeDestination writes to zone a while zone b's gateway is frozen and
+// keeps it frozen for freeze after the writes. Zone a's gateway answers: b's
+// shards are idle when b is frozen and when it resumes.
+func (l *leaseLapse) freezeDestination(name string, freeze time.Duration) *leaseLapseRound {
+	l.t.Helper()
+	round := l.write(name)
+	l.wait(freeze)
+	round.Resumed = l.unpause("b")
+	return round
+}
+
+// freezeSource freezes zone a's gateway right after the writes and resumes
+// b's. Each of b's shards reads a's data log within its poll interval and gets
+// no answer, and once leaseLapseWindow of b's sync coroutines wait for I/O,
+// b's gateway runs no other sync coroutine: no shard starts a read and no
+// lease is renewed. From then on a's gateway stays frozen for freeze and is
+// resumed; its answers end the waits.
+func (l *leaseLapse) freezeSource(name string, freeze time.Duration) *leaseLapseRound {
+	l.t.Helper()
+	round := l.write(name)
 	l.pause("a")
 	running := l.unpause("b").Truncate(time.Millisecond)
 	// Each shard reads within rgw_data_sync_poll_interval, 20 seconds.
@@ -498,8 +501,8 @@ func sampleWindow(start, finish, deadline time.Time, done bool) (ready, expired 
 	return done, !start.Before(deadline), nil
 }
 
-// pids returns the process of each zone's gateway.
-func (l *leaseLapse) pids() map[string]int {
+// gatewayPIDs returns the process of each zone's gateway.
+func (l *leaseLapse) gatewayPIDs() map[string]int {
 	l.t.Helper()
 	pids := map[string]int{}
 	for _, zone := range l.zones {
@@ -510,6 +513,15 @@ func (l *leaseLapse) pids() map[string]int {
 		pids[zone.Name] = state.Pid
 	}
 	return pids
+}
+
+// requireSameProcesses requires that no gateway has restarted since the first
+// round began.
+func (l *leaseLapse) requireSameProcesses(round string) {
+	l.t.Helper()
+	if now := l.gatewayPIDs(); !maps.Equal(now, l.pids) {
+		l.t.Fatalf("round %s: the gateway processes changed from %v to %v", round, l.pids, now)
+	}
 }
 
 // leaseLapseShards formats the traces of a round's shards.
@@ -524,108 +536,4 @@ func leaseLapseShards(round *leaseLapseRound, traces map[int]*shardTrace) string
 			shard, round.Shards[shard], trace.LostInBatch, trace.LostAtStart, trace.LostOther, trace.Entries, trace.Marker, trace.held(round.Frozen, round.Resumed)))
 	}
 	return strings.Join(out, "\n")
-}
-
-// testSyncLeaseLapse reports whether zone b's data sync passes the data log
-// entries of a batch it read when its sync lease lapsed while zone a did not
-// answer.
-//
-// Given a two-zone realm whose seeds zone b serves and two controls that zone
-// b catches up after (zone b's gateway frozen past the sync lease period
-// while its shards are idle, and zone a's gateway not answering b's reads for
-// less than the lease period), when zone a's gateway does not answer for
-// longer than the lease period and a shard of the round finds its lease lost
-// inside a batch, then the defect is REPRODUCED if zone b does not catch up
-// within three minutes and every shard still behind shows the batch passed
-// on the lost lease, and NOT_REPRODUCED if zone b catches up without a
-// restart of its gateway. A shard behind without that signature is another
-// fault and fails the test.
-//
-// A failure of the given or when steps fails the test; the result does not.
-func testSyncLeaseLapse(t *testing.T, image string) []string {
-	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Minute)
-	defer cancel()
-	l := newLeaseLapse(t, ctx, image)
-	pids := l.pids()
-	sameProcesses := func(round string) {
-		t.Helper()
-		if now := l.pids(); !maps.Equal(now, pids) {
-			t.Fatalf("round %s: the gateway processes changed from %v to %v", round, pids, now)
-		}
-	}
-
-	// Control: the leases lapse while every shard is idle. Each shard finds
-	// its lease lost before a read, ends and starts again from its stored
-	// marker.
-	idle := l.round("idle", leaseLapseFreeze, false)
-	seen, took, ok := l.catchUp(idle, 2*time.Minute)
-	traces := l.traces(idle)
-	t.Logf("round idle, %s after a freeze of %s: %s\n%s", took, idle.Resumed.Sub(idle.Frozen).Round(time.Millisecond), seen, leaseLapseShards(idle, traces))
-	if _, err := judgeControl(idle, traces, seen, ok); err != nil {
-		t.Fatal(err)
-	}
-	sameProcesses("idle")
-
-	// Control: the shards wait in a read of a's data log for less than the
-	// lease period. No lease is lost.
-	short := l.round("short", leaseLapseShortFreeze, true)
-	seen, took, ok = l.catchUp(short, 2*time.Minute)
-	traces = l.traces(short)
-	t.Logf("round short, %s after a wait of %s: %s\n%s", took, short.Resumed.Sub(short.Frozen).Round(time.Millisecond), seen, leaseLapseShards(short, traces))
-	held, err := judgeControl(short, traces, seen, ok)
-	if err != nil {
-		t.Fatal(err)
-	}
-	sameProcesses("short")
-
-	// Trigger: the shards wait in the read for longer than the lease period,
-	// and no lease is renewed meanwhile. A shard that gets its batch before
-	// its lease is renewed finds the lease lost inside the batch.
-	lapse := l.round("lapse", leaseLapseFreeze, true)
-	seen, took, ok = l.catchUp(lapse, 3*time.Minute)
-	traces = l.traces(lapse)
-	var inBatch []int
-	for shard := range lapse.Shards {
-		if traces[shard].triggered(lapse, lapse.Shards[shard]) {
-			inBatch = append(inBatch, shard)
-		}
-	}
-	slices.Sort(inBatch)
-	t.Logf("round lapse, %s after a wait of %s: %s\n%s", took, lapse.Resumed.Sub(lapse.Frozen).Round(time.Millisecond), seen, leaseLapseShards(lapse, traces))
-	sameProcesses("lapse")
-	skipped, err := judgeLapse(lapse, traces, seen, ok)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var symptoms []string
-	if ok {
-		t.Logf("RGW_SYNC_LEASE_LAPSE_RECEIPT zone b's shards %v of %d found their sync lease lost inside a batch read from zone a, which had not answered for %s, and zone b served every object and stored a's markers %s after a answered again, with its gateway process kept; controls: zone b frozen for %s over %d idle shards, zone a not answering for %s with %d of %d shards waiting in a read",
-			inBatch, len(lapse.Shards), lapse.Resumed.Sub(lapse.Frozen).Round(time.Millisecond), took,
-			idle.Resumed.Sub(idle.Frozen).Round(time.Millisecond), len(idle.Shards), short.Resumed.Sub(short.Frozen).Round(time.Millisecond), held, len(short.Shards))
-	} else {
-		errors, err := l.fixture.ZoneAdmin(ctx, "b", "sync", "error", "list")
-		if err != nil || !json.Valid(errors) || bytes.Contains(errors, []byte(`"error_code"`)) {
-			t.Fatalf("cannot rule out sync errors: %v", err)
-		}
-		// A restarted gateway reads its stored markers again.
-		gateway := l.zones[1].Gateway
-		if err := gateway.Stop(ctx, nil); err != nil {
-			t.Fatalf("stop zone b's gateway: %v", err)
-		}
-		if err := gateway.Start(ctx); err != nil {
-			t.Fatalf("start zone b's gateway: %v", err)
-		}
-		restarted := time.Now()
-		l.b = l.client(1)
-		after, recovered, caughtUp := l.catchUpAfterRestart(lapse, restarted)
-		if now := l.pids(); now["a"] != pids["a"] || now["b"] == pids["b"] {
-			t.Fatalf("unexpected gateway processes after restart: %v", now)
-		}
-		if !caughtUp {
-			t.Fatalf("restart did not restore replication: %s", after)
-		}
-		symptoms = append(symptoms, fmt.Sprintf("zone a did not answer zone b's reads of its data log for %s; zone b's shards %v then found their sync lease lost inside the batch they read, read on from a's newest markers without starting the entries, and left their stored markers behind; 3m0s after a answered again: %s. After a restart of zone b's gateway: caught up %v after %s: %s",
-			lapse.Resumed.Sub(lapse.Frozen).Round(time.Millisecond), skipped, seen, caughtUp, recovered, after))
-	}
-	return symptoms
 }

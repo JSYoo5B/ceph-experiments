@@ -221,19 +221,19 @@ func parseVersioning(body []byte) (string, error) {
 	return doc.Status, nil
 }
 
-// judgeVersioning judges the read-back of the versioning state of the
+// checkVersioning checks the read-back of the versioning state of the
 // bucket made with object lock, in the zone it was made in. Object lock
 // requires versioning; a bucket that reports object lock without it is not
 // the prerequisite the case compares zones for.
-func judgeVersioning(status int, body []byte, err error) string {
+func checkVersioning(status int, body []byte, err error) error {
 	if err != nil || status != http.StatusOK {
-		return fmt.Sprintf("condition not established: the source zone does not answer the versioning of the bucket made with object lock: status=%d error=%v", status, err)
+		return fmt.Errorf("condition not established: the source zone does not answer the versioning of the bucket made with object lock: status=%d error=%v", status, err)
 	}
 	state, err := parseVersioning(body)
 	if err != nil || state != "Enabled" {
-		return fmt.Sprintf("condition not established: the bucket made with object lock does not have versioning enabled in the source zone: status %q, body %s (%v)", state, rawBody(body), err)
+		return fmt.Errorf("condition not established: the bucket made with object lock does not have versioning enabled in the source zone: status %q, body %s (%v)", state, rawBody(body), err)
 	}
-	return ""
+	return nil
 }
 
 func (r lockRead) String() string {
@@ -259,37 +259,70 @@ func (r lockRead) absent() bool {
 	return r.Err == "" && r.Status == http.StatusNotFound && r.Code == lockAbsent
 }
 
-// judgeSource judges the read-back of the configuration in the zone it was
+// checkSource checks the read-back of the configuration in the zone it was
 // applied in. Nothing can be said about its propagation unless the source
 // itself answers it.
-func judgeSource(read lockRead, want lockConfig) string {
+func checkSource(read lockRead, want lockConfig) error {
 	if !read.has(want) {
-		return fmt.Sprintf("condition not established: the source zone does not read back the configuration it accepted (%s): %s", want, read)
+		return fmt.Errorf("condition not established: the source zone does not read back the configuration it accepted (%s): %s", want, read)
 	}
-	return ""
+	return nil
+}
+
+// checkUnlocked checks a read of the control bucket, which was created
+// without object lock: every zone must answer that it has no configuration.
+func checkUnlocked(read lockRead) error {
+	if !read.absent() {
+		return fmt.Errorf("control failed: a bucket created without object lock does not answer 404 %s: %s", lockAbsent, read)
+	}
+	return nil
+}
+
+// lockRule is a configuration that the source zone gets in one step.
+type lockRule struct {
+	Step   string
+	Config lockConfig
+}
+
+// judgeRules judges the last read of each rule in the other zone, in the order
+// in which the rules were applied. A rule that did not arrive ends the
+// comparison, so only the last read may show a symptom; without one every rule
+// must have been applied.
+func judgeRules(rules []lockRule, arrivals []lockRead) ([]string, error) {
+	if len(arrivals) == 0 || len(arrivals) > len(rules) {
+		return nil, fmt.Errorf("outcome not observed: %d reads for %d rules", len(arrivals), len(rules))
+	}
+	for i, read := range arrivals {
+		symptoms, err := judgeDestination(read, rules[i].Config)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", rules[i].Step, err)
+		}
+		if len(symptoms) == 0 {
+			continue
+		}
+		if i != len(arrivals)-1 {
+			return nil, fmt.Errorf("outcome not observed: a rule was applied after the %s one had not arrived", rules[i].Step)
+		}
+		return symptoms, nil
+	}
+	if len(arrivals) != len(rules) {
+		return nil, fmt.Errorf("outcome not observed: %d of %d rules were applied", len(arrivals), len(rules))
+	}
+	return nil, nil
 }
 
 // judgeDestination judges the last read of the configuration in the other
 // zone after the metadata checkpoint. Only an answer about the configuration
 // is the defect: none at all, or another one. A transport failure, a refusal
 // or an unsupported operation says nothing about propagation.
-func judgeDestination(read lockRead, want lockConfig) string {
+func judgeDestination(read lockRead, want lockConfig) ([]string, error) {
 	switch {
 	case read.has(want):
-		return ""
+		return nil, nil
 	case read.absent():
-		return fmt.Sprintf("observed defect: the destination zone has no object lock configuration for a bucket whose source has %s: %s", want, read)
+		return []string{fmt.Sprintf("the destination zone has no object lock configuration for a bucket whose source has %s: %s", want, read)}, nil
 	case read.Err == "" && read.Status == http.StatusOK && read.Unparsed == "":
-		return fmt.Sprintf("observed defect: the destination zone answers another object lock configuration than the source's %s: %s", want, read)
+		return []string{fmt.Sprintf("the destination zone answers another object lock configuration than the source's %s: %s", want, read)}, nil
 	}
-	return fmt.Sprintf("another fault: the destination zone did not answer the bucket's object lock configuration: %s", read)
-}
-
-// judgeUnlocked judges a read of the control bucket, which was created
-// without object lock: every zone must answer that it has no configuration.
-func judgeUnlocked(read lockRead) string {
-	if !read.absent() {
-		return fmt.Sprintf("control failed: a bucket created without object lock does not answer 404 %s: %s", lockAbsent, read)
-	}
-	return ""
+	return nil, fmt.Errorf("another fault: the destination zone did not answer the bucket's object lock configuration: %s", read)
 }

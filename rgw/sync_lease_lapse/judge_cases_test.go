@@ -1,7 +1,9 @@
 package sync_lease_lapse_test
 
 import (
+	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -37,11 +39,41 @@ func TestJudgeLapse(t *testing.T) {
 		{"contradictory catch-up", passed, stalled, true, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			skipped, err := judgeLapse(round, map[int]*shardTrace{1: tc.trace}, tc.seen, tc.caughtUp)
+			traces := map[int]*shardTrace{1: tc.trace}
+			skipped, err := skippedShards(round, traces, tc.seen, tc.caughtUp)
 			if (err != nil) != tc.fail || err == nil && (tc.caughtUp && len(skipped) != 0 || !tc.caughtUp && !slices.Equal(skipped, []int{1})) {
 				t.Fatalf("skipped %v, error %v", skipped, err)
 			}
+			outcome := lapseOutcome{Round: round, Traces: traces, Seen: tc.seen, CaughtUp: tc.caughtUp}
+			if !tc.caughtUp {
+				outcome.Recovery = &lapseRecovery{CaughtUp: true}
+			}
+			symptoms, err := judgeLapse(outcome)
+			if (err != nil) != tc.fail || (len(symptoms) == 1) != (!tc.fail && !tc.caughtUp) {
+				t.Fatalf("symptoms %q, error %v", symptoms, err)
+			}
 		})
+	}
+}
+
+func TestJudgeLapseRequiresTheRecovery(t *testing.T) {
+	start := time.Unix(100, 0)
+	round := &leaseLapseRound{Shards: map[int]string{1: "new"}, Frozen: start, Resumed: start.Add(36 * time.Second)}
+	skipped := map[int]*shardTrace{1: {LostInBatch: 1, Marker: "new"}}
+	stalled := leaseLapseSeen{Missing: []string{"bucket"}, Behind: []RGWShardLag{{Shard: 1, Source: "new", Destination: "old"}}}
+	for name, tc := range map[string]struct {
+		outcome lapseOutcome
+		want    string
+	}{
+		"no restart":          {lapseOutcome{Seen: stalled}, "was not restarted"},
+		"still behind":        {lapseOutcome{Seen: stalled, Recovery: &lapseRecovery{Seen: stalled}}, "restart did not restore replication"},
+		"contradictory":       {lapseOutcome{Seen: stalled, Recovery: &lapseRecovery{Seen: stalled, CaughtUp: true}}, "restart did not restore replication"},
+		"unnecessary restart": {lapseOutcome{CaughtUp: true, Recovery: &lapseRecovery{CaughtUp: true}}, "although zone b had caught up"},
+	} {
+		tc.outcome.Round, tc.outcome.Traces = round, skipped
+		if symptoms, err := judgeLapse(tc.outcome); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: %q, %v, want an error containing %q", name, symptoms, err, tc.want)
+		}
 	}
 }
 
@@ -61,7 +93,7 @@ func TestLagRequiresCompleteShards(t *testing.T) {
 	}
 }
 
-func TestJudgeControl(t *testing.T) {
+func TestCheckControl(t *testing.T) {
 	from := time.Unix(100, 0)
 	to := from.Add(8 * time.Second)
 	read := []shardRead{{Start: from.Add(-time.Second), End: to.Add(time.Second)}}
@@ -82,7 +114,7 @@ func TestJudgeControl(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			round := &leaseLapseRound{Name: tc.control, Frozen: from, Resumed: to, Shards: map[int]string{1: "new"}}
-			_, err := judgeControl(round, map[int]*shardTrace{1: tc.trace}, leaseLapseSeen{}, tc.caughtUp)
+			err := checkControl(round, map[int]*shardTrace{1: tc.trace}, leaseLapseSeen{}, tc.caughtUp)
 			if (err != nil) != tc.fail {
 				t.Fatalf("error %v", err)
 			}
@@ -120,6 +152,32 @@ func TestSampleWindow(t *testing.T) {
 			ready, expired, err := sampleWindow(deadline.Add(tc.start), deadline.Add(tc.finish), deadline, tc.done)
 			if ready != tc.ready || expired != tc.expired || (err != nil) != tc.fail {
 				t.Fatalf("ready %v expired %v error %v", ready, expired, err)
+			}
+		})
+	}
+}
+
+func TestMissingObject(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		status        int
+		body          string
+		err           error
+		missing, fail bool
+	}{
+		{"match", 200, "expected", nil, false, false},
+		{"missing", 404, "<Error><Code>NoSuchKey</Code></Error>", nil, true, false},
+		{"bucket", 404, "<Error><Code>NoSuchBucket</Code></Error>", nil, false, true},
+		{"unknown", 404, "", nil, false, true},
+		{"denied", 403, "", nil, false, true},
+		{"unavailable", 503, "", nil, false, true},
+		{"wrong bytes", 200, "other", nil, false, true},
+		{"read failed", 404, "<Error><Code>NoSuchKey</Code></Error>", fmt.Errorf("partial"), false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := missingObject(tc.status, []byte(tc.body), []byte("expected"), tc.err)
+			if got != tc.missing || (err != nil) != tc.fail {
+				t.Fatalf("missing=%v err=%v", got, err)
 			}
 		})
 	}

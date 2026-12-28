@@ -1,0 +1,10 @@
+{
+  "timeout": "30m",
+  "clusters": 2,
+  "cluster": {
+    "osds": 1
+  },
+  "s3_client": {
+    "timeout": "20s"
+  }
+}

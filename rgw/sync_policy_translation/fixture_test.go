@@ -3,6 +3,7 @@ package sync_policy_translation_test
 import (
 	"bytes"
 	"context"
+	_ "embed"
 	"encoding/json"
 	"encoding/xml"
 	"errors"
@@ -34,47 +35,17 @@ type syncFixture struct {
 	bucketBody []byte
 }
 
-// newSyncFixture runs both clusters, both gateways and all clients on image.
-func newSyncFixture(t *testing.T, ctx context.Context, image string, opts ...testcontainers.ContainerCustomizer) *syncFixture {
+// newSyncFixture starts the realm on the clusters of setup.json, gives both
+// zones the tiered placement, permits the flow from source to destination and
+// creates the users with their clients.
+func newSyncFixture(lab *harness.Lab) *syncFixture {
+	t, ctx := lab.T, lab.Ctx
 	t.Helper()
-	clusterOpts := append(append([]testcontainers.ContainerCustomizer(nil), opts...), harness.FunctionalOSDConfig(t), ceph.WithClusterConfig(ceph.ClusterConfig{}.WithOSDCount(1)))
-	source, _ := harness.NewSingleImageCluster(t, ceph.Run, image, clusterOpts...)
-	destination, _ := harness.NewSingleImageCluster(t, ceph.Run, image, clusterOpts...)
-	link, err := multisite.Run(ctx, image, multisite.WithConfig(multisite.Config{Source: source, Destination: destination, Realm: "tc-sync-translation", SourceZone: "source", DestinationZone: "destination"}))
-	if link != nil {
-		t.Cleanup(func() {
-			if t.Failed() {
-				for _, name := range []string{"source", "destination"} {
-					inspect, stop := context.WithTimeout(context.Background(), 35*time.Second)
-					state, statusErr := link.SyncStatus(inspect, name)
-					stop()
-					t.Logf("sync translation diagnostic zone=%s status=%+v error=%v", name, state, statusErr)
-				}
-			}
-			cleanup, stop := context.WithTimeout(context.Background(), 3*time.Minute)
-			defer stop()
-			if err := link.Terminate(cleanup); err != nil {
-				t.Errorf("terminate translation fixture: %v", err)
-			}
-		})
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, cluster := range []*ceph.Container{source, destination} {
-		for _, pool := range []string{"tc-sync-index", "tc-sync-extra", "tc-sync-standard", "tc-sync-ia"} {
-			if _, err := cluster.CreatePool(ctx, ceph.PoolConfig{Name: pool, PGNum: 1, Application: "rgw"}); err != nil {
-				t.Fatal(err)
-			}
-		}
-		observer, err := ceph.Observe(cluster)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := observer.WaitForClean(ctx); err != nil {
-			t.Fatal(err)
-		}
-	}
+	source, destination := lab.Sites[0], lab.Sites[1]
+	link := lab.StartRealm(multisite.WithConfig(multisite.Config{Source: source.Cluster, Destination: destination.Cluster, Realm: "tc-sync-translation", SourceZone: "source", DestinationZone: "destination"}))
+	// The gateways have created pools of their own.
+	lab.WaitClean(source)
+	lab.WaitClean(destination)
 	inline := false
 	placementConfig := placement.Config{Name: "tc-sync-tiered", IndexPool: "tc-sync-index", DataExtraPool: "tc-sync-extra", InlineData: &inline, StorageClasses: []placement.StorageClass{{Name: "STANDARD", DataPool: "tc-sync-standard"}, {Name: "STANDARD_IA", DataPool: "tc-sync-ia"}}}
 	primaryPlacement, err := placement.Create(ctx, link.Source, placementConfig)
@@ -118,26 +89,20 @@ func newSyncFixture(t *testing.T, ctx context.Context, image string, opts ...tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	sourceEndpoint, err := link.Source.S3Endpoint(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	destEndpoint, err := link.Destination.S3Endpoint(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	client := func(user *rgw.User, endpoint string) harness.S3Client {
+	client := func(user *rgw.User, gateway *rgw.Gateway) harness.S3Client {
 		access, secret, err := user.CreationKey().Credentials()
 		if err != nil {
 			t.Fatal(err)
 		}
-		return harness.S3Client{Endpoint: endpoint, AccessKey: access, SecretKey: secret, Region: link.Source.Region, HTTP: &http.Client{Timeout: 15 * time.Second}}
+		c := lab.S3Client(gateway)
+		c.AccessKey, c.SecretKey, c.Region = access, secret, link.Source.Region
+		return c
 	}
 	bucketBody := []byte(`<CreateBucketConfiguration xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><LocationConstraint>` + primaryPlacement.LocationConstraint + `</LocationConstraint></CreateBucketConfiguration>`)
 	return &syncFixture{
-		destination: destination, link: link, destinationPlacement: secondaryPlacement, ownerA: ownerA, ownerB: ownerB,
-		a: client(ownerA, sourceEndpoint), b: client(ownerB, sourceEndpoint),
-		destA: client(ownerA, destEndpoint), destB: client(ownerB, destEndpoint),
+		destination: destination.Cluster, link: link, destinationPlacement: secondaryPlacement, ownerA: ownerA, ownerB: ownerB,
+		a: client(ownerA, link.Source), b: client(ownerB, link.Source),
+		destA: client(ownerA, link.Destination), destB: client(ownerB, link.Destination),
 		bucketBody: bucketBody,
 	}
 }
@@ -292,12 +257,21 @@ func WaitOwnedBucketCheckpoint(t *testing.T, ctx context.Context, group *multisi
 	return status
 }
 
+// poolPayload finds an object with exactly the given size and hash in a pool.
+// RGW shadow object names are opaque, so it reads native objects with their
+// actual locator and namespace and proves their full content, using a fixture
+// smaller than one RGW stripe. An empty head or a merely nonempty pool is
+// insufficient proof.
+//
+//go:embed pool_payload.py
+var poolPayload string
+
 func RGWPlacementPoolPayload(t *testing.T, ctx context.Context, control testcontainers.Container, pool, class string, payload []byte) {
 	t.Helper()
 	probeCtx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 	expectedHash := harness.S3Hash(payload)
-	data := []byte(harness.ExecOutput(t, probeCtx, control, "python3", "-c", rgwPlacementPoolPayloadScript, pool, strconv.Itoa(len(payload)), expectedHash))
+	data := []byte(harness.ExecOutput(t, probeCtx, control, "python3", "-c", poolPayload, pool, strconv.Itoa(len(payload)), expectedHash))
 	var proof struct {
 		Pool, Object, SHA256 string
 		Size                 int
@@ -307,34 +281,3 @@ func RGWPlacementPoolPayload(t *testing.T, ctx context.Context, control testcont
 	}
 	t.Logf("native %s data pool %s contains %d payload bytes SHA256=%s in object %s", class, pool, proof.Size, proof.SHA256, proof.Object)
 }
-
-// RGW shadow object names are opaque. Read native objects with their actual
-// locator/namespace and prove their full content, using a fixture smaller than
-// one RGW stripe. An empty head or a merely nonempty pool is insufficient proof.
-const rgwPlacementPoolPayloadScript = `import hashlib, json, os, rados, sys, threading
-pool, size, expected_hash = sys.argv[1:]
-size = int(size)
-assert 0 < size < 4 * 1024 * 1024, 'fixture must fit in one native RGW stripe'
-deadline = threading.Timer(45, lambda: os._exit(124))
-deadline.daemon = True
-deadline.start()
-match = None
-observed = []
-with rados.Rados(conffile='/etc/ceph/ceph.conf', name='client.admin',
-                 conf={'rados_mon_op_timeout': '15', 'rados_osd_op_timeout': '15'}) as cluster:
-    with cluster.open_ioctx(pool) as io:
-        for index, obj in enumerate(io.list_objects()):
-            assert index < 32, 'unexpected object count in fresh placement data pool'
-            native_size, _ = obj.stat()
-            observed.append({'object': obj.key, 'size': native_size})
-            if native_size != size:
-                continue
-            data = obj.read(size + 1)
-            actual_hash = hashlib.sha256(data).hexdigest()
-            if len(data) == size and actual_hash == expected_hash:
-                match = {'pool': pool, 'object': obj.key, 'size': len(data), 'sha256': actual_hash}
-                break
-assert match is not None, 'exact S3 payload absent from actual pool: ' + json.dumps(observed)
-deadline.cancel()
-print(json.dumps(match, sort_keys=True))
-`

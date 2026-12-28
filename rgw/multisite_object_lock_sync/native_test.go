@@ -6,30 +6,52 @@ import (
 	"crypto/md5"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
-	"strings"
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-experiments/internal/experiment"
 	"github.com/JSYoo5B/ceph-experiments/internal/harness"
-	ceph "github.com/JSYoo5B/ceph-testcontainers-go/ceph"
 	"github.com/JSYoo5B/ceph-testcontainers-go/rgw/multisite"
 )
 
 const (
-	lockBucket  = "tc-lock"
-	plainBucket = "tc-plain"
-	// The marker buckets of the two metadata checkpoints.
-	lockFirstMarker  = "tc-lock-marker-1"
-	lockSecondMarker = "tc-lock-marker-2"
-	lockCanaryKey    = "canary"
+	lockBucket    = "tc-lock"
+	plainBucket   = "tc-plain"
+	lockCanaryKey = "canary"
 	// How long the destination zone is read for a configuration after the
 	// metadata checkpoint.
 	lockArrivalBound = 2 * time.Minute
 )
 
+// TestMultiClusterRGWBucketObjectLockSync reports whether a bucket's object
+// lock configuration, applied in the metadata master zone, fails to reach the
+// other zone of the realm through metadata sync.
+func TestMultiClusterRGWBucketObjectLockSync(t *testing.T) {
+	// Given two zones that sync, and in both of them a versioned bucket with
+	// object lock but no retention rule and a bucket without object lock.
+	lab := harness.Start(t)
+	c := newLockCase(t, lab)
+	c.createBuckets()
+	c.waitBuckets()
+	c.waitCanary()
+	c.requireNoRule()
+
+	// When the metadata master zone a gets a default retention rule and, once
+	// zone b has it, another rule that differs in mode and unit.
+	rules := []lockRule{
+		{"initial", lockConfig{Enabled: true, Mode: "GOVERNANCE", Days: 1}},
+		{"update", lockConfig{Enabled: true, Mode: "COMPLIANCE", Years: 1}},
+	}
+	arrivals := c.applyInTurn(rules)
+
+	// Then zone b of an affected version has no rule although later metadata
+	// arrived, and a fixed one has each rule.
+	lab.Report(judgeRules(rules, arrivals))
+}
+
+// lockCase is the realm of zone a, the metadata master, and zone b.
 type lockCase struct {
 	t       *testing.T
 	ctx     context.Context
@@ -38,6 +60,106 @@ type lockCase struct {
 	// made lists the buckets whose creation zone a answered with 200, in
 	// order; the cleanup deletes exactly these.
 	made []string
+}
+
+func newLockCase(t *testing.T, lab *harness.Lab) *lockCase {
+	t.Helper()
+	realm := lab.StartRealm(multisite.WithTopologyConfig(multisite.TopologyConfig{
+		Zonegroup: "us", MetadataMaster: "a",
+		Zones: []multisite.ZoneConfig{{Name: "a", Cluster: lab.Sites[0].Cluster}, {Name: "b", Cluster: lab.Sites[1].Cluster}},
+	}))
+	zones := realm.Zones()
+	if len(zones) != 2 || zones[0].Name != "a" || zones[1].Name != "b" {
+		t.Fatalf("zones %+v", zones)
+	}
+	c := &lockCase{t: t, ctx: lab.Ctx, fixture: realm, clients: map[string]harness.S3Client{}}
+	for _, zone := range zones {
+		c.clients[zone.Name] = lab.S3Client(zone.Gateway)
+	}
+	return c
+}
+
+// createBuckets creates both buckets in zone a. The cleanup is registered
+// before the first one and deletes the buckets whose creation succeeded, the
+// checkpoints' markers included.
+func (c *lockCase) createBuckets() {
+	c.t.Helper()
+	c.t.Cleanup(c.cleanup)
+	c.createBucket(lockBucket, http.Header{"X-Amz-Bucket-Object-Lock-Enabled": {"true"}})
+	c.createBucket(plainBucket, nil)
+}
+
+// waitBuckets waits until both buckets exist in zone b.
+func (c *lockCase) waitBuckets() {
+	c.t.Helper()
+	if _, err := c.fixture.WaitSyncReady(c.ctx, "b", "a"); err != nil {
+		c.t.Fatalf("condition not established: zone b's sync did not become ready: %v", err)
+	}
+	for _, bucket := range []string{lockBucket, plainBucket} {
+		seen, err := harness.Poll(c.ctx, 3*time.Minute, 20*time.Second, time.Second, func(probe context.Context) (int, bool, error) {
+			code, _, err := c.do(probe, "b", http.MethodHead, "/"+bucket, nil, nil)
+			return code, err == nil && code == http.StatusOK, nil
+		})
+		if err != nil {
+			c.t.Fatalf("condition not established: bucket %s did not reach zone b (last status %d): %v", bucket, seen.Value, err)
+		}
+	}
+}
+
+// waitCanary waits until an object of the bucket without object lock reaches
+// zone b with its bytes.
+func (c *lockCase) waitCanary() {
+	c.t.Helper()
+	canary := []byte("written to zone a before any object lock configuration\n")
+	c.must("a", http.MethodPut, "/"+plainBucket+"/"+lockCanaryKey, canary, nil, http.StatusOK)
+	arrived, err := harness.Poll(c.ctx, 6*time.Minute, 20*time.Second, 2*time.Second, func(probe context.Context) (int, bool, error) {
+		code, body, err := c.do(probe, "b", http.MethodGet, "/"+plainBucket+"/"+lockCanaryKey, nil, nil)
+		return code, err == nil && code == http.StatusOK && bytes.Equal(body, canary), nil
+	})
+	c.t.Logf("RGW_LOCK canary bucket=%s status-in-b=%d after=%s", plainBucket, arrived.Value, arrived.Elapsed.Round(time.Millisecond))
+	if err != nil {
+		c.t.Fatalf("condition not established: the canary object did not reach zone b with its bytes (last status %d): %v", arrived.Value, err)
+	}
+}
+
+// requireNoRule requires that the bucket created with object lock answers
+// "enabled, no rule" and enabled versioning in zone a, where it was created.
+// Object lock requires versioning. Zone b's answers are recorded.
+func (c *lockCase) requireNoRule() {
+	c.t.Helper()
+	before := c.read(c.ctx, "a", lockBucket)
+	c.t.Logf("RGW_LOCK read step=created %s", before)
+	if !before.has(lockConfig{Enabled: true}) {
+		c.t.Fatalf("condition not established: the bucket created with object lock does not answer an enabled configuration without a rule in zone a: %s", before)
+	}
+	c.t.Logf("RGW_LOCK raw step=created zone=a bucket=%s body=%s", lockBucket, before.Raw)
+	created := c.read(c.ctx, "b", lockBucket)
+	c.t.Logf("RGW_LOCK read step=created %s", created)
+	c.t.Logf("RGW_LOCK raw step=created zone=b bucket=%s body=%s", lockBucket, created.Raw)
+	for _, zone := range []string{"a", "b"} {
+		status, body, err := c.do(c.ctx, zone, http.MethodGet, "/"+lockBucket+"?versioning", nil, nil)
+		c.t.Logf("RGW_LOCK versioning zone=%s bucket=%s status=%d error=%v body=%s", zone, lockBucket, status, err, rawBody(body))
+		if err := checkVersioning(status, body, err); zone == "a" && err != nil {
+			c.t.Fatal(err)
+		}
+	}
+}
+
+// applyInTurn propagates the rules one after another and returns the last
+// read of each in zone b. It stops at a rule that does not arrive, because the
+// next one would have nothing to replace there.
+func (c *lockCase) applyInTurn(rules []lockRule) []lockRead {
+	c.t.Helper()
+	var arrivals []lockRead
+	for i, rule := range rules {
+		read := c.propagate(rule.Step, fmt.Sprintf("tc-lock-marker-%d", i+1), rule.Config)
+		arrivals = append(arrivals, read)
+		if !read.has(rule.Config) {
+			c.t.Logf("RGW_LOCK step=%s: the configuration did not reach zone b; no later step runs", rule.Step)
+			break
+		}
+	}
+	return arrivals
 }
 
 // createBucket creates a bucket in zone a, the metadata master, and records
@@ -137,8 +259,8 @@ func (c *lockCase) checkpoint(step, marker string) {
 // propagate applies the configuration to the locked bucket in zone a,
 // requires zone a to read it back, passes the metadata checkpoint and then
 // reads zone b until it answers the same configuration or the bound ends.
-// It returns the verdict for zone b.
-func (c *lockCase) propagate(step, marker string, want lockConfig) string {
+// It returns the last read of zone b.
+func (c *lockCase) propagate(step, marker string, want lockConfig) lockRead {
 	c.t.Helper()
 	body := want.document()
 	sum := md5.Sum(body)
@@ -146,8 +268,8 @@ func (c *lockCase) propagate(step, marker string, want lockConfig) string {
 	source := c.read(c.ctx, "a", lockBucket)
 	c.t.Logf("RGW_LOCK read step=%s %s", step, source)
 	c.t.Logf("RGW_LOCK raw step=%s zone=a bucket=%s body=%s", step, lockBucket, source.Raw)
-	if verdict := judgeSource(source, want); verdict != "" {
-		c.t.Fatal(verdict)
+	if err := checkSource(source, want); err != nil {
+		c.t.Fatal(err)
 	}
 	c.checkpoint(step, marker)
 	seen, _ := harness.Poll(c.ctx, lockArrivalBound, 20*time.Second, 2*time.Second, func(probe context.Context) (lockRead, bool, error) {
@@ -162,18 +284,18 @@ func (c *lockCase) propagate(step, marker string, want lockConfig) string {
 		c.t.Logf("RGW_LOCK stored step=%s zone=%s bucket=%s instance=%s metadata-has-obj_lock=%t", step, zone, lockBucket, id, hasLock)
 	}
 	// The control bucket and the source are read again after the wait, so
-	// that the verdict compares answers of the same moment.
+	// that the judgement compares answers of the same moment.
 	for _, zone := range []string{"a", "b"} {
 		plain := c.read(c.ctx, zone, plainBucket)
 		c.t.Logf("RGW_LOCK read step=%s %s", step, plain)
-		if verdict := judgeUnlocked(plain); verdict != "" {
-			c.t.Fatal(verdict)
+		if err := checkUnlocked(plain); err != nil {
+			c.t.Fatal(err)
 		}
 	}
-	if verdict := judgeSource(c.read(c.ctx, "a", lockBucket), want); verdict != "" {
-		c.t.Fatal(verdict)
+	if err := checkSource(c.read(c.ctx, "a", lockBucket), want); err != nil {
+		c.t.Fatal(err)
 	}
-	return judgeDestination(seen.Value, want)
+	return seen.Value
 }
 
 // cleanup deletes the canary and the buckets in zone a, where they were
@@ -202,125 +324,4 @@ func (c *lockCase) cleanup() {
 		remove("/"+bucket, http.StatusNoContent)
 	}
 	c.t.Logf("RGW_LOCK cleanup buckets=%d failed=%t", len(buckets), failed)
-}
-
-// TestMultiClusterRGWBucketObjectLockSync reports whether a bucket's object
-// lock configuration, applied in the metadata master zone, fails to reach the
-// other zone of the realm through metadata sync.
-func TestMultiClusterRGWBucketObjectLockSync(t *testing.T) {
-	image := experiment.Image(t)
-	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Minute)
-	defer cancel()
-	t.Logf("RGW_LOCK image=%s", image)
-	source, _ := harness.NewSingleImageCluster(t, ceph.Run, image, ceph.WithClusterConfig(ceph.ClusterConfig{}.WithOSDCount(1)))
-	destination, _ := harness.NewSingleImageCluster(t, ceph.Run, image, ceph.WithClusterConfig(ceph.ClusterConfig{}.WithOSDCount(1)))
-	fixture, err := multisite.Run(ctx, image, multisite.WithTopologyConfig(multisite.TopologyConfig{
-		Zonegroup: "us", MetadataMaster: "a",
-		Zones: []multisite.ZoneConfig{{Name: "a", Cluster: source}, {Name: "b", Cluster: destination}},
-	}))
-	if fixture != nil {
-		t.Cleanup(func() {
-			cleanup, stop := context.WithTimeout(context.Background(), 3*time.Minute)
-			defer stop()
-			if err := fixture.Terminate(cleanup); err != nil {
-				t.Errorf("terminate the realm: %v", err)
-			}
-		})
-	}
-	if err != nil {
-		t.Fatalf("unavailable prerequisite: the realm did not start: %v", err)
-	}
-	c := &lockCase{t: t, ctx: ctx, fixture: fixture, clients: map[string]harness.S3Client{}}
-	zones := fixture.Zones()
-	if len(zones) != 2 || zones[0].Name != "a" || zones[1].Name != "b" {
-		t.Fatalf("zones %+v", zones)
-	}
-	for _, zone := range zones {
-		endpoint, err := zone.Gateway.S3Endpoint(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
-		c.clients[zone.Name] = harness.S3Client{Endpoint: endpoint, AccessKey: zone.Gateway.AccessKey, SecretKey: zone.Gateway.SecretKey, Region: zone.Gateway.Region, HTTP: &http.Client{Timeout: 20 * time.Second}}
-		t.Logf("RGW_LOCK zone=%s id=%s gateway=%s", zone.Name, zone.ID, strings.TrimSpace(harness.ExecOutput(t, ctx, zone.Gateway, "radosgw", "--version")))
-	}
-
-	// Every bucket is created in zone a, the metadata master. The cleanup
-	// is registered before the first one and deletes the buckets whose
-	// creation succeeded, the checkpoints' markers included.
-	t.Cleanup(c.cleanup)
-	c.createBucket(lockBucket, http.Header{"X-Amz-Bucket-Object-Lock-Enabled": {"true"}})
-	c.createBucket(plainBucket, nil)
-
-	// Condition: both buckets exist in zone b, and an object of the control
-	// bucket reaches it with its bytes.
-	if _, err := fixture.WaitSyncReady(ctx, "b", "a"); err != nil {
-		t.Fatalf("condition not established: zone b's sync did not become ready: %v", err)
-	}
-	canary := []byte("written to zone a before any object lock configuration\n")
-	for _, bucket := range []string{lockBucket, plainBucket} {
-		seen, err := harness.Poll(ctx, 3*time.Minute, 20*time.Second, time.Second, func(probe context.Context) (int, bool, error) {
-			code, _, err := c.do(probe, "b", http.MethodHead, "/"+bucket, nil, nil)
-			return code, err == nil && code == http.StatusOK, nil
-		})
-		if err != nil {
-			t.Fatalf("condition not established: bucket %s did not reach zone b (last status %d): %v", bucket, seen.Value, err)
-		}
-	}
-	c.must("a", http.MethodPut, "/"+plainBucket+"/"+lockCanaryKey, canary, nil, http.StatusOK)
-	arrived, err := harness.Poll(ctx, 6*time.Minute, 20*time.Second, 2*time.Second, func(probe context.Context) (int, bool, error) {
-		code, body, err := c.do(probe, "b", http.MethodGet, "/"+plainBucket+"/"+lockCanaryKey, nil, nil)
-		return code, err == nil && code == http.StatusOK && bytes.Equal(body, canary), nil
-	})
-	t.Logf("RGW_LOCK canary bucket=%s status-in-b=%d after=%s", plainBucket, arrived.Value, arrived.Elapsed.Round(time.Millisecond))
-	if err != nil {
-		t.Fatalf("condition not established: the canary object did not reach zone b with its bytes (last status %d): %v", arrived.Value, err)
-	}
-	// Before any configuration is applied, the bucket created with object
-	// lock answers "enabled, no rule" in the zone it was created in.
-	before := c.read(ctx, "a", lockBucket)
-	t.Logf("RGW_LOCK read step=created %s", before)
-	if !before.has(lockConfig{Enabled: true}) {
-		t.Fatalf("condition not established: the bucket created with object lock does not answer an enabled configuration without a rule in zone a: %s", before)
-	}
-	t.Logf("RGW_LOCK raw step=created zone=a bucket=%s body=%s", lockBucket, before.Raw)
-	created := c.read(ctx, "b", lockBucket)
-	t.Logf("RGW_LOCK read step=created %s", created)
-	t.Logf("RGW_LOCK raw step=created zone=b bucket=%s body=%s", lockBucket, created.Raw)
-	// Object lock requires versioning. The source must read it back as
-	// enabled before any rule is applied; zone b's answer is recorded.
-	for _, zone := range []string{"a", "b"} {
-		status, body, err := c.do(ctx, zone, http.MethodGet, "/"+lockBucket+"?versioning", nil, nil)
-		t.Logf("RGW_LOCK versioning zone=%s bucket=%s status=%d error=%v body=%s", zone, lockBucket, status, err, rawBody(body))
-		if verdict := judgeVersioning(status, body, err); zone == "a" && verdict != "" {
-			t.Fatal(verdict)
-		}
-	}
-
-	first := lockConfig{Enabled: true, Mode: "GOVERNANCE", Days: 1}
-	second := lockConfig{Enabled: true, Mode: "COMPLIANCE", Years: 1}
-	// Each symptom observed by the then step; none means NOT_REPRODUCED.
-	var symptoms []string
-	observe := func(verdict string) bool {
-		switch {
-		case verdict == "":
-			return true
-		case strings.HasPrefix(verdict, "observed defect:"):
-			symptoms = append(symptoms, verdict)
-		default:
-			t.Fatal(verdict)
-		}
-		return false
-	}
-	if observe(c.propagate("initial", lockFirstMarker, first)) {
-		// An initial configuration that arrives does not show that a change
-		// of it does: the second one differs in mode and in the unit of its
-		// period.
-		observe(c.propagate("update", lockSecondMarker, second))
-	} else {
-		t.Logf("RGW_LOCK step=update not run: the first configuration did not reach zone b, so an update has nothing to replace there")
-	}
-	if t.Failed() {
-		return
-	}
-	experiment.Report(t, image, "", symptoms)
 }
