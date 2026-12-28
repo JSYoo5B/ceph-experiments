@@ -47,9 +47,9 @@ func releaseAfterDiagnostics(failed bool, diagnosticsTimeout, releaseTimeout tim
 	}
 }
 
-// LogClusterContainers logs the state and the log tail of every container the
+// logClusterContainers logs the state and the log tail of every container the
 // cluster owns now. A daemon that was replaced during the test is not listed.
-func LogClusterContainers(t testing.TB, ctx context.Context, cluster *ceph.Container) {
+func logClusterContainers(t testing.TB, ctx context.Context, cluster *ceph.Container) {
 	t.Helper()
 	seen := make(map[string]bool)
 	log := func(name string, ctr testcontainers.Container) {

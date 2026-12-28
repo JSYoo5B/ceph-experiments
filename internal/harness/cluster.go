@@ -6,44 +6,27 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/JSYoo5B/ceph-testcontainers-go/ceph"
-	"github.com/JSYoo5B/ceph-testcontainers-go/cephfs"
 	"github.com/moby/moby/api/pkg/stdcopy"
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/wait"
 )
 
-// ClusterRun is ceph.Run or a service package's Run.
-type ClusterRun func(context.Context, string, ...testcontainers.ContainerCustomizer) (*ceph.Container, error)
-
-// NewSingleImageCluster starts a cluster with run and attaches an
-// administrative client, both from image, and removes them when t ends. After
-// a failure it first logs the end of each cluster container's log. An
-// experiment's result names one image, so every command it runs has to come
-// from that build.
-func NewSingleImageCluster(t *testing.T, run ClusterRun, image string, opts ...testcontainers.ContainerCustomizer) (*ceph.Container, testcontainers.Container) {
-	t.Helper()
-	return startCluster(t, t.Context(), run, image, opts...)
-}
-
+// newSingleImageCluster starts a cluster and attaches an administrative client,
+// both from image, and removes them when t ends. After a failure it first logs
+// the end of each cluster container's log. An experiment's result names one
+// image, so every command it runs has to come from that build.
 func newSingleImageCluster(t *testing.T, ctx context.Context, image string, opts ...testcontainers.ContainerCustomizer) (*ceph.Container, testcontainers.Container) {
 	t.Helper()
-	return startCluster(t, ctx, ceph.Run, image, opts...)
-}
-
-func startCluster(t *testing.T, ctx context.Context, run ClusterRun, image string, opts ...testcontainers.ContainerCustomizer) (*ceph.Container, testcontainers.Container) {
-	t.Helper()
-	cluster, err := run(ctx, image, opts...)
+	cluster, err := ceph.Run(ctx, image, opts...)
 	if cluster != nil {
 		t.Cleanup(func() {
 			ReleaseAfterDiagnostics(t, 2*time.Minute, func(ctx context.Context) {
-				LogClusterContainers(t, ctx, cluster)
+				logClusterContainers(t, ctx, cluster)
 			}, func(ctx context.Context) {
 				if err := cluster.Terminate(ctx); err != nil {
 					t.Errorf("terminate cluster: %v", err)
@@ -110,23 +93,4 @@ func execContainer(ctx context.Context, ctr testcontainers.Container, combined b
 		out.Write(stderr.Bytes())
 	}
 	return code, out.String(), nil
-}
-
-// CephFSRun adapts cephfs.Run to ClusterRun, preserving partial clusters for cleanup.
-func CephFSRun(ctx context.Context, image string, opts ...testcontainers.ContainerCustomizer) (*ceph.Container, error) {
-	c, err := cephfs.Run(ctx, image, opts...)
-	if c == nil {
-		return nil, err
-	}
-	return c.Container, err
-}
-
-// FunctionalOSDConfig skips the startup benchmark on disposable OSDs.
-func FunctionalOSDConfig(t *testing.T) testcontainers.ContainerCustomizer {
-	t.Helper()
-	config := filepath.Join(t.TempDir(), "functional-osd.conf")
-	if err := os.WriteFile(config, []byte("[osd]\nosd_mclock_skip_benchmark = true\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	return ceph.WithConfigFile(config)
 }
