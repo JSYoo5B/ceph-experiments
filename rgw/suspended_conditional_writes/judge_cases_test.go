@@ -30,7 +30,7 @@ func TestCondValidator(t *testing.T) {
 	}
 }
 
-func TestJudgeWrite(t *testing.T) {
+func TestJudgeWrites(t *testing.T) {
 	before := condObject{Data: []byte("old"), ETag: "first", VersionID: "v1"}
 	after := condObject{Data: []byte("new"), ETag: "second", VersionID: "null"}
 	missing := condObject{}
@@ -55,9 +55,9 @@ func TestJudgeWrite(t *testing.T) {
 		{"wrong code", true, condResult{412, "Other"}, ok, before, before, false, true},
 		{"server failure", true, condResult{500, "InternalError"}, ok, before, before, false, true},
 	} {
-		got, err := judgeWrite(tc.suspended, tc.got, tc.want, tc.before, tc.after, after.Data)
-		if got != tc.symptom || (err != nil) != tc.invalid {
-			t.Errorf("%s: symptom %t, error %v", tc.name, got, err)
+		got, err := judgeWrites(condWrite{Name: tc.name, Suspended: tc.suspended, Got: tc.got, Want: tc.want, Before: tc.before, After: tc.after, Payload: after.Data})
+		if (len(got) > 0) != tc.symptom || (err != nil) != tc.invalid {
+			t.Errorf("%s: symptoms %q, error %v", tc.name, got, err)
 		}
 	}
 }

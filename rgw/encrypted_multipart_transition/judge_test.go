@@ -64,13 +64,28 @@ func (r etRead) exact(want etWant) bool {
 		r.Length == len(want.Bytes) && r.Mismatch < 0
 }
 
-// judgeTransitionRead requires a complete response for the requested range
-// before attributing divergent plaintext to the transition.
-func judgeTransitionRead(r etRead, want etWant) (bool, error) {
-	if r.Err != "" || r.Status != want.Status || (want.ContentRange != "" && r.ContentRange != want.ContentRange) || r.Length != len(want.Bytes) {
-		return false, fmt.Errorf("unqualified read of transitioned object: %s", r)
+// etReading is a GET of the object at path with the answer it should have.
+type etReading struct {
+	path string
+	got  etRead
+	want etWant
+}
+
+// judgeTransition returns a symptom for each read of the moved object with
+// divergent plaintext. Every read needs a complete response for the requested
+// range, so that the transition alone can explain different bytes.
+func judgeTransition(reads ...etReading) ([]string, error) {
+	var symptoms []string
+	for _, read := range reads {
+		r, want := read.got, read.want
+		if r.Err != "" || r.Status != want.Status || (want.ContentRange != "" && r.ContentRange != want.ContentRange) || r.Length != len(want.Bytes) {
+			return nil, fmt.Errorf("unqualified read of transitioned object: %s", r)
+		}
+		if r.Mismatch >= 0 {
+			symptoms = append(symptoms, fmt.Sprintf("%s %s", read.path, r))
+		}
 	}
-	return r.Mismatch >= 0, nil
+	return symptoms, nil
 }
 
 func (r etRead) String() string {

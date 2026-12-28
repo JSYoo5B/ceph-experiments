@@ -67,7 +67,7 @@ func TestExact(t *testing.T) {
 	}
 }
 
-func TestJudgeTransitionRead(t *testing.T) {
+func TestJudgeTransition(t *testing.T) {
 	full := fullWant([]byte("abcdef"))
 	rangeRead := rangeWant([]byte("abcdef"), 1, 3)
 	for _, tc := range []struct {
@@ -91,9 +91,9 @@ func TestJudgeTransitionRead(t *testing.T) {
 		{"server failure", full, http.StatusInternalServerError, "", "<Error/>", nil, false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := judgeTransitionRead(observe(tc.name, tc.want, tc.status, tc.contentRange, []byte(tc.body), tc.err), tc.want)
-			if got != tc.reproduced || (err != nil) != tc.wantError {
-				t.Fatalf("reproduced=%t err=%v, want reproduced=%t error=%t", got, err, tc.reproduced, tc.wantError)
+			symptoms, err := judgeTransition(etReading{"/object", observe(tc.name, tc.want, tc.status, tc.contentRange, []byte(tc.body), tc.err), tc.want})
+			if (len(symptoms) > 0) != tc.reproduced || (err != nil) != tc.wantError {
+				t.Fatalf("symptoms=%q err=%v, want reproduced=%t error=%t", symptoms, err, tc.reproduced, tc.wantError)
 			}
 		})
 	}

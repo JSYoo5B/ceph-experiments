@@ -67,17 +67,21 @@ func ssecClassifyCompletion(status int, body []byte) (ssecCompletion, error) {
 	return result, nil
 }
 
-// judgeOmittedKey distinguishes the recorded missing-algorithm check from
-// other refusals. The caller checks absence or encrypted readback separately.
-func judgeOmittedKey(r ssecCompletion) (bool, error) {
+func (r ssecCompletion) String() string {
+	return fmt.Sprintf("status %d embedded-error %t %s %q", r.Status, r.Embedded, r.Failure.Code, r.Failure.Message)
+}
+
+// judgeOmittedKey returns a symptom if the completion without the customer key
+// was refused by the check for a missing algorithm. Any other refusal is an
+// error. The caller checks absence or encrypted readback separately.
+func judgeOmittedKey(r ssecCompletion) ([]string, error) {
 	const missingAlgorithm = "Requests specifying Server Side Encryption with Customer provided keys must provide a valid encryption algorithm."
 	switch {
 	case r.completed():
-		return false, nil
+		return nil, nil
 	case !r.Embedded && r.Status == http.StatusBadRequest && r.Failure == (ssecFailure{Code: "InvalidArgument", Message: missingAlgorithm}):
-		return true, nil
+		return []string{fmt.Sprintf("completion without a checksum and without the customer key: %s, S3 wants a completed 200", r)}, nil
 	default:
-		return false, fmt.Errorf("completion without the customer key: unqualified status=%d embedded-error=%t code=%s message=%q",
-			r.Status, r.Embedded, r.Failure.Code, r.Failure.Message)
+		return nil, fmt.Errorf("completion without the customer key: unqualified %s", r)
 	}
 }

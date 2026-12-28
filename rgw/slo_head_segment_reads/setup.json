@@ -1,0 +1,11 @@
+{
+  "timeout": "15m",
+  "cluster": {
+    "osds": 1
+  },
+  "gateway": {},
+  "s3_client": {
+    "timeout": "2m",
+    "new_connections": true
+  }
+}

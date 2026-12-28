@@ -103,8 +103,8 @@ func TestJudgeOmittedKey(t *testing.T) {
 				t.Fatal(err)
 			}
 			got, err := judgeOmittedKey(completion)
-			if got != tc.reproduced || (err != nil) != tc.wantError {
-				t.Fatalf("reproduced=%t err=%v, want reproduced=%t error=%t", got, err, tc.reproduced, tc.wantError)
+			if (len(got) > 0) != tc.reproduced || (err != nil) != tc.wantError {
+				t.Fatalf("symptoms=%q err=%v, want reproduced=%t error=%t", got, err, tc.reproduced, tc.wantError)
 			}
 		})
 	}

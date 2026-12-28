@@ -2,7 +2,6 @@ package lifecycle_expiration_header_test
 
 import (
 	"bytes"
-	"context"
 	"crypto/md5"
 	"encoding/base64"
 	"encoding/xml"
@@ -14,39 +13,105 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-experiments/internal/experiment"
 	"github.com/JSYoo5B/ceph-experiments/internal/harness"
-	ceph "github.com/JSYoo5B/ceph-testcontainers-go/ceph"
 )
 
-type expCase struct {
-	ctx    context.Context
-	client harness.S3Client
+const (
+	noncurrentOnly = "/tc-exp-noncurrent-only"
+	both           = "/tc-exp-current-and-noncurrent"
+)
+
+// TestRGWLifecycleExpirationHeader reports whether x-amz-expiration announces
+// the schedule of noncurrent versions for a request that it does not apply to.
+func TestRGWLifecycleExpirationHeader(t *testing.T) {
+	// Given two versioned buckets, each with two versions of a key under the
+	// prefix of its lifecycle rule and a key outside it. One rule expires only
+	// noncurrent versions, the other also the current one.
+	lab := harness.Start(t)
+	lab.OwnBuckets(noncurrentOnly, both)
+	noncurrentKeys := newKeys(t, lab, noncurrentOnly, expRule{ID: "tc-noncurrent-only", Prefix: "docs/", NoncurrentDays: 30})
+	bothKeys := newKeys(t, lab, both, expRule{ID: "tc-current-and-noncurrent", Prefix: "docs/", ExpirationDays: 7, NoncurrentDays: 90})
+
+	// When GET and HEAD read the key with and without a version ID, and the key
+	// outside the prefix.
+	reads := append(noncurrentKeys.read(t, lab), bothKeys.read(t, lab)...)
+
+	// Then an affected version announces the noncurrent days, and a fixed one
+	// only the current days, for the request without a version ID.
+	lab.Report(judgeExpiration(reads...))
 }
 
-func (c expCase) signed(t *testing.T, ctx context.Context, method, path string, payload []byte, headers http.Header) harness.S3Response {
+// expKeys are the keys of one bucket.
+type expKeys struct {
+	rule                    expRule
+	inside, outside         string
+	older, current, foreign expVersion
+}
+
+// newKeys writes the keys of bucket and installs rule.
+func newKeys(t *testing.T, lab *harness.Lab, bucket string, rule expRule) expKeys {
 	t.Helper()
-	return harness.S3Do(t, ctx, c.client, "s3", method, path, payload, headers)
+	harness.RGWSetVersioning(t, lab.Ctx, lab.S3, bucket, "Enabled")
+	k := expKeys{rule: rule, inside: bucket + "/docs/key", outside: bucket + "/other/key"}
+	k.older = putVersion(t, lab, k.inside, []byte(k.inside+" older"))
+	k.current = putVersion(t, lab, k.inside, []byte(k.inside+" current"))
+	if k.older.ID == k.current.ID {
+		t.Fatalf("condition not established: both writes of %s have version %q", k.inside, k.older.ID)
+	}
+	k.foreign = putVersion(t, lab, k.outside, []byte("outside the rule prefix"))
+	lifecycle(t, lab, bucket, rule)
+	return k
 }
 
-// expVersion is one version written by the test.
-type expVersion struct {
-	ID    string
-	Data  []byte
-	MTime time.Time
+// read sends the requests of the matrix.
+func (k expKeys) read(t *testing.T, lab *harness.Lab) []expRequest {
+	t.Helper()
+	return []expRequest{
+		query(t, lab, expRequest{Name: "plain", Path: k.inside, Version: k.current, Rule: k.rule}),
+		query(t, lab, expRequest{Name: "explicit-current", Path: k.inside, Version: k.current, Rule: k.rule, Explicit: true}),
+		query(t, lab, expRequest{Name: "explicit-older", Path: k.inside, Version: k.older, Rule: k.rule, Explicit: true}),
+		query(t, lab, expRequest{Name: "outside-prefix", Path: k.outside, Version: k.foreign, Rule: k.rule, Outside: true}),
+	}
+}
+
+// query sends r with GET and HEAD, with the version ID in the path if r is
+// explicit, and adds the expiration header to r. It requires the version's
+// exact bytes from GET, and the same version ID and header from both.
+func query(t *testing.T, lab *harness.Lab, r expRequest) expRequest {
+	t.Helper()
+	v := r.Version
+	if r.Explicit {
+		r.Path += "?versionId=" + url.QueryEscape(v.ID)
+	}
+	get := harness.S3Do(t, lab.Ctx, lab.S3, "s3", http.MethodGet, r.Path, nil, nil)
+	head := harness.S3Do(t, lab.Ctx, lab.S3, "s3", http.MethodHead, r.Path, nil, nil)
+	harness.S3Require(t, get, http.StatusOK)
+	harness.S3Require(t, head, http.StatusOK)
+	values, present := get.Headers["X-Amz-Expiration"]
+	r.Header, r.Present = strings.Join(values, ","), present
+	headValues, headPresent := head.Headers["X-Amz-Expiration"]
+	id := get.Headers.Get("X-Amz-Version-Id")
+	t.Logf("RGW_EXP request=%s path=%s version=%s get-expiration=%q head-expiration=%q", r.Name, r.Path, id, r.Header, strings.Join(headValues, ","))
+	if !bytes.Equal(get.Body, v.Data) || id != v.ID || head.Headers.Get("X-Amz-Version-Id") != v.ID {
+		t.Fatalf("condition not established: %s read version %q (%d bytes), want version %q with its exact bytes", r.Path, id, len(get.Body), v.ID)
+	}
+	if headPresent != present || !slices.Equal(headValues, values) {
+		t.Errorf("control failed: %s: HEAD expiration %q differs from GET %q", r.Path, strings.Join(headValues, ","), r.Header)
+	}
+	return r
 }
 
 // putVersion writes data to path on a versioned bucket and returns its
 // version ID and Last-Modified time read back with a HEAD of that version.
-func (c expCase) putVersion(t *testing.T, path string, data []byte) expVersion {
+func putVersion(t *testing.T, lab *harness.Lab, path string, data []byte) expVersion {
 	t.Helper()
-	r := c.signed(t, c.ctx, http.MethodPut, path, data, nil)
+	r := harness.S3Do(t, lab.Ctx, lab.S3, "s3", http.MethodPut, path, data, nil)
 	harness.S3Require(t, r, http.StatusOK)
 	id := r.Headers.Get("X-Amz-Version-Id")
 	if id == "" || id == "null" {
 		t.Fatalf("condition not established: %s written on a versioned bucket has version %q", path, id)
 	}
-	head := c.signed(t, c.ctx, http.MethodHead, path+"?versionId="+url.QueryEscape(id), nil, nil)
+	head := harness.S3Do(t, lab.Ctx, lab.S3, "s3", http.MethodHead, path+"?versionId="+url.QueryEscape(id), nil, nil)
 	harness.S3Require(t, head, http.StatusOK)
 	mtime, err := http.ParseTime(head.Headers.Get("Last-Modified"))
 	if err != nil {
@@ -54,15 +119,6 @@ func (c expCase) putVersion(t *testing.T, path string, data []byte) expVersion {
 	}
 	t.Logf("RGW_EXP version path=%s id=%s mtime=%s bytes=%d", path, id, mtime.UTC().Format(time.RFC3339), len(data))
 	return expVersion{ID: id, Data: data, MTime: mtime}
-}
-
-// expRule is one lifecycle rule of the case; a zero day count leaves the
-// action out.
-type expRule struct {
-	ID             string
-	Prefix         string
-	ExpirationDays int
-	NoncurrentDays int
 }
 
 func (r expRule) xml() string {
@@ -80,7 +136,7 @@ func (r expRule) xml() string {
 
 // lifecycle installs rules on bucket and requires that the read-back
 // configuration holds exactly these rules and actions.
-func (c expCase) lifecycle(t *testing.T, bucket string, rules ...expRule) {
+func lifecycle(t *testing.T, lab *harness.Lab, bucket string, rules ...expRule) {
 	t.Helper()
 	var body strings.Builder
 	body.WriteString(`<LifecycleConfiguration xmlns="http://s3.amazonaws.com/doc/2006-03-01/">`)
@@ -90,9 +146,9 @@ func (c expCase) lifecycle(t *testing.T, bucket string, rules ...expRule) {
 	body.WriteString("</LifecycleConfiguration>")
 	digest := md5.Sum([]byte(body.String()))
 	headers := http.Header{"Content-Md5": {base64.StdEncoding.EncodeToString(digest[:])}}
-	harness.S3Require(t, c.signed(t, c.ctx, http.MethodPut, bucket+"?lifecycle", []byte(body.String()), headers), http.StatusOK)
+	harness.S3Require(t, harness.S3Do(t, lab.Ctx, lab.S3, "s3", http.MethodPut, bucket+"?lifecycle", []byte(body.String()), headers), http.StatusOK)
 
-	r := c.signed(t, c.ctx, http.MethodGet, bucket+"?lifecycle", nil, nil)
+	r := harness.S3Do(t, lab.Ctx, lab.S3, "s3", http.MethodGet, bucket+"?lifecycle", nil, nil)
 	harness.S3Require(t, r, http.StatusOK)
 	var readBack struct {
 		Rules []struct {
@@ -124,123 +180,4 @@ func (c expCase) lifecycle(t *testing.T, bucket string, rules ...expRule) {
 			t.Fatalf("condition not established: lifecycle rule %d of %s reads back %+v, want %+v", i, bucket, got, want)
 		}
 	}
-}
-
-// expRequest is one GET or HEAD of the matrix.
-type expRequest struct {
-	Name      string
-	Path      string
-	Version   expVersion
-	Header    string
-	Present   bool
-	VersionID string
-}
-
-// query reads path, optionally at an explicit version, with GET and HEAD.
-// It requires the version's exact bytes from GET, the same version ID and
-// expiration header from both, and returns the GET's header.
-func (c expCase) query(t *testing.T, name, path string, explicit bool, v expVersion) expRequest {
-	t.Helper()
-	target := path
-	if explicit {
-		target += "?versionId=" + url.QueryEscape(v.ID)
-	}
-	get := c.signed(t, c.ctx, http.MethodGet, target, nil, nil)
-	head := c.signed(t, c.ctx, http.MethodHead, target, nil, nil)
-	harness.S3Require(t, get, http.StatusOK)
-	harness.S3Require(t, head, http.StatusOK)
-	values, present := get.Headers["X-Amz-Expiration"]
-	r := expRequest{Name: name, Path: target, Version: v, Header: strings.Join(values, ","), Present: present, VersionID: get.Headers.Get("X-Amz-Version-Id")}
-	headValues, headPresent := head.Headers["X-Amz-Expiration"]
-	t.Logf("RGW_EXP request=%s path=%s version=%s get-expiration=%q head-expiration=%q", name, target, r.VersionID, r.Header, strings.Join(headValues, ","))
-	if !bytes.Equal(get.Body, v.Data) || r.VersionID != v.ID || head.Headers.Get("X-Amz-Version-Id") != v.ID {
-		t.Fatalf("condition not established: %s read version %q (%d bytes), want version %q with its exact bytes", target, r.VersionID, len(get.Body), v.ID)
-	}
-	if headPresent != present || !slices.Equal(headValues, values) {
-		t.Errorf("control failed: %s: HEAD expiration %q differs from GET %q", target, strings.Join(headValues, ","), r.Header)
-	}
-	return r
-}
-
-func expirationSymptom(r expRequest, rule expRule, explicit, outside bool) (string, error) {
-	eligible := !explicit && !outside && rule.ExpirationDays > 0
-	if !r.Present {
-		if eligible {
-			return "", fmt.Errorf("missing expiration for %s", r.Path)
-		}
-		return "", nil
-	}
-	if outside {
-		return "", fmt.Errorf("expiration outside prefix: %s", r.Path)
-	}
-	h, err := parseExpHeader(r.Header)
-	if err != nil {
-		return "", err
-	}
-	if h.RuleID != rule.ID {
-		return "", fmt.Errorf("unexpected rule %q", h.RuleID)
-	}
-	if eligible && h.Date.Equal(expExpected(r.Version.MTime, rule.ExpirationDays)) {
-		return "", nil
-	}
-	if rule.NoncurrentDays == 0 || !h.Date.Equal(expExpected(r.Version.MTime, rule.NoncurrentDays)) {
-		return "", fmt.Errorf("unexplained expiration %q", r.Header)
-	}
-	return fmt.Sprintf("%s reports %d noncurrent days", r.Path, rule.NoncurrentDays), nil
-}
-
-func TestRGWLifecycleExpirationHeader(t *testing.T) {
-	image := experiment.Image(t)
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Minute)
-	defer cancel()
-	cluster, _ := harness.NewSingleImageCluster(t, ceph.Run, image, ceph.WithClusterConfig(ceph.ClusterConfig{}.WithOSDCount(1)))
-	const noncurrentOnly, both = "/tc-exp-noncurrent-only", "/tc-exp-current-and-noncurrent"
-	_, client := harness.RGWVersionBuckets(t, ctx, cluster, noncurrentOnly, both)
-	c := expCase{ctx: ctx, client: client}
-	// writeKey writes two versions of bucket/docs/key and returns the older
-	// and the current one.
-	writeKey := func(t *testing.T, bucket string) (string, expVersion, expVersion) {
-		t.Helper()
-		harness.RGWSetVersioning(t, ctx, client, bucket, "Enabled")
-		path := bucket + "/docs/key"
-		older := c.putVersion(t, path, []byte(path+" older"))
-		current := c.putVersion(t, path, []byte(path+" current"))
-		if older.ID == current.ID {
-			t.Fatalf("condition not established: both writes of %s have version %q", path, older.ID)
-		}
-		return path, older, current
-	}
-
-	var symptoms []string
-	for _, rule := range []expRule{
-		{ID: "tc-noncurrent-only", Prefix: "docs/", NoncurrentDays: 30},
-		{ID: "tc-current-and-noncurrent", Prefix: "docs/", ExpirationDays: 7, NoncurrentDays: 90},
-	} {
-		bucket := noncurrentOnly
-		if rule.ExpirationDays != 0 {
-			bucket = both
-		}
-		path, older, current := writeKey(t, bucket)
-		outside := c.putVersion(t, bucket+"/other/key", []byte("outside the rule prefix"))
-		c.lifecycle(t, bucket, rule)
-		check := func(name, target string, explicit bool, v expVersion) {
-			t.Helper()
-			r := c.query(t, name, target, explicit, v)
-			symptom, err := expirationSymptom(r, rule, explicit, target != path)
-			if err != nil {
-				t.Fatalf("%s: %v", r.Path, err)
-			}
-			if symptom != "" {
-				symptoms = append(symptoms, symptom)
-			}
-		}
-		check("plain", path, false, current)
-		check("explicit-current", path, true, current)
-		check("explicit-older", path, true, older)
-		check("outside-prefix", bucket+"/other/key", false, outside)
-	}
-	if t.Failed() {
-		return
-	}
-	experiment.Report(t, image, "", symptoms)
 }

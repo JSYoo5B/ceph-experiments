@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptrace"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -159,58 +160,117 @@ func (s spStall) busy() float64 {
 	return float64(s.Second.CPU-s.First.CPU) / float64(s.TicksPerSecond) / s.Window.Seconds()
 }
 
+// partRead is a read of part 1 of a single-part object, with the state of the
+// gateway if the read did not end.
+type partRead struct {
+	spRead
+	Stall *spStall
+}
+
+// objectReads are the reads of one object whose upload had one part of Size
+// bytes. They stop at the first read that did not end. Otherwise they are a GET
+// and a HEAD of part 1, and Beyond is a GET of part 2.
+type objectReads struct {
+	Name   string
+	Size   int
+	Part   []partRead
+	Beyond *spRead
+}
+
+// ended reports whether the read got a whole answer.
+func (r spRead) ended() bool { return r.NotSent == "" && !r.TimedOut && r.Err == "" }
+
+// judge returns a symptom for each read of the only part of an object that was
+// not answered with that part. An object whose reads all ended must have been
+// read with GET and HEAD, and must refuse part 2.
+func judge(objects ...objectReads) ([]string, error) {
+	if len(objects) == 0 {
+		return nil, errors.New("no object was read")
+	}
+	var symptoms []string
+	var faults []error
+	for _, o := range objects {
+		ended := true
+		var methods []string
+		for _, read := range o.Part {
+			symptom, err := judgeOnlyPart(read.spRead, o.Size, read.Stall)
+			if err != nil {
+				faults = append(faults, fmt.Errorf("%s: %w", o.Name, err))
+			}
+			if symptom != "" {
+				symptoms = append(symptoms, o.Name+": "+symptom)
+			}
+			ended = ended && read.ended()
+			methods = append(methods, read.Method)
+		}
+		switch {
+		case !ended:
+		case !slices.Equal(methods, []string{http.MethodGet, http.MethodHead}) || o.Beyond == nil:
+			faults = append(faults, fmt.Errorf("%s: the reads are incomplete: %v of part 1, part 2 read: %t", o.Name, methods, o.Beyond != nil))
+		default:
+			if err := judgeBeyond(*o.Beyond); err != nil {
+				faults = append(faults, fmt.Errorf("%s: %w", o.Name, err))
+			}
+		}
+	}
+	if err := errors.Join(faults...); err != nil {
+		return nil, err
+	}
+	return symptoms, nil
+}
+
 // judgeOnlyPart judges a read of part 1 of an object whose upload had one
-// part of want bytes. It returns "" for the part's own answer: 200 or 206,
-// its length, a part count of 1 and, for a GET, its bytes.
+// part of want bytes. It returns no symptom for the part's own answer: 200 or
+// 206, its length, a part count of 1 and, for a GET, its bytes.
 //
 // A read that did not end within its deadline fails the contract only when
 // the client had written the request to a connection to the gateway, or had
 // its response header, and the gateway process is still the one that was
 // running before. A request that was never written shows nothing about the
-// gateway. In no case does the verdict name a cause: the CPU time reported
-// with it is counted for the whole process, earlier unended requests
-// included, and is no call trace of this request.
-func judgeOnlyPart(read spRead, want int, stall *spStall) string {
+// gateway and is an error. In no case does the symptom name a cause: the CPU
+// time reported with it is counted for the whole process, earlier unended
+// requests included, and is no call trace of this request.
+func judgeOnlyPart(read spRead, want int, stall *spStall) (symptom string, err error) {
 	switch {
 	case read.NotSent != "":
-		return fmt.Sprintf("another fault: %s", read)
+		return "", fmt.Errorf("another fault: %s", read)
 	case read.TimedOut && read.Phase != spSent && read.Phase != spBody:
-		return fmt.Sprintf("another fault: %s. Nothing shows that the request reached the gateway, so the read says nothing about it", read)
+		return "", fmt.Errorf("another fault: %s. Nothing shows that the request reached the gateway, so the read says nothing about it", read)
 	case read.TimedOut && stall == nil:
-		return fmt.Sprintf("another fault: %s, and the gateway was not inspected", read)
+		return "", fmt.Errorf("another fault: %s, and the gateway was not inspected", read)
 	case read.TimedOut && (stall.Before.Start != stall.First.Start || stall.First.Start != stall.Second.Start):
-		return fmt.Sprintf("another fault: %s, and the gateway process is not the one that ran before the request", read)
+		return "", fmt.Errorf("another fault: %s, and the gateway process is not the one that ran before the request", read)
 	case read.TimedOut:
-		return fmt.Sprintf("observed defect: %s, and the gateway process is the one that ran before the request. The cause is not established: "+
+		return fmt.Sprintf("%s, and the gateway process is the one that ran before the request. The cause is not established: "+
 			"the whole process used %.2f of a core in the %s after the deadline, with %d earlier unended read(s) of this run counted in, and no call trace of the request was taken",
-			read, stall.busy(), stall.Window.Round(time.Millisecond), stall.Earlier)
+			read, stall.busy(), stall.Window.Round(time.Millisecond), stall.Earlier), nil
 	case read.Err != "":
-		return fmt.Sprintf("another fault: %s", read)
+		return "", fmt.Errorf("another fault: %s", read)
 	case read.Status != http.StatusOK && read.Status != http.StatusPartialContent,
 		read.Length != int64(want), read.Method == http.MethodGet && !read.BodyMatches:
-		return fmt.Sprintf("observed defect: the only part of the upload is not answered with its %d bytes: %s", want, read)
+		return fmt.Sprintf("the only part of the upload is not answered with its %d bytes: %s", want, read), nil
 	case read.PartsCount != "1":
-		return fmt.Sprintf("observed defect: the only part of the upload is answered with a part count of %q, want 1: %s", read.PartsCount, read)
+		return fmt.Sprintf("the only part of the upload is answered with a part count of %q, want 1: %s", read.PartsCount, read), nil
 	}
-	return ""
+	return "", nil
 }
 
 // judgeControlPart judges a read of a part of the two-part control object,
 // whose numbered reads answer on every measured build.
-func judgeControlPart(read spRead, want int) string {
+func judgeControlPart(read spRead, want int) error {
 	if read.NotSent != "" || read.TimedOut || read.Err != "" || read.Status != http.StatusOK && read.Status != http.StatusPartialContent ||
 		read.Length != int64(want) || read.PartsCount != "2" || read.Method == http.MethodGet && !read.BodyMatches {
-		return fmt.Sprintf("control failed: a part of the two-part object is not answered with its %d bytes and a part count of 2: %s", want, read)
+		return fmt.Errorf("control failed: a part of the two-part object is not answered with its %d bytes and a part count of 2: %s", want, read)
 	}
-	return ""
+	return nil
 }
 
 // judgeBeyond judges a GET of the part number after the last part, which
 // must be refused as out of range: 400 with the S3 code InvalidPart. Another
 // error does not show that the part number was out of range.
-func judgeBeyond(read spRead) string {
+func judgeBeyond(read spRead) error {
 	if read.NotSent != "" || read.TimedOut || read.Err != "" || read.Method != http.MethodGet || read.Status != http.StatusBadRequest || read.Code != "InvalidPart" {
-		return fmt.Sprintf("control failed: a part number after the last part is not refused as 400 InvalidPart: %s", read)
+		return fmt.Errorf("control failed: a part number after the last part is not refused as 400 InvalidPart: %s", read)
 	}
-	return ""
+	return nil
 }

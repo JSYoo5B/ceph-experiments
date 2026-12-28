@@ -4,20 +4,15 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"encoding/xml"
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-experiments/internal/experiment"
 	"github.com/JSYoo5B/ceph-experiments/internal/harness"
-	"github.com/JSYoo5B/ceph-testcontainers-go/ceph"
-	"github.com/JSYoo5B/ceph-testcontainers-go/rgw"
 	tcexec "github.com/testcontainers/testcontainers-go/exec"
 )
 
@@ -30,52 +25,155 @@ const (
 	spStallWindow = 3 * time.Second
 )
 
+// spObject is one object of the experiment, uploaded in parts.
+type spObject struct {
+	name  string
+	parts [][]byte
+}
+
+// A part is striped in 4 MiB objects: 64 KiB is one stripe, 9 MiB is three.
+// 5 MiB is the smallest valid non-final part.
+var (
+	spSmall   = spObject{"single-small", [][]byte{fill("the only part, one stripe\n", 64<<10)}}
+	spLarge   = spObject{"single-large", [][]byte{fill("THE ONLY PART, THREE STRIPES\n", 9<<20)}}
+	spControl = spObject{"two-parts", [][]byte{fill("first part of the control\n", 5<<20), fill("SECOND PART\n", 64<<10)}}
+)
+
+func fill(text string, size int) []byte {
+	return bytes.Repeat([]byte(text), size/len(text)+1)[:size]
+}
+
+// TestRGWSinglePartMultipartNumberedRead reports whether the only part of a
+// completed multipart upload in the default storage class cannot be read
+// with GET and HEAD ?partNumber=1: the part's length, a part count of 1 and,
+// for a GET, its bytes.
+func TestRGWSinglePartMultipartNumberedRead(t *testing.T) {
+	// Given completed multipart objects that read back whole: one of a single
+	// one-stripe part, one of a single three-stripe part, and a control of two
+	// parts whose numbered reads answer.
+	lab := harness.Start(t)
+	c := newSPCase(t, lab)
+	c.upload(t, spSmall)
+	c.upload(t, spLarge)
+	c.upload(t, spControl)
+	c.requireNumberedReads(t, spControl)
+
+	// When part 1 of each single-part object is read with GET and then HEAD,
+	// each with its own deadline.
+	small := c.readOnlyPart(t, spSmall)
+	large := c.readOnlyPart(t, spLarge)
+
+	// Then an affected gateway does not end the read, or answers something else
+	// than the part, and a fixed one returns the part.
+	lab.Report(judge(small, large))
+}
+
+func newSPCase(t *testing.T, lab *harness.Lab) *spCase {
+	t.Helper()
+	ticks, err := strconv.ParseUint(lab.ExecIn(lab.Gateway, "getconf", "CLK_TCK"), 10, 64)
+	if err != nil || ticks == 0 {
+		t.Fatalf("unavailable prerequisite: the gateway's clock tick rate cannot be read: %v", err)
+	}
+	lab.OwnBuckets(spBucket)
+	return &spCase{lab: lab, ticks: ticks}
+}
+
+// requireNumberedReads is the control: numbered reads work on this gateway at
+// all, and the part number after the last part is refused.
+func (c *spCase) requireNumberedReads(t *testing.T, o spObject) {
+	t.Helper()
+	for i, part := range o.parts {
+		for _, method := range []string{http.MethodGet, http.MethodHead} {
+			if err := judgeControlPart(c.readPart(t, method, o.name, i+1, part), len(part)); err != nil {
+				t.Error(err)
+			}
+		}
+	}
+	if err := judgeBeyond(c.readPart(t, http.MethodGet, o.name, len(o.parts)+1, nil)); err != nil {
+		t.Error(err)
+	}
+	if t.Failed() {
+		t.Fatal("control failed: the single-part objects were not read")
+	}
+}
+
+// readOnlyPart reads part 1 of o with GET and HEAD, and then part 2, which does
+// not exist. A request that did not end may still hold a gateway thread, so o
+// is not read again after one, and every read left out gets its own line.
+func (c *spCase) readOnlyPart(t *testing.T, o spObject) objectReads {
+	t.Helper()
+	part := o.parts[0]
+	reads := objectReads{Name: o.name, Size: len(part)}
+	for _, method := range []string{http.MethodGet, http.MethodHead} {
+		before, err := c.process(t)
+		if err != nil {
+			t.Fatalf("another fault: the gateway process cannot be read before the %s: %v", method, err)
+		}
+		read := partRead{spRead: c.readPart(t, method, o.name, 1, part)}
+		if read.TimedOut {
+			read.Stall = c.stall(t, before)
+			c.unanswered++
+		}
+		reads.Part = append(reads.Part, read)
+		if !read.ended() {
+			if method == http.MethodGet {
+				t.Logf("RGW_SP read object=%s %s", o.name, spRead{Method: http.MethodHead, Part: 1,
+					NotSent: "the GET of part 1 did not end; HEAD is untested for this object"})
+			}
+			t.Logf("RGW_SP read object=%s %s", o.name, spRead{Method: http.MethodGet, Part: 2,
+				NotSent: "a read of part 1 did not end; the refusal of part 2 is untested for this object"})
+			return reads
+		}
+		c.requireHealthy(t, o, method, before)
+	}
+	beyond := c.readPart(t, http.MethodGet, o.name, 2, nil)
+	reads.Beyond = &beyond
+	return reads
+}
+
+// requireHealthy requires after a read of part 1 with method that the same
+// gateway process still answers the whole object.
+func (c *spCase) requireHealthy(t *testing.T, o spObject, method string, before spProcess) {
+	t.Helper()
+	after, err := c.process(t)
+	whole := c.signed(t, http.MethodGet, "/"+spBucket+"/"+o.name, nil)
+	if err != nil || after.Start != before.Start || whole.Code != http.StatusOK || !bytes.Equal(whole.Body, o.parts[0]) {
+		t.Fatalf("another fault: after the %s of part 1 the gateway is not the same healthy process (process error %v, start %d then %d, whole GET %d)",
+			method, err, before.Start, after.Start, whole.Code)
+	}
+}
+
+// spCase is the gateway with the bucket of the experiment.
 type spCase struct {
-	ctx     context.Context
-	gateway *rgw.Gateway
-	client  harness.S3Client
-	uploads map[string]string
+	lab *harness.Lab
+	// ticks is the clock tick rate of the gateway's CPU times.
+	ticks uint64
 	// unanswered counts the numbered reads that hit their deadline.
 	unanswered int
 }
 
-func (c *spCase) signed(t *testing.T, ctx context.Context, method, path string, payload []byte) harness.S3Response {
+func (c *spCase) signed(t *testing.T, method, path string, payload []byte) harness.S3Response {
 	t.Helper()
-	return harness.S3Do(t, ctx, c.client, "s3", method, path, payload, nil)
+	return harness.S3Do(t, c.lab.Ctx, c.lab.S3, "s3", method, path, payload, nil)
 }
 
-// upload completes a multipart upload of parts to the object and returns
-// the ETag that a HEAD of the object answers.
-func (c *spCase) upload(t *testing.T, object string, parts [][]byte) string {
+// upload stores o and requires that it is a completed multipart upload of the
+// intended number of parts, and reads back whole.
+func (c *spCase) upload(t *testing.T, o spObject) {
 	t.Helper()
-	path := "/" + spBucket + "/" + object
-	started := c.signed(t, c.ctx, http.MethodPost, path+"?uploads", nil)
-	harness.S3Require(t, started, http.StatusOK)
-	var initiated struct {
-		ID string `xml:"UploadId"`
-	}
-	if err := xml.Unmarshal(started.Body, &initiated); err != nil || initiated.ID == "" {
-		t.Fatalf("initiate %s: no upload ID (%v)", path, err)
-	}
-	c.uploads[initiated.ID] = path
-	var complete strings.Builder
-	complete.WriteString("<CompleteMultipartUpload>")
-	for i, part := range parts {
-		r := c.signed(t, c.ctx, http.MethodPut, fmt.Sprintf("%s?partNumber=%d&uploadId=%s", path, i+1, url.QueryEscape(initiated.ID)), part)
-		harness.S3Require(t, r, http.StatusOK)
-		fmt.Fprintf(&complete, "<Part><PartNumber>%d</PartNumber><ETag>%s</ETag></Part>", i+1, r.Headers.Get("ETag"))
-	}
-	complete.WriteString("</CompleteMultipartUpload>")
-	done := c.signed(t, c.ctx, http.MethodPost, path+"?uploadId="+url.QueryEscape(initiated.ID), []byte(complete.String()))
-	harness.S3Require(t, done, http.StatusOK)
-	classified, err := harness.S3ClassifyResultBody(done.Body, "CompleteMultipartUploadResult")
-	if err != nil || classified.Error {
-		t.Fatalf("complete %s: %+v %v", path, classified, err)
-	}
-	delete(c.uploads, initiated.ID)
-	head := c.signed(t, c.ctx, http.MethodHead, path, nil)
+	path := "/" + spBucket + "/" + o.name
+	harness.S3Multipart(t, c.lab.Ctx, c.lab.S3, path, nil, o.parts...)
+	head := c.signed(t, http.MethodHead, path, nil)
 	harness.S3Require(t, head, http.StatusOK)
-	return strings.Trim(head.Headers.Get("ETag"), `"`)
+	etag := strings.Trim(head.Headers.Get("ETag"), `"`)
+	whole := bytes.Join(o.parts, nil)
+	got := c.signed(t, http.MethodGet, path, nil)
+	rules := c.manifestParts(t, o.name)
+	t.Logf("RGW_SP object=%s parts=%d etag-suffix=%q manifest-rule-start-parts=%v get=%d bytes=%d matches=%t",
+		o.name, len(o.parts), etag[strings.LastIndexByte(etag, '-')+1:], rules, got.Code, len(got.Body), bytes.Equal(got.Body, whole))
+	if !strings.HasSuffix(etag, fmt.Sprintf("-%d", len(o.parts))) || len(rules) == 0 || rules[0] != 1 || got.Code != http.StatusOK || !bytes.Equal(got.Body, whole) {
+		t.Fatalf("condition not established: %s is not a readable multipart object of %d parts", o.name, len(o.parts))
+	}
 }
 
 // manifestParts reads the object's manifest with radosgw-admin and returns
@@ -91,7 +189,7 @@ func (c *spCase) manifestParts(t *testing.T, object string) []int {
 			} `json:"rules"`
 		} `json:"manifest"`
 	}
-	if err := json.Unmarshal(harness.RGWAdmin(t, c.ctx, c.gateway, "object", "stat", "--bucket", spBucket, "--object", object), &stat); err != nil {
+	if err := json.Unmarshal(harness.RGWAdmin(t, c.lab.Ctx, c.lab.Gateway, "object", "stat", "--bucket", spBucket, "--object", object), &stat); err != nil {
 		t.Fatalf("object stat %s: %v", object, err)
 	}
 	parts := []int{}
@@ -105,12 +203,12 @@ func (c *spCase) manifestParts(t *testing.T, object string) []int {
 // records the answer, or the phase in which the deadline ended.
 func (c *spCase) readPart(t *testing.T, method, object string, part int, want []byte) spRead {
 	t.Helper()
-	request, err := http.NewRequest(method, fmt.Sprintf("%s/%s/%s?partNumber=%d", c.client.Endpoint, spBucket, object, part), nil)
+	request, err := http.NewRequest(method, fmt.Sprintf("%s/%s/%s?partNumber=%d", c.lab.S3.Endpoint, spBucket, object, part), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	harness.S3Sign(request, c.client, nil, time.Now().UTC(), "s3")
-	read := sendPartRead(c.ctx, c.client.HTTP, request, spRead{Method: method, Part: part, Deadline: spReadDeadline}, want, harness.S3ErrorCode)
+	harness.S3Sign(request, c.lab.S3, nil, time.Now().UTC(), "s3")
+	read := sendPartRead(c.lab.Ctx, c.lab.S3.HTTP, request, spRead{Method: method, Part: part, Deadline: spReadDeadline}, want, harness.S3ErrorCode)
 	t.Logf("RGW_SP read object=%s %s", object, read)
 	return read
 }
@@ -119,9 +217,9 @@ func (c *spCase) readPart(t *testing.T, method, object string, part int, want []
 // It reports a gateway that cannot be read instead of stopping the test.
 func (c *spCase) process(t *testing.T) (spProcess, error) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(c.ctx, 30*time.Second)
+	ctx, cancel := context.WithTimeout(c.lab.Ctx, 30*time.Second)
 	defer cancel()
-	code, reader, err := c.gateway.Exec(ctx, []string{"cat", "/proc/1/stat"}, tcexec.Multiplexed())
+	code, reader, err := c.lab.Gateway.Exec(ctx, []string{"cat", "/proc/1/stat"}, tcexec.Multiplexed())
 	if err != nil {
 		return spProcess{}, err
 	}
@@ -133,7 +231,7 @@ func (c *spCase) process(t *testing.T) (spProcess, error) {
 }
 
 // stall measures the gateway after a part read that got no answer.
-func (c *spCase) stall(t *testing.T, before spProcess, ticks uint64, earlier int) *spStall {
+func (c *spCase) stall(t *testing.T, before spProcess) *spStall {
 	t.Helper()
 	first, err := c.process(t)
 	if err != nil {
@@ -143,7 +241,7 @@ func (c *spCase) stall(t *testing.T, before spProcess, ticks uint64, earlier int
 	started := time.Now()
 	select {
 	case <-time.After(spStallWindow):
-	case <-c.ctx.Done():
+	case <-c.lab.Ctx.Done():
 		return nil
 	}
 	second, err := c.process(t)
@@ -151,192 +249,8 @@ func (c *spCase) stall(t *testing.T, before spProcess, ticks uint64, earlier int
 		t.Logf("RGW_SP stall: the gateway process cannot be read: %v", err)
 		return nil
 	}
-	s := &spStall{Before: before, First: first, Second: second, Window: time.Since(started), TicksPerSecond: ticks, Earlier: earlier}
+	s := &spStall{Before: before, First: first, Second: second, Window: time.Since(started), TicksPerSecond: c.ticks, Earlier: c.unanswered}
 	t.Logf("RGW_SP stall start=%d,%d,%d cpu-ticks=%d,%d,%d window=%s ticks-per-second=%d process-busy=%.2f earlier-unanswered=%d",
-		before.Start, first.Start, second.Start, before.CPU, first.CPU, second.CPU, s.Window.Round(time.Millisecond), ticks, s.busy(), earlier)
+		before.Start, first.Start, second.Start, before.CPU, first.CPU, second.CPU, s.Window.Round(time.Millisecond), c.ticks, s.busy(), c.unanswered)
 	return s
-}
-
-// cleanup aborts the uploads left open, then deletes the objects and the
-// bucket.
-func (c *spCase) cleanup(t *testing.T, buckets, objects []string) {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-	defer cancel()
-	failed := false
-	for id, path := range c.uploads {
-		if r := c.signed(t, ctx, http.MethodDelete, path+"?uploadId="+url.QueryEscape(id), nil); r.Code != http.StatusNoContent {
-			t.Errorf("RGW_SP cleanup failed: abort %s: %d", path, r.Code)
-			failed = true
-		}
-	}
-	for _, bucket := range buckets {
-		for _, object := range objects {
-			if r := c.signed(t, ctx, http.MethodDelete, "/"+bucket+"/"+object, nil); r.Code != http.StatusNoContent {
-				t.Errorf("RGW_SP cleanup failed: delete %s/%s: %d", bucket, object, r.Code)
-				failed = true
-			}
-		}
-		if r := c.signed(t, ctx, http.MethodDelete, "/"+bucket, nil); r.Code != http.StatusNoContent {
-			t.Errorf("RGW_SP cleanup failed: delete bucket %s: %d %s", bucket, r.Code, harness.S3ErrorCode(r.Body))
-			failed = true
-		}
-	}
-	t.Logf("RGW_SP cleanup buckets=%d failed=%t", len(buckets), failed)
-}
-
-// TestRGWSinglePartMultipartNumberedRead reports whether the only part of a
-// completed multipart upload in the default storage class cannot be read
-// with GET and HEAD ?partNumber=1: the part's length, a part count of 1 and,
-// for a GET, its bytes.
-//
-// Given three completed multipart objects that read back whole, one of a
-// single one-stripe part, one of a single three-stripe part and a two-part
-// control whose numbered reads answer, when part 1 of each single-part
-// object is read with GET and then HEAD, each with its own deadline, then
-// the defect is REPRODUCED if a read is answered otherwise or is written to
-// the gateway and does not end while the same gateway process runs
-// (judgeOnlyPart's "observed defect"), and NOT_REPRODUCED if every read
-// answers the part. The process-wide CPU time recorded with a read that did
-// not end does not establish the cause.
-//
-// A failure of the given or when steps, of a control (the two-part object,
-// the refusal of the part number after the last part), or another fault
-// (a read that never reached the gateway, a restarted or unreadable
-// gateway) fails the test; the result does not.
-func TestRGWSinglePartMultipartNumberedRead(t *testing.T) {
-	image := experiment.Image(t)
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Minute)
-	defer cancel()
-	cluster, admin := harness.NewSingleImageCluster(t, ceph.Run, image, ceph.WithClusterConfig(ceph.ClusterConfig{}.WithOSDCount(1)))
-	t.Logf("RGW_SP ceph=%s", harness.ExecOutput(t, ctx, admin, "ceph", "--version"))
-	gateway, err := rgw.Start(ctx, cluster, rgw.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Logf("RGW_SP gateway=%s", strings.TrimSpace(harness.ExecOutput(t, ctx, gateway, "radosgw", "--version")))
-	ticks, err := strconv.ParseUint(harness.ExecOutput(t, ctx, gateway, "getconf", "CLK_TCK"), 10, 64)
-	if err != nil || ticks == 0 {
-		t.Fatalf("unavailable prerequisite: the gateway's clock tick rate cannot be read: %v", err)
-	}
-	endpoint, err := gateway.S3Endpoint(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// The client itself does not time out, so that a read ends by its own
-	// deadline only.
-	c := &spCase{ctx: ctx, gateway: gateway, uploads: map[string]string{},
-		client: harness.S3Client{Endpoint: endpoint, AccessKey: gateway.AccessKey, SecretKey: gateway.SecretKey, Region: gateway.Region, HTTP: &http.Client{}}}
-
-	type object struct {
-		name  string
-		parts [][]byte
-	}
-	fill := func(text string, size int) []byte {
-		return bytes.Repeat([]byte(text), size/len(text)+1)[:size]
-	}
-	// A part is striped in 4 MiB objects: 64 KiB is one stripe, 9 MiB is
-	// three. 5 MiB is the smallest valid non-final part.
-	small := object{"single-small", [][]byte{fill("the only part, one stripe\n", 64<<10)}}
-	large := object{"single-large", [][]byte{fill("THE ONLY PART, THREE STRIPES\n", 9<<20)}}
-	control := object{"two-parts", [][]byte{fill("first part of the control\n", 5<<20), fill("SECOND PART\n", 64<<10)}}
-	objects := []object{small, large, control}
-	names := []string{}
-	for _, o := range objects {
-		names = append(names, o.name)
-	}
-	if err := harness.S3OwnBuckets(t, harness.S3BucketCreator(t, ctx, c.client), func(created []string) { c.cleanup(t, created, names) }, spBucket); err != nil {
-		t.Fatal(err)
-	}
-
-	// Condition: every object is a completed multipart upload of the
-	// intended number of parts, and reads back whole.
-	for _, o := range objects {
-		etag := c.upload(t, o.name, o.parts)
-		whole := bytes.Join(o.parts, nil)
-		got := c.signed(t, ctx, http.MethodGet, "/"+spBucket+"/"+o.name, nil)
-		rules := c.manifestParts(t, o.name)
-		t.Logf("RGW_SP object=%s parts=%d etag-suffix=%q manifest-rule-start-parts=%v get=%d bytes=%d matches=%t",
-			o.name, len(o.parts), etag[strings.LastIndexByte(etag, '-')+1:], rules, got.Code, len(got.Body), bytes.Equal(got.Body, whole))
-		if !strings.HasSuffix(etag, fmt.Sprintf("-%d", len(o.parts))) || len(rules) == 0 || rules[0] != 1 || got.Code != http.StatusOK || !bytes.Equal(got.Body, whole) {
-			t.Fatalf("condition not established: %s is not a readable multipart object of %d parts", o.name, len(o.parts))
-		}
-	}
-
-	// Control first: numbered reads work on this gateway at all.
-	t.Run("two-part-control", func(t *testing.T) {
-		for i, part := range control.parts {
-			for _, method := range []string{http.MethodGet, http.MethodHead} {
-				if verdict := judgeControlPart(c.readPart(t, method, control.name, i+1, part), len(part)); verdict != "" {
-					t.Error(verdict)
-				}
-			}
-		}
-		if verdict := judgeBeyond(c.readPart(t, http.MethodGet, control.name, len(control.parts)+1, nil)); verdict != "" {
-			t.Error(verdict)
-		}
-	})
-	if t.Failed() {
-		t.Fatal("control failed: the single-part objects were not read")
-	}
-
-	// Each symptom observed by the then step; none means NOT_REPRODUCED.
-	var symptoms []string
-	for _, o := range []object{small, large} {
-		t.Run(o.name, func(t *testing.T) {
-			part := o.parts[0]
-			for _, method := range []string{http.MethodGet, http.MethodHead} {
-				before, err := c.process(t)
-				if err != nil {
-					t.Fatalf("another fault: the gateway process cannot be read before the %s: %v", method, err)
-				}
-				read := c.readPart(t, method, o.name, 1, part)
-				var stall *spStall
-				if read.TimedOut {
-					stall = c.stall(t, before, ticks, c.unanswered)
-					c.unanswered++
-				}
-				verdict := judgeOnlyPart(read, len(part), stall)
-				defect := strings.HasPrefix(verdict, "observed defect")
-				if defect {
-					symptoms = append(symptoms, fmt.Sprintf("%s: %s", o.name, verdict))
-				}
-				if verdict != "" {
-					if read.TimedOut || read.Err != "" {
-						// A request that did not end may still hold a
-						// gateway thread, so this object is not read
-						// again. Every method the subtest leaves out gets
-						// its own line.
-						if method == http.MethodGet {
-							t.Logf("RGW_SP read object=%s %s", o.name, spRead{Method: http.MethodHead, Part: 1,
-								NotSent: "the GET of part 1 did not end; HEAD is untested for this object"})
-						}
-						t.Logf("RGW_SP read object=%s %s", o.name, spRead{Method: http.MethodGet, Part: 2,
-							NotSent: "a read of part 1 did not end; the refusal of part 2 is untested for this object"})
-						if defect {
-							return
-						}
-						t.Fatal(verdict)
-					}
-					if !defect {
-						t.Error(verdict)
-					}
-				}
-				// Gateway health after the read: the same process still
-				// answers the whole object.
-				after, err := c.process(t)
-				whole := c.signed(t, ctx, http.MethodGet, "/"+spBucket+"/"+o.name, nil)
-				if err != nil || after.Start != before.Start || whole.Code != http.StatusOK || !bytes.Equal(whole.Body, part) {
-					t.Fatalf("another fault: after the %s of part 1 the gateway is not the same healthy process (process error %v, start %d then %d, whole GET %d)",
-						method, err, before.Start, after.Start, whole.Code)
-				}
-			}
-			if verdict := judgeBeyond(c.readPart(t, http.MethodGet, o.name, 2, nil)); verdict != "" {
-				t.Error(verdict)
-			}
-		})
-	}
-	if t.Failed() {
-		return
-	}
-	experiment.Report(t, image, "", symptoms)
 }

@@ -23,7 +23,7 @@ repository root on a Docker host. The experiment uses one disposable Ceph
 cluster and gateway per image. Removing the cluster also removes its users,
 buckets, objects, configuration and usage log.
 
-The test enables usage logging before starting RGW and waits for one
+[ceph.conf](ceph.conf) enables usage logging, and the test waits for one
 successful bucket creation per user with no prior uploads. Separate users
 and buckets isolate a presigned PUT and a signed browser form POST of the
 same 1 MiB file. Fresh GETs must recover that file byte for byte.

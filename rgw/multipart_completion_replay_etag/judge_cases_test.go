@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestReplayETagVerdict(t *testing.T) {
+func TestJudgeReplay(t *testing.T) {
 	const tag = `"etag-1"`
 	const xmlLoss = "empty replay XML ETag"
 	const headerLoss = "missing or empty replay HTTP ETag"
@@ -29,11 +29,20 @@ func TestReplayETagVerdict(t *testing.T) {
 		{"duplicate replay HTTP header", tag, valid, []string{tag, tag}, true, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			symptoms, err := replayETagVerdict(tag, tc.xml, tc.first, tc.replay)
+			symptoms, err := judgeReplay(tag, completion{tag, tc.first}, completion{tc.xml, tc.replay})
 			if (err != nil) != tc.reject || !slices.Equal(symptoms, tc.symptoms) {
 				t.Fatalf("symptoms=%q err=%v", symptoms, err)
 			}
 		})
+	}
+}
+
+func TestJudgeReplayNeedsTheFirstETag(t *testing.T) {
+	const tag = `"etag-1"`
+	for _, first := range []string{"", `""`, "other"} {
+		if got, err := judgeReplay(tag, completion{first, []string{tag}}, completion{"", nil}); err == nil {
+			t.Errorf("first XML ETag %q: got %q, want an error", first, got)
+		}
 	}
 }
 

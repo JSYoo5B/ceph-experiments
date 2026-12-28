@@ -40,7 +40,7 @@ func TestExpExpectedRoundsToTheFollowingMidnight(t *testing.T) {
 	}
 }
 
-func TestExpirationSymptom(t *testing.T) {
+func TestJudgeExpiration(t *testing.T) {
 	mtime := time.Date(2025, 1, 2, 10, 0, 0, 0, time.UTC)
 	rule := expRule{ID: "rule", ExpirationDays: 7, NoncurrentDays: 90}
 	noncurrent := expRule{ID: "rule", NoncurrentDays: 90}
@@ -67,9 +67,8 @@ func TestExpirationSymptom(t *testing.T) {
 		{"unknown date", rule, false, false, header(12), false, true},
 		{"unrelated rule", expRule{ID: "other", NoncurrentDays: 90}, true, false, header(90), false, true},
 	} {
-		r := expRequest{Version: expVersion{MTime: mtime}, Header: tc.value, Present: tc.value != ""}
-		got, err := expirationSymptom(r, tc.rule, tc.explicit, tc.outside)
-		if (got != "") != tc.symptom || (err != nil) != tc.invalid {
+		got, err := judgeExpiration(expRequest{Version: expVersion{MTime: mtime}, Rule: tc.rule, Explicit: tc.explicit, Outside: tc.outside, Header: tc.value, Present: tc.value != ""})
+		if (len(got) > 0) != tc.symptom || (err != nil) != tc.invalid {
 			t.Errorf("%s: symptom %q, error %v", tc.name, got, err)
 		}
 	}

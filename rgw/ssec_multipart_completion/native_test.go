@@ -2,82 +2,164 @@ package ssec_multipart_completion_test
 
 import (
 	"bytes"
-	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/xml"
 	"fmt"
 	"net/http"
-	"net/url"
-	"slices"
 	"strings"
 	"testing"
-	"time"
 
-	"github.com/JSYoo5B/ceph-experiments/internal/experiment"
 	"github.com/JSYoo5B/ceph-experiments/internal/harness"
-	"github.com/JSYoo5B/ceph-testcontainers-go/ceph"
-	"github.com/JSYoo5B/ceph-testcontainers-go/rgw"
 )
 
 const ssecBucket = "/tc-ssec-completion"
 
-type ssecCase struct {
-	ctx    context.Context
-	client harness.S3Client
-	// uploads and objects record every upload ID and completed key right
-	// after creation, so the cleanup aborts or deletes exactly what the test
-	// owns.
-	uploads map[string]string
-	objects map[string]bool
+// TestRGWSSECMultipartCompletion reports whether RGW refuses to complete an
+// SSE-C multipart upload without an additional checksum when the completion
+// carries no customer key, which S3 completes.
+func TestRGWSSECMultipartCompletion(t *testing.T) {
+	// Given a gateway that completes a plain upload and, with the right key, an
+	// SSE-C upload. It refuses another key, and an upload with a SHA-256
+	// checksum also needs the key.
+	lab := harness.Start(t)
+	lab.OwnBuckets(ssecBucket)
+	c := &ssecCase{lab: lab, owner: harness.NewSSECKey(t), other: harness.NewSSECKey(t)}
+	c.requirePlainCompleted(t)
+	c.requireCompletedWithKey(t)
+	c.requireOtherKeyRefused(t)
+	c.requireChecksumNeedsKey(t)
+	c.requireChecksumCompletedWithKey(t)
+
+	// When an SSE-C upload without a checksum is completed without the key.
+	data := payload("omitted key")
+	upload := c.start(t, "no-checksum-omitted-key", data, c.owner.Headers(), false)
+	done := c.complete(t, upload, nil)
+	c.requireOutcome(t, upload.key, data, done)
+
+	// Then an affected version refuses it because the encryption algorithm is
+	// missing, and a fixed one completes the encrypted object.
+	lab.Report(judgeOmittedKey(done))
 }
 
-func (c *ssecCase) signed(t *testing.T, ctx context.Context, method, path string, payload []byte, headers http.Header) harness.S3Response {
+type ssecCase struct {
+	lab *harness.Lab
+	// owner encrypts every SSE-C upload. other is a valid key of no upload.
+	owner, other harness.SSECKey
+}
+
+func payload(name string) []byte {
+	return bytes.Repeat([]byte("ssec multipart "+name+" payload\n"), 512)
+}
+
+func (c *ssecCase) requirePlainCompleted(t *testing.T) {
 	t.Helper()
-	return harness.S3Do(t, ctx, c.client, "s3", method, path, payload, headers)
+	data := payload("plain")
+	u := c.start(t, "plain", data, nil, false)
+	if done := c.complete(t, u, nil); !done.completed() {
+		t.Fatalf("unencrypted completion: %s", done)
+	}
+	c.requireBytes(t, u.key, nil, data)
+}
+
+func (c *ssecCase) requireCompletedWithKey(t *testing.T) {
+	t.Helper()
+	data := payload("correct key")
+	u := c.start(t, "no-checksum-correct-key", data, c.owner.Headers(), false)
+	if done := c.complete(t, u, c.owner.Headers()); !done.completed() {
+		t.Fatalf("completion with the correct key: %s", done)
+	}
+	c.requireEncryptedAtRest(t, u.key, c.owner, data)
+}
+
+// requireOtherKeyRefused completes with the other key. That key is well formed
+// and its MD5 is correct, so only the comparison with the stored key MD5 can
+// refuse it.
+func (c *ssecCase) requireOtherKeyRefused(t *testing.T) {
+	t.Helper()
+	u := c.start(t, "no-checksum-wrong-key", payload("wrong key"), c.owner.Headers(), false)
+	done := c.complete(t, u, c.other.Headers())
+	if done.Status != http.StatusBadRequest || done.Failure.Code != "InvalidArgument" || !strings.Contains(done.Failure.Message, "MD5") {
+		t.Fatalf("completion with another valid key: %s, want 400 InvalidArgument from the key MD5 check", done)
+	}
+	c.requireAbsent(t, u.key, c.owner)
+}
+
+func (c *ssecCase) requireChecksumNeedsKey(t *testing.T) {
+	t.Helper()
+	u := c.start(t, "sha256-omitted-key", payload("sha256 omitted key"), c.owner.Headers(), true)
+	done := c.complete(t, u, nil)
+	if done.Status != http.StatusBadRequest || done.Failure.Code != "InvalidArgument" {
+		t.Fatalf("completion of a SHA256 SSE-C upload without the customer key: %s, want 400 InvalidArgument", done)
+	}
+	c.requireAbsent(t, u.key, c.owner)
+}
+
+func (c *ssecCase) requireChecksumCompletedWithKey(t *testing.T) {
+	t.Helper()
+	data := payload("sha256 correct key")
+	u := c.start(t, "sha256-correct-key", data, c.owner.Headers(), true)
+	done := c.complete(t, u, c.owner.Headers())
+	if !done.completed() {
+		t.Fatalf("completion of a SHA256 SSE-C upload with the correct key: %s", done)
+	}
+	if want := ssecCompositeSHA256(t, u.partSHA256); done.ChecksumSHA256 != want {
+		t.Errorf("completion checksum %q, want the composite SHA-256 %q", done.ChecksumSHA256, want)
+	}
+	c.requireEncryptedAtRest(t, u.key, c.owner, data)
+}
+
+// requireOutcome requires that the stored state confirms the answer to a
+// completion: the encrypted object after a success and none after a refusal.
+func (c *ssecCase) requireOutcome(t *testing.T, key string, data []byte, done ssecCompletion) {
+	t.Helper()
+	if done.completed() {
+		c.requireEncryptedAtRest(t, key, c.owner, data)
+		return
+	}
+	c.requireAbsent(t, key, c.owner)
+}
+
+func (c *ssecCase) signed(t *testing.T, method, path string, payload []byte, headers http.Header) harness.S3Response {
+	t.Helper()
+	return harness.S3Do(t, c.lab.Ctx, c.lab.S3, "s3", method, path, payload, headers)
 }
 
 // ssecUpload is one multipart upload of the case with a single part.
 type ssecUpload struct {
-	key      string
-	id       string
+	key string
+	// url is the path of the requests about the upload.
+	url      string
 	partETag string
 	// partSHA256 is the part's base64 SHA-256 when the upload declares the
 	// SHA256 checksum algorithm, empty otherwise.
 	partSHA256 string
 }
 
-// start initiates an upload of key with the given initiation headers,
-// uploads data as its only part with partHeaders and records the upload
-// for cleanup. sha256Checksum adds the part checksum header.
-func (c *ssecCase) start(t *testing.T, key string, data []byte, initHeaders, partHeaders http.Header, sha256Checksum bool) ssecUpload {
+// start initiates an upload of key and uploads data as its only part, both with
+// the headers of the customer key, if any. sha256Checksum declares the SHA256
+// algorithm and adds the part checksum header.
+func (c *ssecCase) start(t *testing.T, key string, data []byte, customerKey http.Header, sha256Checksum bool) ssecUpload {
 	t.Helper()
 	path := ssecBucket + "/" + key
-	init := initHeaders.Clone()
+	init := customerKey.Clone()
 	if init == nil {
 		init = http.Header{}
 	}
 	if sha256Checksum {
 		init.Set("X-Amz-Checksum-Algorithm", "SHA256")
 	}
-	started := c.signed(t, c.ctx, http.MethodPost, path+"?uploads", nil, init)
-	harness.S3Require(t, started, http.StatusOK)
-	var result struct {
-		ID string `xml:"UploadId"`
-	}
-	if err := xml.Unmarshal(started.Body, &result); err != nil || result.ID == "" {
-		t.Fatalf("multipart upload ID for %s: %v", path, err)
-	}
-	c.uploads[result.ID] = key
-	u := ssecUpload{key: key, id: result.ID}
-	t.Logf("RGW_SSEC upload=%s key=%s initiate-sse-c-algorithm=%q checksum-algorithm=%q", u.id, key,
+	upload := harness.S3StartUpload(t, c.lab.Ctx, c.lab.S3, path, init)
+	started := upload.Started
+	u := ssecUpload{key: key, url: upload.URL}
+	t.Logf("RGW_SSEC upload=%s key=%s initiate-sse-c-algorithm=%q checksum-algorithm=%q", u.url, key,
 		started.Headers.Get("X-Amz-Server-Side-Encryption-Customer-Algorithm"), started.Headers.Get("X-Amz-Checksum-Algorithm"))
-	if initHeaders.Get("X-Amz-Server-Side-Encryption-Customer-Algorithm") != "" &&
+	if customerKey.Get("X-Amz-Server-Side-Encryption-Customer-Algorithm") != "" &&
 		started.Headers.Get("X-Amz-Server-Side-Encryption-Customer-Algorithm") != "AES256" {
 		t.Fatalf("condition not established: initiation of %s does not report SSE-C", path)
 	}
 
-	part := partHeaders.Clone()
+	part := customerKey.Clone()
 	if part == nil {
 		part = http.Header{}
 	}
@@ -86,12 +168,8 @@ func (c *ssecCase) start(t *testing.T, key string, data []byte, initHeaders, par
 		u.partSHA256 = base64.StdEncoding.EncodeToString(digest[:])
 		part.Set("X-Amz-Checksum-Sha256", u.partSHA256)
 	}
-	uploaded := c.signed(t, c.ctx, http.MethodPut, path+"?partNumber=1&uploadId="+url.QueryEscape(u.id), data, part)
-	harness.S3Require(t, uploaded, http.StatusOK)
+	uploaded := upload.Part(t, data, part)
 	u.partETag = uploaded.Headers.Get("ETag")
-	if u.partETag == "" {
-		t.Fatal("missing part ETag")
-	}
 	if sha256Checksum && uploaded.Headers.Get("X-Amz-Checksum-Sha256") != u.partSHA256 {
 		t.Fatalf("condition not established: part of %s returned checksum %q, want the sent SHA-256", path, uploaded.Headers.Get("X-Amz-Checksum-Sha256"))
 	}
@@ -99,7 +177,7 @@ func (c *ssecCase) start(t *testing.T, key string, data []byte, initHeaders, par
 	// The upload's checksum algorithm, as RGW stored it, decides which
 	// completion rule applies: the initiation echoes it, and ListParts
 	// reports it for the upload or as the part's checksum.
-	listed := c.signed(t, c.ctx, http.MethodGet, path+"?uploadId="+url.QueryEscape(u.id), nil, nil)
+	listed := c.signed(t, http.MethodGet, u.url, nil, nil)
 	harness.S3Require(t, listed, http.StatusOK)
 	var parts struct {
 		ChecksumAlgorithm string `xml:"ChecksumAlgorithm"`
@@ -115,7 +193,7 @@ func (c *ssecCase) start(t *testing.T, key string, data []byte, initHeaders, par
 	}
 	declared := started.Headers.Get("X-Amz-Checksum-Algorithm")
 	t.Logf("RGW_SSEC upload=%s list-parts checksum-algorithm=%q part-etag=%s part-checksum-sha256=%q size=%d",
-		u.id, parts.ChecksumAlgorithm, parts.Parts[0].ETag, parts.Parts[0].ChecksumSHA256, parts.Parts[0].Size)
+		u.url, parts.ChecksumAlgorithm, parts.Parts[0].ETag, parts.Parts[0].ChecksumSHA256, parts.Parts[0].Size)
 	switch {
 	case sha256Checksum && (declared != "SHA256" || parts.Parts[0].ChecksumSHA256 != u.partSHA256 || parts.ChecksumAlgorithm != "" && parts.ChecksumAlgorithm != "SHA256"):
 		t.Fatalf("condition not established: upload of %s does not keep the SHA256 checksum algorithm (initiation %q, listed %q)", path, declared, parts.ChecksumAlgorithm)
@@ -129,8 +207,7 @@ func (c *ssecCase) start(t *testing.T, key string, data []byte, initHeaders, par
 // body is an S3 Error document counts as a failed completion, with its HTTP
 // status kept. A failed upload is aborted at once, so a failed completion
 // is never reused by another step; a 200 that is neither a result nor an
-// error is aborted too, and its key is kept for cleanup in case it was
-// completed, before the test fails.
+// error is aborted too, before the test fails.
 func (c *ssecCase) complete(t *testing.T, u ssecUpload, headers http.Header) ssecCompletion {
 	t.Helper()
 	path := ssecBucket + "/" + u.key
@@ -140,24 +217,19 @@ func (c *ssecCase) complete(t *testing.T, u ssecUpload, headers http.Header) sse
 		body.WriteString("<ChecksumSHA256>" + u.partSHA256 + "</ChecksumSHA256>")
 	}
 	body.WriteString("</Part></CompleteMultipartUpload>")
-	done := c.signed(t, c.ctx, http.MethodPost, path+"?uploadId="+url.QueryEscape(u.id), []byte(body.String()), headers)
+	done := c.signed(t, http.MethodPost, u.url, []byte(body.String()), headers)
 	result, unclassified := ssecClassifyCompletion(done.Code, done.Body)
 	switch {
 	case unclassified != nil:
-		c.objects[u.key] = true
-		aborted := c.signed(t, c.ctx, http.MethodDelete, path+"?uploadId="+url.QueryEscape(u.id), nil, nil)
+		aborted := c.signed(t, http.MethodDelete, u.url, nil, nil)
 		harness.S3Require(t, aborted, http.StatusNoContent, http.StatusNotFound)
-		delete(c.uploads, u.id)
 	case result.completed():
-		delete(c.uploads, u.id)
-		c.objects[u.key] = true
 	default:
-		aborted := c.signed(t, c.ctx, http.MethodDelete, path+"?uploadId="+url.QueryEscape(u.id), nil, nil)
+		aborted := c.signed(t, http.MethodDelete, u.url, nil, nil)
 		harness.S3Require(t, aborted, http.StatusNoContent)
-		delete(c.uploads, u.id)
 	}
 	t.Logf("RGW_SSEC upload=%s complete status=%d embedded-error=%t code=%s message=%q etag=%s checksum-sha256=%q",
-		u.id, result.Status, result.Embedded, result.Failure.Code, result.Failure.Message, result.ETag, result.ChecksumSHA256)
+		u.url, result.Status, result.Embedded, result.Failure.Code, result.Failure.Message, result.ETag, result.ChecksumSHA256)
 	if unclassified != nil {
 		t.Fatalf("completion of %s: %v", path, unclassified)
 	}
@@ -168,7 +240,7 @@ func (c *ssecCase) complete(t *testing.T, u ssecUpload, headers http.Header) sse
 // exactly data.
 func (c *ssecCase) requireBytes(t *testing.T, key string, headers http.Header, data []byte) harness.S3Response {
 	t.Helper()
-	r := c.signed(t, c.ctx, http.MethodGet, ssecBucket+"/"+key, nil, headers)
+	r := c.signed(t, http.MethodGet, ssecBucket+"/"+key, nil, headers)
 	harness.S3Require(t, r, http.StatusOK)
 	if !bytes.Equal(r.Body, data) {
 		t.Fatalf("GET %s: %d bytes that differ from the %d uploaded", key, len(r.Body), len(data))
@@ -181,7 +253,7 @@ func (c *ssecCase) requireBytes(t *testing.T, key string, headers http.Header, d
 // decrypt to data and report SSE-C.
 func (c *ssecCase) requireEncryptedAtRest(t *testing.T, key string, k harness.SSECKey, data []byte) {
 	t.Helper()
-	plain := c.signed(t, c.ctx, http.MethodGet, ssecBucket+"/"+key, nil, nil)
+	plain := c.signed(t, http.MethodGet, ssecBucket+"/"+key, nil, nil)
 	t.Logf("RGW_SSEC object=%s get-without-key status=%d code=%s", key, plain.Code, harness.S3ErrorCode(plain.Body))
 	if plain.Code != http.StatusBadRequest {
 		t.Fatalf("GET %s without the customer key answered %d, want 400: the object is not stored with SSE-C", key, plain.Code)
@@ -196,41 +268,10 @@ func (c *ssecCase) requireEncryptedAtRest(t *testing.T, key string, k harness.SS
 // completion.
 func (c *ssecCase) requireAbsent(t *testing.T, key string, k harness.SSECKey) {
 	t.Helper()
-	r := c.signed(t, c.ctx, http.MethodHead, ssecBucket+"/"+key, nil, k.Headers())
+	r := c.signed(t, http.MethodHead, ssecBucket+"/"+key, nil, k.Headers())
 	if r.Code != http.StatusNotFound {
 		t.Fatalf("HEAD %s after a refused completion answered %d, want 404", key, r.Code)
 	}
-}
-
-// cleanup aborts every upload and deletes every object the test still owns,
-// then the bucket, when buckets (the ones the test created) holds it.
-// Failures are reported as cleanup failures, separately from the
-// behavioural result.
-func (c *ssecCase) cleanup(t *testing.T, buckets []string) {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-	defer cancel()
-	failed := false
-	if !slices.Contains(buckets, ssecBucket) {
-		t.Logf("RGW_SSEC cleanup buckets=0 uploads=%d objects=%d failed=false", len(c.uploads), len(c.objects))
-		return
-	}
-	for id, key := range c.uploads {
-		if r := c.signed(t, ctx, http.MethodDelete, ssecBucket+"/"+key+"?uploadId="+url.QueryEscape(id), nil, nil); r.Code != http.StatusNoContent {
-			t.Errorf("RGW_SSEC cleanup failed: abort upload %s of %s: %d", id, key, r.Code)
-			failed = true
-		}
-	}
-	for key := range c.objects {
-		if r := c.signed(t, ctx, http.MethodDelete, ssecBucket+"/"+key, nil, nil); r.Code != http.StatusNoContent {
-			t.Errorf("RGW_SSEC cleanup failed: delete %s: %d", key, r.Code)
-			failed = true
-		}
-	}
-	if r := c.signed(t, ctx, http.MethodDelete, ssecBucket, nil, nil); r.Code != http.StatusNoContent {
-		t.Errorf("RGW_SSEC cleanup failed: delete bucket: %d %s", r.Code, harness.S3ErrorCode(r.Body))
-		failed = true
-	}
-	t.Logf("RGW_SSEC cleanup buckets=%d uploads=%d objects=%d failed=%t", len(buckets), len(c.uploads), len(c.objects), failed)
 }
 
 // ssecCompositeSHA256 is the checksum S3 reports for a completed multipart
@@ -248,128 +289,4 @@ func ssecCompositeSHA256(t *testing.T, parts ...string) string {
 	}
 	digest := sha256.Sum256(joined)
 	return fmt.Sprintf("%s-%d", base64.StdEncoding.EncodeToString(digest[:]), len(parts))
-}
-
-// TestRGWSSECMultipartCompletion reports whether RGW refuses to complete an
-// SSE-C multipart upload without an additional checksum when the completion
-// carries no customer-key headers, which S3 completes.
-//
-// Given a gateway on verified HTTPS and the controls (an unencrypted upload
-// completes; with no checksum, the correct key completes and another valid
-// key is refused by the key MD5 check; with the SHA256 checksum algorithm,
-// the completion needs the key and answers the composite checksum), when an
-// SSE-C upload without a checksum is completed without the key, then the
-// defect is REPRODUCED if the missing-algorithm check refuses completion
-// and the object is absent. It is NOT_REPRODUCED if completion succeeds
-// and the object reads back encrypted with the key. Tentacle
-// 20.2.4 decrypts the upload's metadata while it parses every completion, so
-// it answers 400 InvalidArgument and reproduces; Tentacle 20.2.5 and Umbrella
-// 21.2.0 do not.
-//
-// A failure of the given or when steps, or of a control, fails the test;
-// the result does not.
-func TestRGWSSECMultipartCompletion(t *testing.T) {
-	image := experiment.Image(t)
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Minute)
-	defer cancel()
-	t.Logf("RGW_SSEC image=%s", image)
-	cluster, _ := harness.NewSingleImageCluster(t, ceph.Run, image, ceph.WithClusterConfig(ceph.ClusterConfig{}.WithOSDCount(1)))
-	// SSE-C requires a secure transport (rgw_crypt_require_ssl stays at its
-	// default), so every request goes over verified HTTPS.
-	material, roots := harness.TLSCertificate(t)
-	gateway, err := rgw.Start(ctx, cluster, rgw.Config{TLS: material})
-	if err != nil {
-		t.Fatal(err)
-	}
-	versions, err := cluster.Ceph(ctx, "versions")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Logf("RGW_SSEC daemons=%s", strings.Join(strings.Fields(string(versions)), " "))
-	t.Logf("RGW_SSEC gateway=%s", strings.TrimSpace(harness.ExecOutput(t, ctx, gateway, "radosgw", "--version")))
-	c := &ssecCase{ctx: ctx, uploads: map[string]string{}, objects: map[string]bool{},
-		client: harness.RGWTLSClient(t, ctx, gateway, roots)}
-	if err := harness.S3OwnBuckets(t, harness.S3BucketCreator(t, ctx, c.client), func(created []string) { c.cleanup(t, created) }, ssecBucket); err != nil {
-		t.Fatal(err)
-	}
-
-	payload := func(name string) []byte {
-		return bytes.Repeat([]byte("ssec multipart "+name+" payload\n"), 512)
-	}
-	owner, other := harness.NewSSECKey(t), harness.NewSSECKey(t)
-
-	t.Run("unencrypted-control", func(t *testing.T) {
-		data := payload("plain")
-		u := c.start(t, "plain", data, nil, nil, false)
-		if done := c.complete(t, u, nil); !done.completed() {
-			t.Fatalf("unencrypted completion: status %d embedded-error %t %s", done.Status, done.Embedded, done.Failure.Code)
-		}
-		c.requireBytes(t, "plain", nil, data)
-	})
-
-	t.Run("no-checksum-correct-key", func(t *testing.T) {
-		data := payload("correct key")
-		u := c.start(t, "no-checksum-correct-key", data, owner.Headers(), owner.Headers(), false)
-		if done := c.complete(t, u, owner.Headers()); !done.completed() {
-			t.Fatalf("completion with the correct key: status %d embedded-error %t %s %q", done.Status, done.Embedded, done.Failure.Code, done.Failure.Message)
-		}
-		c.requireEncryptedAtRest(t, "no-checksum-correct-key", owner, data)
-	})
-
-	t.Run("no-checksum-wrong-key", func(t *testing.T) {
-		data := payload("wrong key")
-		u := c.start(t, "no-checksum-wrong-key", data, owner.Headers(), owner.Headers(), false)
-		done := c.complete(t, u, other.Headers())
-		// The other key is well formed and its MD5 is correct, so only the
-		// comparison with the stored key MD5 can refuse it.
-		if done.Status != http.StatusBadRequest || done.Failure.Code != "InvalidArgument" || !strings.Contains(done.Failure.Message, "MD5") {
-			t.Fatalf("completion with another valid key: status %d embedded-error %t %s %q, want 400 InvalidArgument from the key MD5 check", done.Status, done.Embedded, done.Failure.Code, done.Failure.Message)
-		}
-		c.requireAbsent(t, "no-checksum-wrong-key", owner)
-	})
-
-	// Each symptom observed by the then step; none means NOT_REPRODUCED.
-	var symptoms []string
-	t.Run("no-checksum-omitted-key", func(t *testing.T) {
-		data := payload("omitted key")
-		u := c.start(t, "no-checksum-omitted-key", data, owner.Headers(), owner.Headers(), false)
-		done := c.complete(t, u, nil)
-		reproduced, err := judgeOmittedKey(done)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if reproduced {
-			c.requireAbsent(t, "no-checksum-omitted-key", owner)
-			symptoms = append(symptoms, fmt.Sprintf("completion without a checksum and without the customer key: status %d embedded-error %t %s %q, S3 wants a completed 200", done.Status, done.Embedded, done.Failure.Code, done.Failure.Message))
-			return
-		}
-		c.requireEncryptedAtRest(t, "no-checksum-omitted-key", owner, data)
-	})
-
-	t.Run("sha256-omitted-key", func(t *testing.T) {
-		data := payload("sha256 omitted key")
-		u := c.start(t, "sha256-omitted-key", data, owner.Headers(), owner.Headers(), true)
-		done := c.complete(t, u, nil)
-		if done.Status != http.StatusBadRequest || done.Failure.Code != "InvalidArgument" {
-			t.Fatalf("completion of a SHA256 SSE-C upload without the customer key: status %d embedded-error %t %s %q, want 400 InvalidArgument", done.Status, done.Embedded, done.Failure.Code, done.Failure.Message)
-		}
-		c.requireAbsent(t, "sha256-omitted-key", owner)
-	})
-
-	t.Run("sha256-correct-key", func(t *testing.T) {
-		data := payload("sha256 correct key")
-		u := c.start(t, "sha256-correct-key", data, owner.Headers(), owner.Headers(), true)
-		done := c.complete(t, u, owner.Headers())
-		if !done.completed() {
-			t.Fatalf("completion of a SHA256 SSE-C upload with the correct key: status %d embedded-error %t %s %q", done.Status, done.Embedded, done.Failure.Code, done.Failure.Message)
-		}
-		if want := ssecCompositeSHA256(t, u.partSHA256); done.ChecksumSHA256 != want {
-			t.Errorf("completion checksum %q, want the composite SHA-256 %q", done.ChecksumSHA256, want)
-		}
-		c.requireEncryptedAtRest(t, "sha256-correct-key", owner, data)
-	})
-	if t.Failed() {
-		return
-	}
-	experiment.Report(t, image, "", symptoms)
 }

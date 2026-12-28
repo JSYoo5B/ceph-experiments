@@ -34,7 +34,7 @@ func TestJudgeOnlyPart(t *testing.T) {
 	good := spRead{Method: http.MethodGet, Part: 1, Deadline: 30 * time.Second, Status: http.StatusPartialContent, Length: size, PartsCount: "1", BodyMatches: true}
 	with := func(change func(*spRead)) spRead { r := good; change(&r); return r }
 	lost := spRead{Method: http.MethodGet, Part: 1, Deadline: 30 * time.Second, TimedOut: true, Phase: spSent}
-	const lostText = "observed defect: GET partNumber=1 not ended within 30s (the request was written to a connection and no response header arrived), and the gateway process is the one that ran before the request. The cause is not established: "
+	const lostText = "GET partNumber=1 not ended within 30s (the request was written to a connection and no response header arrived), and the gateway process is the one that ran before the request. The cause is not established: "
 	// One core for three seconds at 100 ticks a second is 300 ticks.
 	stalled := func(start2 uint64, ticks uint64) *spStall {
 		return &spStall{Before: spProcess{Start: 7, CPU: 100}, First: spProcess{Start: 7, CPU: 3100},
@@ -43,7 +43,9 @@ func TestJudgeOnlyPart(t *testing.T) {
 	for name, test := range map[string]struct {
 		read  spRead
 		stall *spStall
-		want  string
+		// want is the start of the symptom, or of the error if it begins
+		// with "another fault".
+		want string
 	}{
 		"206 part":          {good, nil, ""},
 		"200 part":          {with(func(r *spRead) { r.Status = http.StatusOK }), nil, ""},
@@ -57,7 +59,7 @@ func TestJudgeOnlyPart(t *testing.T) {
 		"sent, no tick rate":       {lost, &spStall{Second: spProcess{CPU: 300}, Window: 3 * time.Second}, lostText},
 		// So does one whose header arrived; the status received is kept.
 		"header, stalled body": {with(func(r *spRead) { r.TimedOut, r.Phase, r.BodyBytes, r.BodyMatches = true, spBody, 3, false }), stalled(7, 6),
-			"observed defect: GET partNumber=1 not ended within 30s (the response header arrived and the body did not end): status=206 content-length=65536 parts-count=\"1\" body-bytes-read=3, and the gateway process"},
+			"GET partNumber=1 not ended within 30s (the response header arrived and the body did not end): status=206 content-length=65536 parts-count=\"1\" body-bytes-read=3, and the gateway process"},
 		// A request that the client never wrote shows nothing about the
 		// gateway, however the gateway looks.
 		"unsent, idle gateway":  {with(func(r *spRead) { *r = lost; r.Phase = spUnsent }), stalled(7, 6), "another fault: GET partNumber=1 not ended within 30s (the request was not written to a connection). Nothing shows that the request reached the gateway"},
@@ -65,13 +67,13 @@ func TestJudgeOnlyPart(t *testing.T) {
 		"unsent, not inspected": {with(func(r *spRead) { *r = lost; r.Phase = spUnsent }), nil, "another fault: "},
 		"no phase recorded":     {with(func(r *spRead) { *r = lost; r.Phase = "" }), stalled(7, 300), "another fault: "},
 		// Wrong answers.
-		"part count 0":         {with(func(r *spRead) { r.PartsCount = "0" }), nil, "observed defect: the only part of the upload is answered with a part count"},
-		"no part count":        {with(func(r *spRead) { r.PartsCount = "" }), nil, "observed defect: "},
-		"part count of two":    {with(func(r *spRead) { r.PartsCount = "2" }), nil, "observed defect: "},
-		"invalid part":         {spRead{Method: http.MethodGet, Part: 1, Status: http.StatusBadRequest, Length: 238, Code: "InvalidPart"}, nil, "observed defect: the only part of the upload is not answered"},
-		"another length":       {with(func(r *spRead) { r.Length = size - 1 }), nil, "observed defect: "},
-		"other bytes":          {with(func(r *spRead) { r.BodyMatches = false }), nil, "observed defect: "},
-		"head, another length": {with(func(r *spRead) { r.Method, r.BodyMatches, r.Length = http.MethodHead, false, 0 }), nil, "observed defect: "},
+		"part count 0":         {with(func(r *spRead) { r.PartsCount = "0" }), nil, "the only part of the upload is answered with a part count"},
+		"no part count":        {with(func(r *spRead) { r.PartsCount = "" }), nil, "the only part of the upload is "},
+		"part count of two":    {with(func(r *spRead) { r.PartsCount = "2" }), nil, "the only part of the upload is "},
+		"invalid part":         {spRead{Method: http.MethodGet, Part: 1, Status: http.StatusBadRequest, Length: 238, Code: "InvalidPart"}, nil, "the only part of the upload is not answered"},
+		"another length":       {with(func(r *spRead) { r.Length = size - 1 }), nil, "the only part of the upload is "},
+		"other bytes":          {with(func(r *spRead) { r.BodyMatches = false }), nil, "the only part of the upload is "},
+		"head, another length": {with(func(r *spRead) { r.Method, r.BodyMatches, r.Length = http.MethodHead, false, 0 }), nil, "the only part of the upload is "},
 		// The gateway that should have answered cannot be named.
 		"sent, not inspected": {lost, nil, "another fault: "},
 		"sent, new process":   {lost, stalled(8, 300), "another fault: "},
@@ -80,9 +82,57 @@ func TestJudgeOnlyPart(t *testing.T) {
 		"not sent":           {spRead{Method: http.MethodHead, Part: 1, NotSent: "the GET did not end"}, nil, "another fault: HEAD partNumber=1 not sent: the GET did not end"},
 		"connection refused": {spRead{Method: http.MethodGet, Part: 1, Err: "connection refused"}, nil, "another fault: "},
 	} {
-		got := judgeOnlyPart(test.read, size, test.stall)
+		got, err := judgeOnlyPart(test.read, size, test.stall)
+		if fault := strings.HasPrefix(test.want, "another fault"); fault != (err != nil) || fault && got != "" {
+			t.Errorf("%s: symptom %q, error %v, want prefix %q", name, got, err, test.want)
+			continue
+		}
+		if err != nil {
+			got = err.Error()
+		}
 		if test.want == "" && got != "" || test.want != "" && !strings.HasPrefix(got, test.want) {
 			t.Errorf("%s: %q, want prefix %q", name, got, test.want)
+		}
+	}
+}
+
+// TestJudge combines the reads of objects. TestJudgeOnlyPart and
+// TestJudgeControls cover the single reads.
+func TestJudge(t *testing.T) {
+	const size = 64 << 10
+	get := partRead{spRead: spRead{Method: http.MethodGet, Part: 1, Status: http.StatusPartialContent, Length: size, PartsCount: "1", BodyMatches: true}}
+	head := partRead{spRead: spRead{Method: http.MethodHead, Part: 1, Status: http.StatusPartialContent, Length: size, PartsCount: "1"}}
+	wrong := head
+	wrong.PartsCount = "0"
+	lost := partRead{spRead: spRead{Method: http.MethodGet, Part: 1, TimedOut: true, Phase: spSent}, Stall: &spStall{Window: 3 * time.Second}}
+	unsent := lost
+	unsent.Phase = spUnsent
+	refused := &spRead{Method: http.MethodGet, Part: 2, Status: http.StatusBadRequest, Code: "InvalidPart"}
+	answered := &spRead{Method: http.MethodGet, Part: 2, Status: http.StatusPartialContent, Length: 1}
+	object := func(beyond *spRead, reads ...partRead) objectReads {
+		return objectReads{Name: "object", Size: size, Part: reads, Beyond: beyond}
+	}
+	good := object(refused, get, head)
+	for name, test := range map[string]struct {
+		objects  []objectReads
+		symptoms int
+		fault    string
+	}{
+		"every part answered":              {[]objectReads{good, good}, 0, ""},
+		"one wrong part count":             {[]objectReads{good, object(refused, get, wrong)}, 1, ""},
+		"no answer of either object":       {[]objectReads{object(nil, lost), object(nil, lost)}, 2, ""},
+		"no answer of one object":          {[]objectReads{object(nil, lost), good}, 1, ""},
+		"no answer beside a fault":         {[]objectReads{object(nil, lost), object(nil, unsent)}, 0, "another fault"},
+		"part 2 answered":                  {[]objectReads{object(answered, get, head)}, 0, "control failed"},
+		"part 2 answered beside a symptom": {[]objectReads{object(answered, get, wrong)}, 0, "control failed"},
+		"part 2 not read":                  {[]objectReads{object(nil, get, head)}, 0, "incomplete"},
+		"no HEAD":                          {[]objectReads{object(refused, get)}, 0, "incomplete"},
+		"no read":                          {[]objectReads{object(refused)}, 0, "incomplete"},
+		"no object":                        {nil, 0, "no object"},
+	} {
+		symptoms, err := judge(test.objects...)
+		if len(symptoms) != test.symptoms || (err != nil) != (test.fault != "") || err != nil && !strings.Contains(err.Error(), test.fault) {
+			t.Errorf("%s: symptoms %q, error %v, want %d symptoms, error %q", name, symptoms, err, test.symptoms, test.fault)
 		}
 	}
 }
@@ -106,8 +156,8 @@ func TestJudgeControls(t *testing.T) {
 		"not sent":          {spRead{Method: http.MethodGet, Part: 1, NotSent: "x"}, false},
 		"transport error":   {spRead{Method: http.MethodGet, Part: 1, Err: "reset"}, false},
 	} {
-		if got := judgeControlPart(test.read, size); (got == "") != test.ok || got != "" && !strings.HasPrefix(got, "control failed: ") {
-			t.Errorf("%s: %q, want ok %t", name, got, test.ok)
+		if err := judgeControlPart(test.read, size); (err == nil) != test.ok || err != nil && !strings.HasPrefix(err.Error(), "control failed: ") {
+			t.Errorf("%s: %v, want ok %t", name, err, test.ok)
 		}
 	}
 	refused := spRead{Method: http.MethodGet, Part: 2, Status: http.StatusBadRequest, Length: 238, Code: "InvalidPart"}
@@ -125,8 +175,8 @@ func TestJudgeControls(t *testing.T) {
 		"no answer":           {spRead{Method: http.MethodGet, Part: 2, TimedOut: true}, false},
 		"not sent":            {spRead{Method: http.MethodGet, Part: 2, NotSent: "x"}, false},
 	} {
-		if got := judgeBeyond(test.read); (got == "") != test.ok || got != "" && !strings.HasPrefix(got, "control failed: ") {
-			t.Errorf("%s: %q, want ok %t", name, got, test.ok)
+		if err := judgeBeyond(test.read); (err == nil) != test.ok || err != nil && !strings.HasPrefix(err.Error(), "control failed: ") {
+			t.Errorf("%s: %v, want ok %t", name, err, test.ok)
 		}
 	}
 }

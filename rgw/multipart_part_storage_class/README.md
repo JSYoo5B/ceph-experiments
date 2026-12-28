@@ -19,8 +19,7 @@ provide an unaffected control.
 
 Run `./experiment run rgw/multipart_part_storage_class` from
 the repository root on a Docker host. Each image gets its own cluster.
-Cleanup aborts unfinished uploads, deletes the objects and buckets and
-discards the cluster with its extra pool.
+Cleanup purges the buckets and discards the cluster with its extra pool.
 
 The test adds COLD on its own pool, restarts RGW and verifies the zone
 mapping. It uploads the same two distinguishable parts (5 MiB and 64 KiB)

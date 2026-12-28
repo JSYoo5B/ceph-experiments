@@ -8,24 +8,34 @@ import (
 	"github.com/JSYoo5B/ceph-experiments/internal/harness"
 )
 
-// An absent or invalid first header cannot qualify the HTTP comparison.
-// The first XML ETag and stored bytes have already been verified by the caller.
-func replayETagVerdict(expected, replayXML string, firstHeaders, replayHeaders []string) ([]string, error) {
+// completion is where the answer to a CompleteMultipartUpload has the ETag.
+type completion struct {
+	XML     string
+	Headers []string
+}
+
+// judgeReplay returns a symptom for each place where the repeated completion
+// lost the ETag. The first one must have it in its XML. Without exactly one
+// correct ETag header in the first answer, only the XML decides.
+func judgeReplay(expected string, first, replay completion) ([]string, error) {
+	if first.XML != expected {
+		return nil, fmt.Errorf("first XML ETag %q, want %q", first.XML, expected)
+	}
 	var symptoms []string
-	switch replayXML {
+	switch replay.XML {
 	case expected:
 	case "", `""`:
 		symptoms = append(symptoms, "empty replay XML ETag")
 	default:
-		return nil, fmt.Errorf("unexpected replay XML ETag %q", replayXML)
+		return nil, fmt.Errorf("unexpected replay XML ETag %q", replay.XML)
 	}
-	if slices.Equal(firstHeaders, []string{expected}) {
+	if slices.Equal(first.Headers, []string{expected}) {
 		switch {
-		case slices.Equal(replayHeaders, firstHeaders):
-		case len(replayHeaders) == 0 || slices.Equal(replayHeaders, []string{""}) || slices.Equal(replayHeaders, []string{`""`}):
+		case slices.Equal(replay.Headers, first.Headers):
+		case len(replay.Headers) == 0 || slices.Equal(replay.Headers, []string{""}) || slices.Equal(replay.Headers, []string{`""`}):
 			symptoms = append(symptoms, "missing or empty replay HTTP ETag")
 		default:
-			return nil, fmt.Errorf("unexpected replay HTTP ETag %q, want %q", replayHeaders, expected)
+			return nil, fmt.Errorf("unexpected replay HTTP ETag %q, want %q", replay.Headers, expected)
 		}
 	}
 	return symptoms, nil

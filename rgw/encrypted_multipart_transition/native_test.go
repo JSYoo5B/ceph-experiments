@@ -2,23 +2,16 @@ package encrypted_multipart_transition_test
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
-	"encoding/xml"
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-experiments/internal/experiment"
 	"github.com/JSYoo5B/ceph-experiments/internal/harness"
-	"github.com/JSYoo5B/ceph-testcontainers-go/ceph"
-	"github.com/JSYoo5B/ceph-testcontainers-go/override"
-	"github.com/JSYoo5B/ceph-testcontainers-go/rgw"
 )
 
 const (
@@ -38,26 +31,93 @@ const (
 	etPartLengthsAttr = "user.rgw.crypt.part-lengths"
 )
 
-// The objects of the case. The lifecycle rule selects the prefix move/.
-const (
-	etSubject      = "/move/encrypted"
-	etPlainControl = "/move/plain"
-	etKeptControl  = "/keep/encrypted"
-)
+// TestRGWEncryptedMultipartTransition reports whether an SSE-C multipart object
+// still decrypts to its plaintext after lifecycle moved it to another pool.
+func TestRGWEncryptedMultipartTransition(t *testing.T) {
+	// Given a COLD class on its own pool and three objects of the same two
+	// parts in STANDARD that read back exactly: an encrypted and a plaintext
+	// one under move/, and an encrypted one under keep/.
+	lab := harness.Start(t)
+	lab.AddColdPlacement(etColdPool, "")
+	lab.OwnBuckets(etBucket)
+	c := newTransitionCase(t, lab)
+	moved := c.store(t, "/move/encrypted", c.sse)
+	plainControl := c.store(t, "/move/plain", http.Header{})
+	keptControl := c.store(t, "/keep/encrypted", c.sse)
+
+	// When a lifecycle pass moves the objects under move/ to COLD. Both
+	// controls still read back exactly.
+	c.transitionToCold(t, "move/")
+	c.requireClass(t, etColdClass, moved, plainControl)
+	c.requireClass(t, "STANDARD", keptControl)
+	c.requireExact(t, "after", plainControl)
+	c.requireExact(t, "after", keptControl)
+
+	// Then an affected version returns other bytes for the moved encrypted
+	// object, in full or across the part boundary, and a fixed one the
+	// plaintext.
+	lab.Report(judgeTransition(c.readObject(t, "after", moved)...))
+}
 
 type etCase struct {
-	ctx     context.Context
-	gateway *rgw.Gateway
-	client  harness.S3Client
-	whole   []byte
-	parts   [][]byte
+	lab *harness.Lab
+	// sse are the headers of the customer key.
+	sse   http.Header
+	whole []byte
+	parts [][]byte
+}
+
+// etObject is an object with the encryption headers of all its requests.
+type etObject struct {
+	path    string
+	headers http.Header
+}
+
+func newTransitionCase(t *testing.T, lab *harness.Lab) *etCase {
+	t.Helper()
+	parts := [][]byte{bytes.Repeat([]byte("abc123XY"), (etFirstPart+7)/8)[:etFirstPart], bytes.Repeat([]byte("different"), 9000)}
+	t.Logf("RGW_ET layout parts=%d,%d boundary=%d range=%d-%d", len(parts[0]), len(parts[1]), etFirstPart, etFirstPart-etBeforeBoundary, etFirstPart+etAfterBoundary)
+	return &etCase{lab: lab, sse: harness.NewSSECKey(t).Headers(), parts: parts, whole: bytes.Join(parts, nil)}
+}
+
+// store uploads the parts to path and requires that the object is in STANDARD
+// with the encryption of headers and reads back exactly.
+func (c *etCase) store(t *testing.T, path string, headers http.Header) etObject {
+	t.Helper()
+	object := etObject{path, headers}
+	c.upload(t, path, headers)
+	c.requireHead(t, "before", object, "STANDARD")
+	c.requireExact(t, "before", object)
+	c.logStat(t, "before", path)
+	return object
+}
+
+// transitionToCold installs a rule that moves the objects under prefix after a
+// day and runs one lifecycle pass. ceph.conf shortens a day to two seconds and
+// disables the passes in the background.
+func (c *etCase) transitionToCold(t *testing.T, prefix string) {
+	t.Helper()
+	rule := []byte(`<LifecycleConfiguration><Rule><ID>move</ID><Prefix>` + prefix + `</Prefix><Status>Enabled</Status><Transition><Days>1</Days><StorageClass>` + etColdClass + `</StorageClass></Transition></Rule></LifecycleConfiguration>`)
+	harness.S3Require(t, c.request(t, http.MethodPut, "?lifecycle", rule, nil), http.StatusOK)
+	// Age the objects beyond a full debug day before the pass.
+	time.Sleep(4 * time.Second)
+	harness.RGWAdmin(t, c.lab.Ctx, c.lab.Gateway, "lc", "process", "--bucket", etBucket)
+}
+
+// requireClass requires the storage class of objects after the pass.
+func (c *etCase) requireClass(t *testing.T, class string, objects ...etObject) {
+	t.Helper()
+	for _, object := range objects {
+		c.requireHead(t, "after", object, class)
+		c.logStat(t, "after", object.path)
+	}
 }
 
 // request sends one signed request with headers and returns its answer.
 // The body is read in full; a transport failure stops the test.
 func (c *etCase) request(t *testing.T, method, path string, payload []byte, headers http.Header) harness.S3Response {
 	t.Helper()
-	return harness.S3Do(t, c.ctx, c.client, "s3", method, "/"+etBucket+path, payload, headers)
+	return harness.S3Do(t, c.lab.Ctx, c.lab.S3, "s3", method, "/"+etBucket+path, payload, headers)
 }
 
 // get sends one GET of the object with headers and records the answer
@@ -65,15 +125,15 @@ func (c *etCase) request(t *testing.T, method, path string, payload []byte, head
 // fails while it decrypts can cut the body off after the headers.
 func (c *etCase) get(t *testing.T, kind, path string, headers http.Header, want etWant) etRead {
 	t.Helper()
-	request, err := http.NewRequestWithContext(c.ctx, http.MethodGet, c.client.Endpoint+"/"+etBucket+path, nil)
+	request, err := http.NewRequestWithContext(c.lab.Ctx, http.MethodGet, c.lab.S3.Endpoint+"/"+etBucket+path, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for key, values := range headers {
 		request.Header[key] = slices.Clone(values)
 	}
-	harness.S3Sign(request, c.client, nil, time.Now().UTC(), "s3")
-	response, err := c.client.HTTP.Do(request)
+	harness.S3Sign(request, c.lab.S3, nil, time.Now().UTC(), "s3")
+	response, err := c.lab.S3.HTTP.Do(request)
 	if err != nil {
 		return observe(kind, want, 0, "", nil, err)
 	}
@@ -82,44 +142,40 @@ func (c *etCase) get(t *testing.T, kind, path string, headers http.Header, want 
 	return observe(kind, want, response.StatusCode, response.Header.Get("Content-Range"), body, err)
 }
 
-type etReading struct {
-	got  etRead
-	want etWant
-}
-
 // readObject observes a full GET and a ranged GET across the part boundary.
-func (c *etCase) readObject(t *testing.T, stage, path string, headers http.Header) []etReading {
+func (c *etCase) readObject(t *testing.T, stage string, object etObject) []etReading {
 	t.Helper()
 	first, last := etFirstPart-etBeforeBoundary, etFirstPart+etAfterBoundary
-	ranged := headers.Clone()
+	ranged := object.headers.Clone()
 	ranged.Set("Range", fmt.Sprintf("bytes=%d-%d", first, last))
 	var readings []etReading
 	for _, read := range []struct {
 		kind    string
 		headers http.Header
 		want    etWant
-	}{{"full", headers, fullWant(c.whole)}, {"range", ranged, rangeWant(c.whole, first, last)}} {
-		got := c.get(t, read.kind, path, read.headers, read.want)
-		t.Logf("RGW_ET %s %s %s exact=%t", stage, path, got, got.exact(read.want))
-		readings = append(readings, etReading{got: got, want: read.want})
+	}{{"full", object.headers, fullWant(c.whole)}, {"range", ranged, rangeWant(c.whole, first, last)}} {
+		got := c.get(t, read.kind, object.path, read.headers, read.want)
+		t.Logf("RGW_ET %s %s %s exact=%t", stage, object.path, got, got.exact(read.want))
+		readings = append(readings, etReading{path: object.path, got: got, want: read.want})
 	}
 	return readings
 }
 
 // requireExact fails the test unless every control read is exact.
-func (c *etCase) requireExact(t *testing.T, stage, path string, headers http.Header) {
+func (c *etCase) requireExact(t *testing.T, stage string, object etObject) {
 	t.Helper()
-	for _, read := range c.readObject(t, stage, path, headers) {
+	for _, read := range c.readObject(t, stage, object) {
 		if !read.got.exact(read.want) {
-			t.Fatalf("control failed %s: %s %s", stage, path, read.got)
+			t.Fatalf("control failed %s: %s %s", stage, object.path, read.got)
 		}
 	}
 }
 
 // requireHead fails the test unless HEAD reports the storage class and the
 // encryption mode the object was written with.
-func (c *etCase) requireHead(t *testing.T, stage, path, class string, headers http.Header) {
+func (c *etCase) requireHead(t *testing.T, stage string, object etObject, class string) {
 	t.Helper()
+	path, headers := object.path, object.headers
 	head := c.request(t, http.MethodHead, path, nil, headers)
 	harness.S3Require(t, head, http.StatusOK)
 	got := head.Headers.Get("X-Amz-Storage-Class")
@@ -138,36 +194,15 @@ func (c *etCase) requireHead(t *testing.T, stage, path, class string, headers ht
 // on every request.
 func (c *etCase) upload(t *testing.T, path string, headers http.Header) {
 	t.Helper()
-	started := c.request(t, http.MethodPost, path+"?uploads", nil, headers)
-	harness.S3Require(t, started, http.StatusOK)
-	var start struct {
-		ID string `xml:"UploadId"`
+	const algorithm = "X-Amz-Server-Side-Encryption-Customer-Algorithm"
+	u := harness.S3StartUpload(t, c.lab.Ctx, c.lab.S3, "/"+etBucket+path, headers)
+	if got := u.Started.Headers.Get(algorithm); got != headers.Get(algorithm) {
+		t.Fatalf("condition not established: initiation of %s returned SSE-C %q", path, got)
 	}
-	if err := xml.Unmarshal(started.Body, &start); err != nil || start.ID == "" {
-		t.Fatalf("%s: missing upload ID: %v", path, err)
+	for _, part := range c.parts {
+		u.Part(t, part, headers)
 	}
-	if started.Headers.Get("X-Amz-Server-Side-Encryption-Customer-Algorithm") != headers.Get("X-Amz-Server-Side-Encryption-Customer-Algorithm") {
-		t.Fatalf("condition not established: initiation of %s returned SSE-C %q", path, started.Headers.Get("X-Amz-Server-Side-Encryption-Customer-Algorithm"))
-	}
-	query := "?uploadId=" + url.QueryEscape(start.ID)
-	var complete strings.Builder
-	complete.WriteString("<CompleteMultipartUpload>")
-	for i, part := range c.parts {
-		r := c.request(t, http.MethodPut, path+query+fmt.Sprintf("&partNumber=%d", i+1), part, headers)
-		harness.S3Require(t, r, http.StatusOK)
-		tag := r.Headers.Get("ETag")
-		if tag == "" {
-			t.Fatalf("%s: part %d missing ETag", path, i+1)
-		}
-		fmt.Fprintf(&complete, "<Part><PartNumber>%d</PartNumber><ETag>%s</ETag></Part>", i+1, tag)
-	}
-	complete.WriteString("</CompleteMultipartUpload>")
-	done := c.request(t, http.MethodPost, path+query, []byte(complete.String()), headers)
-	harness.S3Require(t, done, http.StatusOK)
-	result, err := harness.S3ClassifyResultBody(done.Body, "CompleteMultipartUploadResult")
-	if err != nil || result.Error {
-		t.Fatalf("%s: completion result %+v: %v", path, result, err)
-	}
+	u.Complete(t, headers)
 }
 
 // logStat logs whether the object carries the part-lengths crypt
@@ -178,99 +213,11 @@ func (c *etCase) logStat(t *testing.T, stage, path string) {
 	var stat struct {
 		Attrs map[string]json.RawMessage `json:"attrs"`
 	}
-	raw := harness.RGWAdmin(t, c.ctx, c.gateway, "object", "stat", "--bucket", etBucket, "--object", strings.TrimPrefix(path, "/"))
+	raw := harness.RGWAdmin(t, c.lab.Ctx, c.lab.Gateway, "object", "stat", "--bucket", etBucket, "--object", strings.TrimPrefix(path, "/"))
 	if err := json.Unmarshal(raw, &stat); err != nil {
 		t.Logf("RGW_ET %s %s stat unreadable: %v", stage, path, err)
 		return
 	}
 	_, parts := stat.Attrs[etPartLengthsAttr]
 	t.Logf("RGW_ET %s %s stat %s=%t", stage, path, etPartLengthsAttr, parts)
-}
-
-func TestRGWEncryptedMultipartTransition(t *testing.T) {
-	image := experiment.Image(t)
-	ctx, cancel := context.WithTimeout(t.Context(), 6*time.Minute)
-	defer cancel()
-
-	// Given: one gateway with a COLD storage class on its own pool and three
-	// two-part objects of the same layout, uploaded over HTTPS. The subject
-	// and the plaintext control are under move/; the encrypted control is
-	// not.
-	cluster, _ := harness.NewSingleImageCluster(t, ceph.Run, image, ceph.WithClusterConfig(ceph.ClusterConfig{}.WithOSDCount(1)))
-	for _, setting := range []ceph.ConfigSetting{
-		{Section: "client.admin", Name: "rgw_enable_lc_threads", Value: "false"},
-		{Section: "client.admin", Name: "rgw_lc_debug_interval", Value: "2"},
-	} {
-		if _, err := override.SetConfig(ctx, cluster, setting); err != nil {
-			t.Fatal(err)
-		}
-	}
-	material, roots := harness.TLSCertificate(t)
-	gateway, err := rgw.Start(ctx, cluster, rgw.Config{TLS: material})
-	if err != nil {
-		t.Fatal(err)
-	}
-	harness.RGWColdPlacement(t, ctx, cluster, gateway, etColdPool, "")
-	sse := harness.NewSSECKey(t).Headers()
-	parts := [][]byte{bytes.Repeat([]byte("abc123XY"), (etFirstPart+7)/8)[:etFirstPart], bytes.Repeat([]byte("different"), 9000)}
-	c := &etCase{
-		ctx:     ctx,
-		gateway: gateway,
-		client:  harness.RGWTLSClient(t, ctx, gateway, roots),
-		parts:   parts,
-		whole:   bytes.Join(parts, nil),
-	}
-	if err := harness.S3OwnBuckets(t, harness.S3BucketCreator(t, ctx, c.client), func(created []string) {
-		clean, stop := context.WithTimeout(context.Background(), 30*time.Second)
-		defer stop()
-		for _, bucket := range created {
-			if _, err := gateway.Admin(clean, "bucket", "rm", "--bucket", strings.TrimPrefix(bucket, "/"), "--purge-objects"); err != nil {
-				t.Errorf("RGW_ET cleanup failed: %v", err)
-			}
-		}
-	}, etBucket); err != nil {
-		t.Fatal(err)
-	}
-	objects := []struct {
-		path    string
-		headers http.Header
-	}{{etSubject, sse}, {etPlainControl, http.Header{}}, {etKeptControl, sse}}
-	for _, object := range objects {
-		c.upload(t, object.path, object.headers)
-		c.requireHead(t, "before", object.path, "STANDARD", object.headers)
-		c.requireExact(t, "before", object.path, object.headers)
-		c.logStat(t, "before", object.path)
-	}
-	t.Logf("RGW_ET layout parts=%d,%d boundary=%d range=%d-%d", len(parts[0]), len(parts[1]), etFirstPart, etFirstPart-etBeforeBoundary, etFirstPart+etAfterBoundary)
-
-	// When: a manual lifecycle pass moves the objects under move/ to COLD.
-	// Both must report COLD and the encrypted control STANDARD, and the two
-	// controls must still read back exactly.
-	rule := []byte(`<LifecycleConfiguration><Rule><ID>move</ID><Prefix>move/</Prefix><Status>Enabled</Status><Transition><Days>1</Days><StorageClass>` + etColdClass + `</StorageClass></Transition></Rule></LifecycleConfiguration>`)
-	harness.S3Require(t, c.request(t, http.MethodPut, "?lifecycle", rule, nil), http.StatusOK)
-	// Age the objects beyond a full two-second debug day before the pass.
-	time.Sleep(4 * time.Second)
-	harness.RGWAdmin(t, ctx, gateway, "lc", "process", "--bucket", etBucket)
-	c.requireHead(t, "after", etSubject, etColdClass, sse)
-	c.requireHead(t, "after", etPlainControl, etColdClass, http.Header{})
-	c.requireHead(t, "after", etKeptControl, "STANDARD", sse)
-	for _, object := range objects {
-		c.logStat(t, "after", object.path)
-	}
-	c.requireExact(t, "after", etPlainControl, http.Header{})
-	c.requireExact(t, "after", etKeptControl, sse)
-
-	// Then: the transitioned encrypted object must still return its
-	// plaintext, in full and across the part boundary.
-	var symptoms []string
-	for _, read := range c.readObject(t, "after", etSubject, sse) {
-		mismatch, err := judgeTransitionRead(read.got, read.want)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if mismatch {
-			symptoms = append(symptoms, fmt.Sprintf("%s %s", etSubject, read.got))
-		}
-	}
-	experiment.Report(t, image, "", symptoms)
 }
