@@ -656,6 +656,7 @@ func testFscryptPath(t *testing.T, ctx context.Context, c *fscryptCluster, path,
 	if !supported {
 		a.umount(t, ctx)
 		t.Logf("ceph-fuse %s has no fscrypt ioctls: errno %d on directory policy query", clientRelease, query.Errno)
+		experiment.Observe(t, path+": fscrypt ioctls", "absent")
 		return
 	}
 
@@ -821,6 +822,8 @@ func testFscryptPath(t *testing.T, ctx context.Context, c *fscryptCluster, path,
 	}
 
 	t.Logf("%s %s on %s: answers required=%t, policy for a never-added key errno %d, v2 policy, %d bytes verified, locked metadata %s, RADOS object %d bytes, %s, remount unlocked with original key, snapshot name visible=%t, %s", path, clientRelease, admission.Kernel, qualified, noKey.Errno, len(names.data), exposedMetadata, len(stored), retainedDescription, snapVisible, strings.Join(cleanup, ", "))
+	experiment.Observe(t, path+": fscrypt ioctls", "present")
+	experiment.Observe(t, path+": snapshot name without the key", map[bool]string{true: "plaintext", false: "encrypted"}[snapVisible])
 }
 
 func deref(p *int) any {

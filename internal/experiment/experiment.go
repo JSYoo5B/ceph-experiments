@@ -45,7 +45,7 @@ type Finding struct {
 	// Variant is the setup that the experiment ran in when it has several.
 	Variant  string   `json:"variant,omitempty"`
 	Result   Result   `json:"result"`
-	Image    string   `json:"image"`
+	Image    string   `json:"image,omitempty"`
 	Symptoms []string `json:"symptoms,omitempty"`
 }
 

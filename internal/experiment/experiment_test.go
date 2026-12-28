@@ -122,11 +122,24 @@ func TestLoadValidates(t *testing.T) {
 }
 
 // TestRepositoryExperiments requires a manual and a valid manifest in every
-// experiment directory.
+// experiment directory, and records that fit the manifest.
 func TestRepositoryExperiments(t *testing.T) {
 	const root = "../.."
-	if _, err := Open(root); err != nil {
+	cases, err := Open(root)
+	if err != nil {
 		t.Fatal(err)
+	}
+	for _, c := range cases {
+		records, err := LoadRecords(filepath.Join(root, c.ID, RecordsName))
+		if err != nil {
+			t.Error(err)
+		}
+		// Without a version, Check only looks for undeclared findings.
+		for _, r := range records {
+			for _, reason := range c.Check("", r.Findings) {
+				t.Errorf("%s of %s: %s", RecordsName, r.Time, reason)
+			}
+		}
 	}
 	for _, service := range []string{"cephfs", "mgr", "mon", "rbd", "rgw"} {
 		dirs, err := filepath.Glob(filepath.Join(root, service, "*"))
@@ -140,5 +153,28 @@ func TestRepositoryExperiments(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+func TestRecords(t *testing.T) {
+	path := filepath.Join(t.TempDir(), RecordsName)
+	if records, err := LoadRecords(path); err != nil || records != nil {
+		t.Fatalf("no file: %v, %v", records, err)
+	}
+	want := []Record{
+		{Time: "2026-01-02T03:04:05Z", Version: "19.2.0", Findings: []Finding{{Result: Reproduced, Symptoms: []string{"a\nb"}}}},
+		{Time: "2026-01-03T03:04:05Z", Image: "local", Observations: []Observation{{"key", "kept"}}},
+	}
+	for _, r := range want {
+		if err := r.Append(path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, err := LoadRecords(path); err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v, %v", got, err)
+	}
+	log := "    x_test.go:1: " + want[1].Observations[0].line() + "\nPASS\n"
+	if got, err := ParseObservations(log); err != nil || !reflect.DeepEqual(got, want[1].Observations) {
+		t.Fatalf("got %v, %v", got, err)
 	}
 }

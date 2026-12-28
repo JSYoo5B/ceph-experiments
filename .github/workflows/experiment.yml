@@ -27,8 +27,8 @@ jobs:
         env:
           ARGS: ${{ inputs.args }}
         run: |
-          read -ra args <<< "$ARGS"
-          go run ./cmd/experiment run -n "${args[@]}" > plan.txt
+          read -ra selection <<< "$ARGS"
+          go run ./cmd/experiment run -n "${selection[@]}" > plan.txt
           cat plan.txt
           echo "names=$(cut -d' ' -f1 plan.txt | uniq | jq -Rnc '[inputs]')" >> "$GITHUB_OUTPUT"
 
@@ -51,5 +51,17 @@ jobs:
           ARGS: ${{ inputs.args }}
           NAME: ${{ matrix.name }}
         run: |
-          read -ra args <<< "$ARGS"
-          go run ./cmd/experiment run -only "$NAME" "${args[@]}"
+          read -ra selection <<< "$ARGS"
+          go run ./cmd/experiment run -record -only "$NAME" "${selection[@]}"
+      - name: Name the records
+        if: always()
+        id: records
+        env:
+          NAME: ${{ matrix.name }}
+        run: echo "name=results-${NAME//\//-}" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: ${{ steps.records.outputs.name }}
+          path: ${{ matrix.name }}/results.jsonl
+          if-no-files-found: ignore

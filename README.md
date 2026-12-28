@@ -13,17 +13,13 @@ library. It has no releases and no stable API.
 
 | Path | Contents |
 | --- | --- |
-| `<service>/<case>/` | One experiment: its manual (`README.md`), its defects, tracker numbers and versions (`experiment.json`) and its test |
+| `<service>/<case>/` | One experiment: its manual (`README.md`), its defects, tracker numbers and versions (`experiment.json`), its recorded runs (`results.jsonl`) and its test |
 | `cmd/experiment` | The command that finds experiments and compares versions |
 | `internal/experiment` | The contract between a test and the runner: image selection, result lines, `experiment.json` and its index |
 | `internal/harness` | Fixture helpers that several experiments share |
 
 Clusters, gateways and clients come from
 [ceph-testcontainers-go](https://github.com/JSYoo5B/ceph-testcontainers-go).
-
-The repository holds what is needed to run an experiment and to understand it.
-The record of a run (measured results, attempts and interpretation) belongs to
-the experiment's issue.
 
 ## Finding an experiment
 
@@ -72,12 +68,33 @@ go run ./cmd/experiment run -image quay.io/ceph/ceph:v21.2.0 rgw/empty_sse_heade
 runner, the manifests and each experiment's judgement, and skips the native
 tests.
 
+### Recording results
+
+`run -record` appends each passing run to the experiment's `results.jsonl`: the
+result and symptoms of every defect, the image digest, the commit, the
+architecture, the kernel and the Docker version. It needs a commit without
+local changes. `report` prints what was recorded for each defect and version,
+with the same filters:
+
+```sh
+go run ./cmd/experiment run -record rgw/empty_sse_header
+go run ./cmd/experiment report -tracker 75480
+```
+
+`experiment.json` says what a version must give, and `results.jsonl` says what
+was seen. A version that has only records shows as `unknown`.
+
+### On GitHub
+
 The `Experiment` workflow takes the same arguments and gives each selected
 experiment its own runner:
 
 ```sh
 gh workflow run Experiment -f args='-service rbd -version 20.2.7'
 ```
+
+It records its runs. To keep them, download the `results-*` artifacts and append
+their new lines to the files in the repository.
 
 ## Reading a result
 

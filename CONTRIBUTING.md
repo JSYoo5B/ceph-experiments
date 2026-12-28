@@ -2,10 +2,8 @@
 
 ## Adding an experiment
 
-Open an issue for the experiment first. It holds the evidence: known affected
-and fixed versions, measured results and open questions. Then add
-`<service>/<case>/`, where the service is `cephfs`, `mgr`, `mon`,
-`rbd` or `rgw`, with three parts.
+Add `<service>/<case>/`, where the service is `cephfs`, `mgr`, `mon`, `rbd` or
+`rgw`, with a test, `experiment.json`, a manual and the recorded results.
 
 ### The test
 
@@ -24,7 +22,8 @@ and fixed versions, measured results and open questions. Then add
 - Remove everything the test creates, also after a failure.
 
 An experiment that records behavior without a known defect asserts the
-behavior and calls no `Report`.
+behavior and calls no `Report`. `experiment.Observe` records a behavior that
+can differ between versions.
 
 ### `experiment.json`
 
@@ -65,22 +64,28 @@ behavior and calls no `Report`.
 - An experiment without a known defect lists its versions in `observe` instead
   of `defects`.
 
+### `results.jsonl`
+
+`go run ./cmd/experiment run -record` writes this file. Commit the runs that the
+statuses in `experiment.json` rest on. Lines are only appended, never edited or
+removed, also when a later run disagrees. When a record contradicts a status,
+find out why before changing either.
+
 ### The manual
 
 `README.md` explains the defect and its mechanism, the versions it affects,
 the setup, trigger and controls, what each result means here, special host
 requirements and what is not covered. Describe the current experiment. Do not
-keep measured results, run times or history in it; they belong to the issue.
+keep measured results, run times or history in it; results belong to
+`results.jsonl`.
 
 ## Shared helpers
 
 A helper that one experiment uses stays in its directory. When a second one
 needs it, move it to `internal/harness`.
 
-Helpers that come from ceph-testcontainers-go keep the name they have there, so
-that its remaining experiments can be ported mechanically. Its `internal`
-packages cannot be imported: use the public API or port the part that is
-needed.
+The `internal` packages of ceph-testcontainers-go cannot be imported: use its
+public API or port the part that is needed.
 
 ## References to Ceph
 
@@ -98,5 +103,5 @@ go test ./...
 go mod tidy -diff
 ```
 
-Run the changed experiment on all its versions and put the printed table in the
-pull request, with the host architecture and the Docker version.
+Run a changed experiment on all its versions with `-record` and commit the
+records.

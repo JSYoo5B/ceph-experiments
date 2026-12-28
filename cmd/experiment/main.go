@@ -22,7 +22,8 @@ import (
 
 const usage = `usage:
   go run ./cmd/experiment list [-q] [filters] [NAME...]
-  go run ./cmd/experiment run [-n] [-only NAME] [filters] [-image IMAGE] [NAME...]
+  go run ./cmd/experiment run [-n] [-record] [-only NAME] [filters] [-image IMAGE] [NAME...]
+  go run ./cmd/experiment report [filters] [NAME...]
 
 NAME is an experiment as <service>/<case>. The filters narrow the selection:
   -service cephfs|mgr|mon|rbd|rgw
@@ -39,6 +40,10 @@ yet and prints their results without judging them, unless -status is given.
 -image runs any image in place of the versions, without judging it. -n prints
 the experiments and images without running them. -only NAME keeps one of the
 selected experiments, for running each on its own machine.
+
+-record appends every run that passed to the results.jsonl of its experiment,
+also when its result is not the required one. It needs a commit without local
+changes. report prints the recorded results of each defect and version.
 `
 
 func main() {
@@ -49,23 +54,25 @@ func main() {
 }
 
 func execute(args []string) error {
-	if len(args) == 0 || args[0] != "list" && args[0] != "run" {
+	if len(args) == 0 || !slices.Contains([]string{"list", "run", "report"}, args[0]) {
 		return errors.New(usage)
 	}
 	var filter experiment.Filter
 	var image, only string
-	var quiet, dry bool
+	var quiet, dry, record bool
 	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	flags.Usage = func() { fmt.Fprint(os.Stderr, usage) }
 	flags.StringVar(&filter.Service, "service", "", "")
 	flags.IntVar(&filter.Tracker, "tracker", 0, "")
 	flags.StringVar(&filter.Version, "version", "", "")
 	flags.StringVar((*string)(&filter.Status), "status", "", "")
-	if args[0] == "run" {
+	switch args[0] {
+	case "run":
 		flags.StringVar(&image, "image", "", "")
 		flags.BoolVar(&dry, "n", false, "")
 		flags.StringVar(&only, "only", "", "")
-	} else {
+		flags.BoolVar(&record, "record", false, "")
+	case "list":
 		flags.BoolVar(&quiet, "q", false, "")
 	}
 	if err := flags.Parse(args[1:]); err != nil {
@@ -83,8 +90,11 @@ func execute(args []string) error {
 			return fmt.Errorf("no experiment %q", name)
 		}
 	}
-	if args[0] == "list" {
+	switch args[0] {
+	case "list":
 		return list(os.Stdout, cases, filter, quiet)
+	case "report":
+		return report(os.Stdout, ".", cases, filter)
 	}
 	if filter.Service == "" && filter.Tracker == 0 && filter.Version == "" && filter.Status == "" && len(filter.Names) == 0 {
 		return errors.New(usage)
@@ -105,7 +115,14 @@ func execute(args []string) error {
 		}
 		return nil
 	}
-	return run(jobs)
+	if !record {
+		return run(jobs, nil)
+	}
+	host, err := inspectHost()
+	if err != nil {
+		return err
+	}
+	return run(jobs, host)
 }
 
 // list prints one line for each defect with the selected versions by status.
@@ -205,18 +222,25 @@ func plan(cases []experiment.Case, filter experiment.Filter, image string) []job
 	return jobs
 }
 
-func run(jobs []job) error {
+// run runs the jobs one after another and records them if host is given.
+func run(jobs []job, host *host) error {
 	rows := []string{"| Experiment | Image | Results | Verdict | Time |", "| --- | --- | --- | --- | --- |"}
 	failed := 0
 	for _, j := range jobs {
 		fmt.Printf("== %s on %s\n", j.ID, j.image)
 		start := time.Now()
 		log, testErr := goTest(j)
+		took := time.Since(start)
 		findings, reasons := judge(j, log, testErr)
+		if host != nil && passed(log, testErr) {
+			if err := host.record(j, start, took, findings, log); err != nil {
+				reasons = append(reasons, "not recorded: "+err.Error())
+			}
+		}
 		if len(reasons) > 0 {
 			failed++
 		}
-		rows = append(rows, row(j, findings, reasons, time.Since(start)))
+		rows = append(rows, row(j, findings, reasons, took))
 	}
 	fmt.Printf("\n%s\n", strings.Join(rows, "\n"))
 	if failed > 0 {
@@ -235,6 +259,11 @@ func goTest(j job) (string, error) {
 	cmd.Stderr = cmd.Stdout
 	err := cmd.Run()
 	return log.String(), err
+}
+
+// passed reports whether every condition of the run held.
+func passed(log string, testErr error) bool {
+	return testErr == nil && !strings.Contains(log, "--- SKIP:")
 }
 
 // judge returns the findings of one run and why it is not the required

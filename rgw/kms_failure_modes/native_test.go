@@ -135,10 +135,10 @@ func TestRGWKMSFailureModes(t *testing.T) {
 		}
 		if retained {
 			requireDeletable(t, keyState.Body)
-			t.Log("SSE-S3 bucket deletion configured the key but sent no delete; key retained")
+			experiment.Observe(t, "key after bucket deletion with permission", "retained, no delete sent")
 			removeOrphan(removed)
 		} else {
-			t.Log("SSE-S3 bucket deletion removed its own Transit key")
+			experiment.Observe(t, "key after bucket deletion with permission", "deleted")
 		}
 		f.Vault.Call(t, ctx, http.MethodGet, "/v1/tctransit/keys/"+RGWSSES3Control, nil, http.StatusOK)
 
@@ -171,6 +171,11 @@ func TestRGWKMSFailureModes(t *testing.T) {
 				t.Fatal(ctx.Err())
 			case <-time.After(min(time.Second, time.Until(until))):
 			}
+		}
+		if second.refused == 0 {
+			experiment.Observe(t, "key after bucket deletion without permission", "retained, no delete sent")
+		} else {
+			experiment.Observe(t, "key after bucket deletion without permission", "retained, delete refused")
 		}
 		removeOrphan(orphan)
 		f.Vault.Call(t, ctx, http.MethodGet, "/v1/tctransit/keys/"+RGWSSES3Control, nil, http.StatusOK)
