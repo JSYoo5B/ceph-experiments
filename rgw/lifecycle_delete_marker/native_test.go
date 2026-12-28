@@ -81,6 +81,8 @@ func TestRGWLifecycleDeleteMarker(t *testing.T) {
 		t.Fatal(err)
 	}
 	inventory([]version{ineligible}, []version{held, current})
+	experiment.Observe(t, "delete marker without other versions", "removed")
+	experiment.Observe(t, "delete marker above a data version", "kept")
 }
 
 type version struct {

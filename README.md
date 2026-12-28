@@ -3,17 +3,22 @@
 Reproducible experiments for Ceph bugs, behavioral differences, and fix
 verification across releases.
 
-An experiment reproduces one upstream defect on a real Ceph cluster and shows
-where it starts and ends: it runs the same test on a version from **before**
-the defect, on an **affected** version and on a **fixed** one, and checks that
-only the affected version reproduces it. This repository is a workbench, not a
-library. It has no releases and no stable API.
+An experiment runs the same test on a real Ceph cluster of several versions.
+There are two kinds:
+
+| Kind | Question | Result |
+| --- | --- | --- |
+| Defect | Which versions have this defect? It runs on a version from **before** the defect, an **affected** one and a **fixed** one. | `REPRODUCED` or `NOT_REPRODUCED`, compared with what the version must give |
+| Observation | How does this version behave? No version is wrong for behaving differently. | The observed behavior, compared with the recorded one |
+
+[EXPERIMENTS.md](EXPERIMENTS.md) lists them. This repository is a workbench, not
+a library. It has no releases and no stable API.
 
 ## Layout
 
 | Path | Contents |
 | --- | --- |
-| `<service>/<case>/` | One experiment: its manual (`README.md`), its defects, tracker numbers and versions (`experiment.json`), its recorded runs (`results.jsonl`) and its test |
+| `<service>/<case>/` | One experiment: its manual (`README.md`), its defects or observed versions with their tracker numbers (`experiment.json`), its recorded runs (`results.jsonl`) and its test |
 | `cmd/experiment` | The command that finds experiments and compares versions |
 | `internal/experiment` | The contract between a test and the runner: image selection, result lines, `experiment.json` and its index |
 | `internal/harness` | Fixture helpers that several experiments share |
@@ -30,6 +35,7 @@ versions it was run on. `list` selects by any of them:
 go run ./cmd/experiment list -tracker 75480
 go run ./cmd/experiment list -version 20.2.6 -status affected
 go run ./cmd/experiment list -service rbd
+go run ./cmd/experiment list -kind observation
 ```
 
 One defect can have several tracker numbers, such as one for each backport, and
@@ -47,8 +53,10 @@ go run ./cmd/experiment run rgw/empty_sse_header
 ```
 
 `run` goes through every version in `experiment.json`, prints a Markdown table
-and exits with an error unless every version gave its required result. It takes
-the same filters as `list`:
+and exits with an error unless every defect gave its required result. An
+observation is compared with the last record of the same version or, without
+one, of the closest earlier version, and a difference does not fail the run.
+`run` takes the same filters as `list`:
 
 ```sh
 go run ./cmd/experiment run -status fixed rgw/empty_sse_header
@@ -71,7 +79,7 @@ tests.
 ### Recording results
 
 `run -record` appends each passing run to the experiment's `results.jsonl`: the
-result and symptoms of every defect, the image digest, the commit, the
+result and symptoms of every defect or the observations, the image digest, the commit, the
 architecture, the kernel and the Docker version. It needs a commit without
 local changes. `report` prints what was recorded for each defect and version,
 with the same filters:
@@ -82,7 +90,7 @@ go run ./cmd/experiment report -tracker 75480
 ```
 
 `experiment.json` says what a version must give, and `results.jsonl` says what
-was seen. A version that has only records shows as `unknown`.
+was seen. For a defect, a version that has only records shows as `unknown`.
 
 ### On GitHub
 
@@ -102,7 +110,8 @@ their new lines to the files in the repository.
 | --- | --- |
 | `REPRODUCED` | Every condition and control held, and the documented symptom occurred. |
 | `NOT_REPRODUCED` | Every condition and control held, and the symptom did not occur. |
-| The test fails | A condition, control or trigger did not hold. The run says nothing about the defect. |
+| An observation, such as `key after bucket deletion: retained` | Every condition and control held, and the version behaved like this. |
+| The test fails | A condition, control or trigger did not hold. The run says nothing about the version. |
 
 The test passes for either result. Whether a result is right depends on the
 version, so the runner decides it from `experiment.json`.

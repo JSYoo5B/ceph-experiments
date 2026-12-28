@@ -52,11 +52,7 @@ func output(name string, args ...string) (string, error) {
 	return strings.TrimSpace(string(out)), nil
 }
 
-func (h *host) record(j job, start time.Time, took time.Duration, findings []experiment.Finding, log string) error {
-	observations, err := experiment.ParseObservations(log)
-	if err != nil {
-		return err
-	}
+func (h *host) record(j job, start time.Time, took time.Duration, findings []experiment.Finding, observations []experiment.Observation) error {
 	digests, err := output("docker", "image", "inspect", "-f", "{{range .RepoDigests}}{{println .}}{{end}}", j.image)
 	if err != nil {
 		return err
@@ -71,7 +67,11 @@ func (h *host) record(j job, start time.Time, took time.Duration, findings []exp
 		Time: start.UTC().Format(time.RFC3339), Version: j.version, Image: j.image, Digest: digest(digests, j.image),
 		Commit: h.commit, Arch: h.arch, Kernel: h.kernel, Docker: h.docker, Seconds: int(took.Round(time.Second).Seconds()),
 		Findings: stripped, Observations: observations,
-	}.Append(filepath.Join(filepath.FromSlash(j.ID), experiment.RecordsName))
+	}.Append(recordsPath(".", j.ID))
+}
+
+func recordsPath(root, id string) string {
+	return filepath.Join(root, filepath.FromSlash(id), experiment.RecordsName)
 }
 
 // digest returns the digest that image has in its own repository, given the
@@ -89,13 +89,17 @@ func digest(lines, image string) string {
 	return ""
 }
 
-// report prints what was recorded for each selected defect and version, and
-// for versions that only the records know.
+// report prints what was recorded for each selected version of a defect or an
+// observation, and for versions that only the records know.
 func report(w io.Writer, root string, cases []experiment.Case, filter experiment.Filter) error {
-	rows := []string{"| Experiment | Tracker | Version | Status | Recorded | Runs | Last run |", "| --- | --- | --- | --- | --- | --- | --- |"}
-	header := len(rows)
-	for _, c := range cases {
-		records, err := experiment.LoadRecords(filepath.Join(root, filepath.FromSlash(c.ID), experiment.RecordsName))
+	headers := map[experiment.Kind]string{
+		experiment.KindDefect:      "| Defect | Tracker | Version | Status | Recorded | Runs | Last run |\n| --- | --- | --- | --- | --- | --- | --- |",
+		experiment.KindObservation: "| Observation | Tracker | Version | Recorded | Runs | Last run |\n| --- | --- | --- | --- | --- | --- |",
+	}
+	var out []string
+	var last experiment.Kind
+	for _, c := range byKind(cases) {
+		records, err := experiment.LoadRecords(recordsPath(root, c.ID))
 		if err != nil {
 			return err
 		}
@@ -103,20 +107,31 @@ func report(w io.Writer, root string, cases []experiment.Case, filter experiment
 		if filter.Status == "" {
 			selected = append(selected, unlisted(c, filter, records)...)
 		}
+		if len(selected) > 0 && c.Kind() != last {
+			if last != "" {
+				out = append(out, "")
+			}
+			last = c.Kind()
+			out = append(out, headers[last])
+		}
 		for _, r := range selected {
-			results, runs, last := summarize(r, records)
-			rows = append(rows, fmt.Sprintf("| `%s` | %s | %s | %s | %s | %d | %s |", r.Name(), trackers(r.Refs), r.Version, r.Status, results, runs, last))
+			status := ""
+			if r.Kind == experiment.KindDefect {
+				status = string(r.Status) + " | "
+			}
+			results, runs, date := summarize(r, records)
+			out = append(out, fmt.Sprintf("| `%s` | %s | %s | %s%s | %d | %s |", r.Name(), trackers(r.Refs), r.Version, status, results, runs, date))
 		}
 	}
-	if len(rows) == header {
+	if len(out) == 0 {
 		return errors.New("nothing matches")
 	}
-	_, err := fmt.Fprintln(w, strings.Join(rows, "\n"))
+	_, err := fmt.Fprintln(w, strings.Join(out, "\n"))
 	return err
 }
 
-// unlisted returns rows for versions that decided a selected defect but have no
-// status in the manifest.
+// unlisted returns rows for recorded versions that the manifest does not list for
+// a selected defect or observation.
 func unlisted(c experiment.Case, filter experiment.Filter, records []experiment.Record) []experiment.Row {
 	version := filter.Version
 	filter.Version = ""
@@ -139,7 +154,10 @@ func unlisted(c experiment.Case, filter experiment.Filter, records []experiment.
 			}
 			seen[key] = true
 			row := known[defect]
-			row.Version, row.Status = record.Version, "unknown"
+			row.Version = record.Version
+			if row.Kind == experiment.KindDefect {
+				row.Status = "unknown"
+			}
 			if _, runs, _ := summarize(row, records); runs > 0 {
 				rows = append(rows, row)
 			}
@@ -168,13 +186,10 @@ func summarize(row experiment.Row, records []experiment.Record) (results string,
 				add(strings.TrimSpace(f.Variant + " " + string(f.Result)))
 			}
 		}
-		if len(r.Findings) == 0 {
+		if row.Kind == experiment.KindObservation {
 			decided = true
-			if len(r.Observations) == 0 {
-				add("passed")
-			}
-			for _, o := range r.Observations {
-				add(o.Name + ": " + o.Value)
+			for _, line := range lines(r.Observations) {
+				add(line)
 			}
 		}
 		if decided {

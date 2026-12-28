@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bytes"
 	"errors"
+	"os"
 	"slices"
 	"testing"
 
@@ -34,10 +36,11 @@ func TestJudge(t *testing.T) {
 		"no result":           {affected, "PASS\n", nil, true},
 		"failed after result": {affected, line, errors.New("exit status 1"), true},
 		"any image":           {image, line, nil, false},
-		"observed":            {observe, "PASS\n", nil, false},
+		"observed":            {observe, `EXPERIMENT_OBSERVATION {"name":"key","value":"kept"}` + "\n", nil, false},
+		"nothing observed":    {observe, "PASS\n", nil, true},
 		"observe skipped":     {observe, "--- SKIP: TestX (0.00s)\nPASS\n", nil, true},
 	} {
-		if _, reasons := judge(tc.job, tc.log, tc.err); (len(reasons) > 0) != tc.fail {
+		if _, _, reasons := judge(tc.job, tc.log, tc.err); (len(reasons) > 0) != tc.fail {
 			t.Errorf("%s: %v", name, reasons)
 		}
 	}
@@ -54,6 +57,7 @@ func TestPlan(t *testing.T) {
 		"new version":              {experiment.Filter{Version: "20.2.0"}, "", []string{"rbd/a@20.2.0", "rgw/b@20.2.0"}},
 		"new version of a tracker": {experiment.Filter{Version: "20.2.0", Tracker: 1}, "", []string{"rbd/a@20.2.0"}},
 		"version with a status":    {experiment.Filter{Version: "20.2.0", Status: experiment.Affected}, "", nil},
+		"kind":                     {experiment.Filter{Kind: experiment.KindObservation}, "", []string{"rgw/b@20.2.0"}},
 		"image":                    {experiment.Filter{Service: "rbd"}, "local", []string{"rbd/a@"}},
 	} {
 		var got []string
@@ -63,5 +67,61 @@ func TestPlan(t *testing.T) {
 		if !slices.Equal(got, tc.want) {
 			t.Errorf("%s: %v, want %v", name, got, tc.want)
 		}
+	}
+}
+
+func TestCompare(t *testing.T) {
+	kept, deleted := []experiment.Observation{{Name: "key", Value: "kept"}}, []experiment.Observation{{Name: "key", Value: "deleted"}}
+	records := []experiment.Record{
+		{Version: "20.2.0", Observations: deleted},
+		{Version: "19.2.5", Observations: kept},
+		{Version: "21.2.0", Observations: kept},
+		{Image: "local", Observations: kept},
+	}
+	for name, tc := range map[string]struct {
+		version string
+		now     []experiment.Observation
+		want    string
+	}{
+		"same version":    {"19.2.5", kept, "same as 19.2.5"},
+		"earlier version": {"20.2.10", kept, "differs from 20.2.0: was key: deleted; now key: kept"},
+		"no earlier one":  {"18.2.8", kept, "nothing to compare with"},
+		"image":           {"", kept, "nothing to compare with"},
+	} {
+		if got := compare(tc.version, tc.now, records); got != tc.want {
+			t.Errorf("%s: %q, want %q", name, got, tc.want)
+		}
+	}
+}
+
+func TestListSeparatesKinds(t *testing.T) {
+	var out bytes.Buffer
+	if err := list(&out, testCases(), experiment.Filter{}, false); err != nil {
+		t.Fatal(err)
+	}
+	const want = "DEFECT  TRACKER  VERSIONS\nrbd/a   1        affected 19.2.0; fixed 19.2.1\n\n" +
+		"OBSERVATION  TRACKER  VERSIONS\nrgw/b        -        20.2.0\n"
+	if out.String() != want {
+		t.Errorf("got:\n%s", out.String())
+	}
+}
+
+// TestIndexIsCurrent requires EXPERIMENTS.md to match the manifests.
+func TestIndexIsCurrent(t *testing.T) {
+	const root = "../../"
+	cases, err := experiment.Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want bytes.Buffer
+	if err := index(&want, cases); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(root + "EXPERIMENTS.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, want.Bytes()) {
+		t.Error("EXPERIMENTS.md is out of date; run: go run ./cmd/experiment index > EXPERIMENTS.md")
 	}
 }

@@ -24,14 +24,16 @@ type Case struct {
 	Manifest
 }
 
-// Row relates one defect of one experiment to one version. Together the rows of
+// Row relates one defect or observation of one experiment to one version. Together the rows of
 // all experiments are the index: every field can be selected with a Filter.
 type Row struct {
 	Case    string
+	Kind    Kind
 	Defect  string
 	Refs    []Ref
 	Version string
-	Status  Status
+	// Status is empty for an observation.
+	Status Status
 }
 
 // Name is the experiment followed by the defect, if that has a name.
@@ -41,6 +43,7 @@ func (r Row) Name() string { return join(r.Case, r.Defect) }
 type Filter struct {
 	// Names are experiments, as <service>/<case>.
 	Names   []string
+	Kind    Kind
 	Service string
 	Tracker int
 	Version string
@@ -49,6 +52,7 @@ type Filter struct {
 
 func (f Filter) match(r Row) bool {
 	return (len(f.Names) == 0 || slices.Contains(f.Names, r.Case)) &&
+		(f.Kind == "" || r.Kind == f.Kind) &&
 		(f.Service == "" || strings.HasPrefix(r.Case, f.Service+"/")) &&
 		(f.Tracker == 0 || slices.ContainsFunc(r.Refs, func(ref Ref) bool { return ref.Tracker == f.Tracker })) &&
 		(f.Version == "" || r.Version == f.Version) &&
@@ -90,11 +94,11 @@ func (c Case) Rows(f Filter) []Row {
 	}
 	for _, d := range c.Defects {
 		for _, version := range slices.SortedFunc(maps.Keys(d.Versions), CompareVersions) {
-			add(Row{c.ID, d.Name, d.Refs, version, d.Versions[version]})
+			add(Row{c.ID, KindDefect, d.Name, d.Refs, version, d.Versions[version]})
 		}
 	}
 	for _, version := range slices.SortedFunc(slices.Values(c.Observe), CompareVersions) {
-		add(Row{c.ID, "", c.Refs, version, Observed})
+		add(Row{c.ID, KindObservation, "", c.Refs, version, ""})
 	}
 	return rows
 }

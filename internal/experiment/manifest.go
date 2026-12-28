@@ -22,12 +22,25 @@ const (
 	Affected Status = "affected"
 	// Fixed is a version that contains the correction.
 	Fixed Status = "fixed"
-	// Observed is a version of an experiment that records behaviour without
-	// a known defect. Its test asserts the behaviour and prints no result.
-	Observed Status = "observe"
 )
 
-var comparison = []Status{Before, Affected, Fixed}
+// Statuses are the statuses in the order of the versions.
+var Statuses = []Status{Before, Affected, Fixed}
+
+// Kind says what an experiment is for.
+type Kind string
+
+const (
+	// KindDefect is an experiment that decides whether a version has a
+	// defect. It knows the correct behaviour.
+	KindDefect Kind = "defect"
+	// KindObservation is an experiment that records how a version behaves.
+	// No version is wrong for behaving differently.
+	KindObservation Kind = "observation"
+)
+
+// Kinds are all kinds.
+var Kinds = []Kind{KindDefect, KindObservation}
 
 // Manifest is an experiment.json. It has either Defects or Observe.
 type Manifest struct {
@@ -38,9 +51,9 @@ type Manifest struct {
 	// bridge and the host network.
 	Variants []string `json:"variants,omitempty"`
 	Defects  []Defect `json:"defects,omitempty"`
-	// Observe lists the versions of an experiment without a known defect.
+	// Observe lists the versions of an observation.
 	Observe []string `json:"observe,omitempty"`
-	// Refs are the tracker entries of an experiment without a known defect.
+	// Refs are the tracker entries of an observation.
 	Refs []Ref `json:"refs,omitempty"`
 }
 
@@ -78,6 +91,14 @@ var (
 	namePattern    = regexp.MustCompile(`^[a-z0-9]+([_-][a-z0-9]+)*$`)
 	versionPattern = regexp.MustCompile(`^\d+\.\d+\.\d+$`)
 )
+
+// Kind returns what the experiment is for.
+func (m Manifest) Kind() Kind {
+	if len(m.Observe) > 0 {
+		return KindObservation
+	}
+	return KindDefect
+}
 
 // Load reads and validates the manifest at path.
 func Load(path string) (Manifest, error) {
@@ -155,20 +176,20 @@ func (d Defect) validate() error {
 		if !versionPattern.MatchString(version) {
 			return fmt.Errorf("malformed version %q", version)
 		}
-		if !slices.Contains(comparison, status) {
+		if !slices.Contains(Statuses, status) {
 			return fmt.Errorf("%s: unknown status %q", version, status)
 		}
 		has[status] = true
 	}
 	for status, reason := range d.Unavailable {
-		if !slices.Contains(comparison, status) || reason == "" {
+		if !slices.Contains(Statuses, status) || reason == "" {
 			return fmt.Errorf("unavailable %q needs a status and a reason", status)
 		}
 		if has[status] {
 			return fmt.Errorf("status %s has a version and is also unavailable", status)
 		}
 	}
-	for _, status := range comparison {
+	for _, status := range Statuses {
 		if !has[status] && d.Unavailable[status] == "" {
 			return fmt.Errorf("status %s has neither a version nor an unavailable reason", status)
 		}

@@ -1,11 +1,12 @@
-// Command experiment finds experiments by service, tracker number, version and
-// status, and runs them on Ceph versions, comparing what each run printed with
-// what its experiment.json says about the version. Run it from the repository
-// root.
+// Command experiment finds experiments by kind, service, tracker number,
+// version and status, and runs them on Ceph versions. It compares the results
+// for a defect with what experiment.json says about the version, and an
+// observation with the recorded ones. Run it from the repository root.
 package main
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"flag"
 	"fmt"
@@ -24,26 +25,31 @@ const usage = `usage:
   go run ./cmd/experiment list [-q] [filters] [NAME...]
   go run ./cmd/experiment run [-n] [-record] [-only NAME] [filters] [-image IMAGE] [NAME...]
   go run ./cmd/experiment report [filters] [NAME...]
+  go run ./cmd/experiment index
 
 NAME is an experiment as <service>/<case>. The filters narrow the selection:
+  -kind defect|observation
   -service cephfs|mgr|mon|rbd|rgw
   -tracker NUMBER                          a Ceph tracker number
   -version VERSION                         a Ceph version, such as 20.2.6
-  -status before|affected|fixed|observe
+  -status before|affected|fixed            what the version is to a defect
 
-list prints the known versions of each defect, or with -q only the names of
-the experiments.
+list prints the known versions of each defect and observation, or with -q only
+the names of the experiments. index prints EXPERIMENTS.md.
 
 run needs a filter or a name. It runs each selected experiment on its selected
 versions. With -version it also runs experiments that do not know the version
 yet and prints their results without judging them, unless -status is given.
+An observation is compared with the last record of the same version or, without
+one, of the closest earlier version. A difference does not fail the run.
 -image runs any image in place of the versions, without judging it. -n prints
 the experiments and images without running them. -only NAME keeps one of the
 selected experiments, for running each on its own machine.
 
 -record appends every run that passed to the results.jsonl of its experiment,
 also when its result is not the required one. It needs a commit without local
-changes. report prints the recorded results of each defect and version.
+changes. report prints what was recorded for each defect, observation and
+version.
 `
 
 func main() {
@@ -54,7 +60,7 @@ func main() {
 }
 
 func execute(args []string) error {
-	if len(args) == 0 || !slices.Contains([]string{"list", "run", "report"}, args[0]) {
+	if len(args) == 0 || !slices.Contains([]string{"list", "run", "report", "index"}, args[0]) {
 		return errors.New(usage)
 	}
 	var filter experiment.Filter
@@ -62,6 +68,7 @@ func execute(args []string) error {
 	var quiet, dry, record bool
 	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	flags.Usage = func() { fmt.Fprint(os.Stderr, usage) }
+	flags.StringVar((*string)(&filter.Kind), "kind", "", "")
 	flags.StringVar(&filter.Service, "service", "", "")
 	flags.IntVar(&filter.Tracker, "tracker", 0, "")
 	flags.StringVar(&filter.Version, "version", "", "")
@@ -80,6 +87,12 @@ func execute(args []string) error {
 	}
 	filter.Names = flags.Args()
 	filter.Version = strings.TrimPrefix(filter.Version, "v")
+	if filter.Kind != "" && !slices.Contains(experiment.Kinds, filter.Kind) {
+		return fmt.Errorf("unknown kind %q", filter.Kind)
+	}
+	if filter.Status != "" && !slices.Contains(experiment.Statuses, filter.Status) {
+		return fmt.Errorf("unknown status %q", filter.Status)
+	}
 
 	cases, err := experiment.Open(".")
 	if err != nil {
@@ -95,8 +108,13 @@ func execute(args []string) error {
 		return list(os.Stdout, cases, filter, quiet)
 	case "report":
 		return report(os.Stdout, ".", cases, filter)
+	case "index":
+		if flags.NFlag() > 0 || flags.NArg() > 0 {
+			return errors.New("index takes no arguments")
+		}
+		return index(os.Stdout, cases)
 	}
-	if filter.Service == "" && filter.Tracker == 0 && filter.Version == "" && filter.Status == "" && len(filter.Names) == 0 {
+	if filter.Kind == "" && filter.Service == "" && filter.Tracker == 0 && filter.Version == "" && filter.Status == "" && len(filter.Names) == 0 {
 		return errors.New(usage)
 	}
 	if image != "" && (filter.Version != "" || filter.Status != "") {
@@ -125,18 +143,32 @@ func execute(args []string) error {
 	return run(jobs, host)
 }
 
-// list prints one line for each defect with the selected versions by status.
+// list prints one line for each defect with the selected versions by status,
+// and then one for each observation with its selected versions.
 func list(w io.Writer, cases []experiment.Case, filter experiment.Filter, quiet bool) error {
-	table := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-	found := false
-	for _, c := range cases {
-		rows := c.Rows(filter)
-		found = found || len(rows) > 0
-		if quiet {
-			if len(rows) > 0 {
-				fmt.Fprintln(table, c.ID)
+	if quiet {
+		found := false
+		for _, c := range cases {
+			if len(c.Rows(filter)) > 0 {
+				found = true
+				fmt.Fprintln(w, c.ID)
 			}
-			continue
+		}
+		if !found {
+			return errors.New("nothing matches")
+		}
+		return nil
+	}
+	table := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	var last experiment.Kind
+	for _, c := range byKind(cases) {
+		rows := c.Rows(filter)
+		if len(rows) > 0 && c.Kind() != last {
+			if last != "" {
+				fmt.Fprintln(table)
+			}
+			last = c.Kind()
+			fmt.Fprintf(table, "%s\tTRACKER\tVERSIONS\n", strings.ToUpper(string(last)))
 		}
 		for len(rows) > 0 {
 			first := rows[0]
@@ -148,10 +180,55 @@ func list(w io.Writer, cases []experiment.Case, filter experiment.Filter, quiet 
 			rows = rows[n:]
 		}
 	}
-	if !found {
+	if last == "" {
 		return errors.New("nothing matches")
 	}
 	return table.Flush()
+}
+
+// byKind returns the experiments that decide defects before the observations.
+func byKind(cases []experiment.Case) []experiment.Case {
+	return slices.SortedStableFunc(slices.Values(cases), func(a, b experiment.Case) int {
+		return cmp.Compare(slices.Index(experiment.Kinds, a.Kind()), slices.Index(experiment.Kinds, b.Kind()))
+	})
+}
+
+// index prints the catalogue of the experiments by kind.
+func index(w io.Writer, cases []experiment.Case) error {
+	lines := []string{
+		"# Experiments", "",
+		"<!-- Generated by: go run ./cmd/experiment index > EXPERIMENTS.md -->",
+	}
+	about := map[experiment.Kind]string{
+		experiment.KindDefect:      "## Defects\n\nEach decides which versions have a defect.",
+		experiment.KindObservation: "## Observations\n\nEach records how versions behave, without a known defect.",
+	}
+	var last experiment.Kind
+	for _, c := range byKind(cases) {
+		if c.Kind() != last {
+			last = c.Kind()
+			lines = append(lines, "", about[last], "", "| Experiment | Subject | Ceph Tracker |", "| --- | --- | --- |")
+		}
+		var numbers []string
+		for _, refs := range append([][]experiment.Ref{c.Refs}, defectRefs(c)...) {
+			for _, ref := range refs {
+				if number := fmt.Sprint(ref.Tracker); ref.Relation != "backport" && !slices.Contains(numbers, number) {
+					numbers = append(numbers, number)
+				}
+			}
+		}
+		lines = append(lines, fmt.Sprintf("| [`%s`](%s/) | %s | %s |", c.ID, c.ID, c.Title, strings.Join(numbers, ", ")))
+	}
+	_, err := fmt.Fprintln(w, strings.Join(lines, "\n"))
+	return err
+}
+
+func defectRefs(c experiment.Case) [][]experiment.Ref {
+	var refs [][]experiment.Ref
+	for _, d := range c.Defects {
+		refs = append(refs, d.Refs)
+	}
+	return refs
 }
 
 func trackers(refs []experiment.Ref) string {
@@ -167,7 +244,7 @@ func trackers(refs []experiment.Ref) string {
 
 func versions(rows []experiment.Row) string {
 	var groups []string
-	for _, status := range []experiment.Status{experiment.Before, experiment.Affected, experiment.Fixed, experiment.Observed} {
+	for _, status := range append(slices.Clone(experiment.Statuses), "") {
 		var of []string
 		for _, r := range rows {
 			if r.Status == status {
@@ -175,7 +252,7 @@ func versions(rows []experiment.Row) string {
 			}
 		}
 		if len(of) > 0 {
-			groups = append(groups, string(status)+" "+strings.Join(of, " "))
+			groups = append(groups, strings.TrimSpace(string(status)+" "+strings.Join(of, " ")))
 		}
 	}
 	return strings.Join(groups, "; ")
@@ -231,16 +308,20 @@ func run(jobs []job, host *host) error {
 		start := time.Now()
 		log, testErr := goTest(j)
 		took := time.Since(start)
-		findings, reasons := judge(j, log, testErr)
+		findings, observations, reasons := judge(j, log, testErr)
+		records, err := experiment.LoadRecords(recordsPath(".", j.ID))
+		if err != nil {
+			reasons = append(reasons, err.Error())
+		}
 		if host != nil && passed(log, testErr) {
-			if err := host.record(j, start, took, findings, log); err != nil {
+			if err := host.record(j, start, took, findings, observations); err != nil {
 				reasons = append(reasons, "not recorded: "+err.Error())
 			}
 		}
 		if len(reasons) > 0 {
 			failed++
 		}
-		rows = append(rows, row(j, findings, reasons, took))
+		rows = append(rows, row(j, results(findings, observations), verdict(j, observations, records, reasons), took))
 	}
 	fmt.Printf("\n%s\n", strings.Join(rows, "\n"))
 	if failed > 0 {
@@ -266,10 +347,9 @@ func passed(log string, testErr error) bool {
 	return testErr == nil && !strings.Contains(log, "--- SKIP:")
 }
 
-// judge returns the findings of one run and why it is not the required
-// outcome. A failed or skipped test never counts, whatever it printed: its
+// judge returns what one run printed and why it is not the required outcome. A failed or skipped test never counts, whatever it printed: its
 // conditions did not all hold.
-func judge(j job, log string, testErr error) ([]experiment.Finding, []string) {
+func judge(j job, log string, testErr error) ([]experiment.Finding, []experiment.Observation, []string) {
 	var reasons []string
 	if testErr != nil {
 		reasons = append(reasons, "go test: "+testErr.Error())
@@ -281,10 +361,73 @@ func judge(j job, log string, testErr error) ([]experiment.Finding, []string) {
 	if err != nil {
 		reasons = append(reasons, err.Error())
 	}
-	return findings, append(reasons, j.Check(j.version, findings)...)
+	observations, err := experiment.ParseObservations(log)
+	if err != nil {
+		reasons = append(reasons, err.Error())
+	}
+	if j.Kind() == experiment.KindObservation && len(reasons) == 0 && len(observations) == 0 {
+		reasons = append(reasons, "no observation")
+	}
+	return findings, observations, append(reasons, j.Check(j.version, findings)...)
 }
 
-func row(j job, findings []experiment.Finding, reasons []string, took time.Duration) string {
+// verdict says how the run compares with what is known. Records are those from
+// before the run.
+func verdict(j job, observations []experiment.Observation, records []experiment.Record, reasons []string) string {
+	switch {
+	case len(reasons) > 0:
+		return strings.Join(reasons, "; ")
+	case j.Kind() == experiment.KindObservation:
+		return compare(j.version, observations, records)
+	case !j.judged():
+		return "not judged"
+	}
+	return "as required"
+}
+
+// compare says how the observations differ from the last record of the version
+// or, without one, of the closest earlier version. An image without a version
+// has nothing to compare with.
+func compare(version string, observations []experiment.Observation, records []experiment.Record) string {
+	var base *experiment.Record
+	for i, r := range records {
+		if version == "" || r.Version == "" || experiment.CompareVersions(r.Version, version) > 0 {
+			continue
+		}
+		if base == nil || experiment.CompareVersions(r.Version, base.Version) >= 0 {
+			base = &records[i]
+		}
+	}
+	if base == nil {
+		return "nothing to compare with"
+	}
+	before, now := lines(base.Observations), lines(observations)
+	var changes []string
+	for _, line := range before {
+		if !slices.Contains(now, line) {
+			changes = append(changes, "was "+line)
+		}
+	}
+	for _, line := range now {
+		if !slices.Contains(before, line) {
+			changes = append(changes, "now "+line)
+		}
+	}
+	if len(changes) == 0 {
+		return "same as " + base.Version
+	}
+	return "differs from " + base.Version + ": " + strings.Join(changes, "; ")
+}
+
+func lines(observations []experiment.Observation) []string {
+	var lines []string
+	for _, o := range observations {
+		lines = append(lines, o.Name+": "+o.Value)
+	}
+	return lines
+}
+
+func results(findings []experiment.Finding, observations []experiment.Observation) string {
 	var got []string
 	for _, f := range findings {
 		name := strings.Trim(f.Defect+"/"+f.Variant, "/")
@@ -293,12 +436,9 @@ func row(j job, findings []experiment.Finding, reasons []string, took time.Durat
 		}
 		got = append(got, name+string(f.Result))
 	}
-	verdict := "as required"
-	switch {
-	case len(reasons) > 0:
-		verdict = strings.Join(reasons, "; ")
-	case !j.judged():
-		verdict = "not judged"
-	}
-	return fmt.Sprintf("| `%s` | `%s` | %s | %s | %s |", j.ID, j.image, strings.Join(got, "<br>"), verdict, took.Round(time.Second))
+	return strings.Join(append(got, lines(observations)...), "<br>")
+}
+
+func row(j job, results, verdict string, took time.Duration) string {
+	return fmt.Sprintf("| `%s` | `%s` | %s | %s | %s |", j.ID, j.image, results, verdict, took.Round(time.Second))
 }

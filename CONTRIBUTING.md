@@ -1,5 +1,16 @@
 # Contributing
 
+## Choosing the kind
+
+An experiment is about a **defect** if you can name the correct behavior and a
+version breaks it. It is an **observation** if versions may differ and none of
+them is wrong. A tracker number does not decide this: a defect can be
+unreported, and an observation can have related entries.
+
+Both kinds live in `<service>/<case>/`, and `experiment.json` has either
+`defects` or `observe`. When an observed behavior turns out to be a defect,
+replace `observe` and keep the directory, so that its name and records stay.
+
 ## Adding an experiment
 
 Add `<service>/<case>/`, where the service is `cephfs`, `mgr`, `mon`, `rbd` or
@@ -24,9 +35,9 @@ Add `<service>/<case>/`, where the service is `cephfs`, `mgr`, `mon`, `rbd` or
   `judge_cases_test.go` its tests without Docker. A small judgement can stay in
   `native_test.go`.
 
-An experiment that records behavior without a known defect asserts the
-behavior and calls no `Report`. `experiment.Observe` records a behavior that
-can differ between versions.
+An observation calls `experiment.Observe` instead of `Report`, at least once,
+after its controls held. Give each behavior a stable name and a short value
+without sizes, times or generated names, so that runs can be compared.
 
 ### `experiment.json`
 
@@ -64,8 +75,10 @@ can differ between versions.
   changes nothing but the Ceph version.
 - `variants` names the setups, such as `bridge` and `host`, that must each
   decide every defect.
-- An experiment without a known defect lists its versions in `observe` instead
-  of `defects`.
+- An observation lists its versions in `observe` instead of `defects`. Its
+  `refs` are optional.
+- After changing a title, a tracker number or the kind, run
+  `go run ./cmd/experiment index > EXPERIMENTS.md`.
 
 ### `results.jsonl`
 

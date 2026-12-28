@@ -88,6 +88,8 @@ func TestRBDEncryptedCloneFlatten(t *testing.T) {
 	if after, err := handle.Status(ctx); err != nil || after.ID != state.ID {
 		t.Fatalf("pool changed: before=%d after=%+v error=%v", state.ID, after, err)
 	}
+	experiment.Observe(t, "key that opens a flattened clone", "its own only")
+	experiment.Observe(t, "key that opens a restored clone", "its own only")
 }
 
 func validProof(output, phase, fsid string, poolID int64) bool {
