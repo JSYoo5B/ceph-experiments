@@ -1,32 +1,35 @@
 package empty_sse_header_test
 
 import (
+	"encoding/xml"
+	"fmt"
 	"net/http"
-	"testing"
 )
 
-func TestJudgeEmptyPUT(t *testing.T) {
-	for _, tc := range []struct {
-		name                  string
-		status                int
-		code, message, sse    string
-		unchanged, stored     bool
-		reproduced, wantError bool
-	}{
-		{"ordinary write", http.StatusOK, "", "", "", false, true, true, false},
-		{"200 without readback", http.StatusOK, "", "", "", true, false, false, true},
-		{"encrypted 200", http.StatusOK, "", "", "AES256", false, true, false, true},
-		{"invalid algorithm with different wording", http.StatusBadRequest, "InvalidArgument", "The empty value is invalid", "", true, false, false, false},
-		{"invalid algorithm changed state", http.StatusBadRequest, "InvalidArgument", "Invalid algorithm", "", false, true, false, true},
-		{"different validation error", http.StatusBadRequest, "InvalidRequest", "", "", true, false, false, true},
-		{"authentication refusal", http.StatusForbidden, "SignatureDoesNotMatch", "", "", true, false, false, true},
-		{"server failure", http.StatusInternalServerError, "InternalError", "", "", true, false, false, true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			got, err := judgeEmptyPUT(sseResult{Code: tc.status, Failure: sseFailure{Code: tc.code, Message: tc.message}, Encryption: tc.sse}, tc.unchanged, tc.stored)
-			if got != tc.reproduced || (err != nil) != tc.wantError {
-				t.Fatalf("reproduced=%t err=%v, want reproduced=%t error=%t", got, err, tc.reproduced, tc.wantError)
-			}
-		})
+type sseFailure struct {
+	XMLName xml.Name `xml:"Error"`
+	Code    string   `xml:"Code"`
+	Message string   `xml:"Message"`
+}
+
+// sseResult is the native answer to one PUT.
+type sseResult struct {
+	Code       int
+	Failure    sseFailure
+	Encryption string
+	VersionID  string
+}
+
+// judgeEmptyPUT requires a successful ordinary write or a validation refusal
+// corroborated by independent readback of the stored state.
+func judgeEmptyPUT(r sseResult, unchanged, storedOrdinary bool) (bool, error) {
+	switch {
+	case r.Code == http.StatusOK && r.Encryption == "" && storedOrdinary:
+		return true, nil
+	case r.Code == http.StatusBadRequest && r.Failure.Code == "InvalidArgument" && unchanged:
+		return false, nil
+	default:
+		return false, fmt.Errorf("empty algorithm: unqualified outcome status=%d code=%s message=%q response-sse=%q unchanged=%t stored-ordinary=%t",
+			r.Code, r.Failure.Code, r.Failure.Message, r.Encryption, unchanged, storedOrdinary)
 	}
 }

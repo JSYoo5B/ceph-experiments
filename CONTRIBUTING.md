@@ -20,6 +20,9 @@ Add `<service>/<case>/`, where the service is `cephfs`, `mgr`, `mon`, `rbd` or
 - Put the judgement in a function that takes plain values and test it without
   Docker, including the observations it must refuse.
 - Remove everything the test creates, also after a failure.
+- `native_test.go` holds the native test, `judge_test.go` the judgement and
+  `judge_cases_test.go` its tests without Docker. A small judgement can stay in
+  `native_test.go`.
 
 An experiment that records behavior without a known defect asserts the
 behavior and calls no `Report`. `experiment.Observe` records a behavior that
