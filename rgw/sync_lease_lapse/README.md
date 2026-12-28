@@ -1,11 +1,13 @@
 # RGW data sync after a lease expires during a read
 
+## Defect
+
 A destination should replicate objects once its source starts answering
 again. A data sync shard can instead skip a batch and keep polling from
 the end of that batch. Its persistent marker stays behind, so restarting
 the destination gateway can recover the missing objects.
 
-## Release boundary
+### Release boundary
 
 In [Reef v18.2.8](https://github.com/ceph/ceph/blob/v18.2.8/src/rgw/driver/rados/rgw_data_sync.cc#L2034-L2045),
 `RGWDataIncSyncShardCR` drains pending work, flushes the marker and
@@ -18,7 +20,7 @@ can continue past work it never started. The same path remains in
 [Tentacle v20.2.6](https://github.com/ceph/ceph/blob/v20.2.6/src/rgw/driver/rados/rgw_data_sync.cc#L2129-L2195)
 and [Umbrella v21.2.2](https://github.com/ceph/ceph/blob/v21.2.2/src/rgw/driver/rados/rgw_data_sync.cc#L2130-L2196).
 
-## Setup
+## Procedure
 
 Run `go run ./cmd/experiment run rgw/sync_lease_lapse` on Linux with
 a local Docker engine that supports pause and unpause. The Docker CLI
@@ -33,7 +35,7 @@ and seed objects in six buckets, enables sync logging on b and disables
 data notifications on a. A notification could independently schedule a
 bucket shard and mask a missed data log entry.
 
-## Rounds
+### Rounds
 
 Before each round, all 128 shards must poll again and the previous data
 log window must expire. The test pauses b, writes a new object to each
@@ -57,7 +59,7 @@ same through the observation.
    without that message. Require a read spanning the stall, incremental
    sync cancellation and processing of the pending entry on retry.
 
-## Results
+## Result
 
 - **NOT_REPRODUCED** requires all bytes and changed markers to match
   within three minutes of a resuming, without a gateway restart.

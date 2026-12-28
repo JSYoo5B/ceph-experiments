@@ -1,5 +1,7 @@
 # CephFS mirror directory redistribution when a daemon joins
 
+## Defect
+
 The MGR mirroring module can move directories off a failed daemon yet leave
 a newly joined daemon idle. In
 [v16.2.7 policy.py](https://github.com/ceph/ceph/blob/v16.2.7/src/pybind/mgr/mirroring/fs/dir_map/policy.py)
@@ -15,7 +17,7 @@ predates that check. The same invalid access is present in
 and [Umbrella](https://github.com/ceph/ceph/blob/v21.2.2/src/pybind/mgr/mirroring/fs/dir_map/policy.py).
 See [experiment.json](experiment.json) for the comparison set.
 
-## Running
+## Procedure
 
 Use a Linux Docker engine with host networking and room for two independent
 clusters. Run one experiment at a time. From the repository root run
@@ -40,7 +42,7 @@ the command takes no filesystem argument, so the standard two-daemon
 bootstrap works. The same controls apply
 after setup.
 
-## Controls and trigger
+### Trigger and controls
 
 1. Require both daemons to share one peer and own directories. Compare MGR
    distribution counts with each path's dirmap and the first daemon's
@@ -58,7 +60,7 @@ after setup.
    at least a minute beyond the throttle, even if a split appears earlier.
    The test never requests a manual rebalance.
 
-## Reading the result
+## Result
 
 The runner reports `/bridge` and `/host` separately.
 

@@ -1,5 +1,7 @@
 # Cluster log acknowledgements through a peon
 
+## Defect
+
 An OSD sends cluster log entries to its current monitor. A non-leader
 monitor (peon) forwards the request to the leader and keeps a route for
 the reply. Once the entries commit, the leader replies with an MLogAck
@@ -14,7 +16,7 @@ the OSD. Tentacle and Umbrella also contain this path. See Ceph Tracker
 81604, `src/mon/LogMonitor.cc` at v19.2.2 and v19.2.3, and
 `src/common/LogClient.cc` at v19.2.3.
 
-## Run
+## Procedure
 
 From the repository root on a Linux Docker host with room for three
 MONs, a manager, three OSDs and administrative clients, run
@@ -28,7 +30,7 @@ It checks for a stable three-member quorum with OSD sessions on both
 the leader and a peon. Before measurement it can restart the busiest
 monitor up to four times to obtain that layout.
 
-## Controls and results
+### Trigger and controls
 
 After enabling MON and MonClient debug logging, the test records log
 offsets and writes a unique cluster log marker. It runs
@@ -41,6 +43,8 @@ through the last send.
 For each peon session, the test matches the originating OSD and log
 message to a forwarded transaction ID, then checks its reply sequence.
 
+## Result
+
 - **REPRODUCED** requires an outstanding send with an empty route,
   a matching ACK and a discarded-request trace in that order on the
   same transaction. The queue has not trimmed through that send.
@@ -48,5 +52,9 @@ message to a forwarded transaction ID, then checks its reply sequence.
   and every OSD to trim through the last send.
 
 A changed election epoch, leader or session, a MonClient reconnect,
-a missing control or conflicting evidence fails the test. This window
-does not measure long-term memory growth or recovery after a reconnect.
+a missing control or conflicting evidence fails the test.
+
+## Not covered
+
+This window does not measure long-term memory growth or recovery after a
+reconnect.

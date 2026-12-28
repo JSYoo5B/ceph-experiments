@@ -1,12 +1,14 @@
 # RGW PUT with an empty server-side encryption header
 
+## Defect
+
 A client builds its PUT headers from configuration and sends
 `x-amz-server-side-encryption` with an empty value when no algorithm is
 configured. S3 treats a present header as a request for server-side
 encryption, so an empty value is an invalid algorithm and the PUT must be
 refused with `400 InvalidArgument`.
 
-## Defect
+### Mechanism
 
 `rgw_s3_prepare_encrypt` in
 [`src/rgw/rgw_crypt.cc`](https://github.com/ceph/ceph/blob/v20.2.4/src/rgw/rgw_crypt.cc)
@@ -26,7 +28,11 @@ for Squid.
 This is a malformed-input difference. Nothing is stored unencrypted that the
 request asked to encrypt with a valid algorithm.
 
-## Setup, trigger and controls
+## Procedure
+
+```sh
+go run ./cmd/experiment run rgw/empty_sse_header
+```
 
 One cluster with one OSD, one gateway over plain HTTP, and two buckets without
 default encryption, one of them versioned. No KMS is needed, because no request

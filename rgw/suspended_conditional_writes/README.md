@@ -1,11 +1,6 @@
 # Conditional writes after suspending bucket versioning
 
-Run `go run ./cmd/experiment run rgw/suspended_conditional_writes` on a
-Linux Docker host from the repository root. TestRGWSuspendedConditionalWrites
-uses one OSD and one gateway. It covers PUT and single-part uploads with
-the precondition on CompleteMultipartUpload.
-
-## Why suspension matters
+## Defect
 
 In Tentacle 20.2.4 a suspended write names no instance. The write path
 looks up the current version only for a nonempty instance, so it can check
@@ -20,7 +15,12 @@ a quoted If-Match directly to the stored ETag. At v20.2.1 multipart
 preconditions and the instance-only lookup coexist. The experiment needs
 a working never-versioned control for both writers.
 
-## Sequence and verdict
+## Procedure
+
+Run `go run ./cmd/experiment run rgw/suspended_conditional_writes` on a
+Linux Docker host from the repository root. TestRGWSuspendedConditionalWrites
+uses one OSD and one gateway. It covers PUT and single-part uploads with
+the precondition on CompleteMultipartUpload.
 
 Each writer first runs on a never-versioned bucket. The second bucket
 has a distinct key for each writer, written with versioning enabled and
@@ -36,10 +36,15 @@ conditional create and refuse a duplicate.
 3. When recreation succeeds, repeat the duplicate refusal and replace
    with the new ETag. Otherwise there is no current ETag for this pair.
 
+## Result
+
 A 412 PreconditionFailed in place of a success or the expected 404 on
 the suspended sequence gives REPRODUCED. All expected responses give
 NOT_REPRODUCED. Other errors and control failures invalidate the run.
 Fresh GETs verify written bytes and unchanged state after refusals.
 The original version must survive below the latest null version or marker.
 Rejected uploads are aborted and the upload list must be empty.
+
+## Not covered
+
 Concurrent writers and multi-part data layouts are outside this case.

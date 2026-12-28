@@ -1,12 +1,14 @@
 # libcephfs creates through a dangling symlink at the new name
 
+## Defect
+
 `mkdir`, `symlink`, `link` and `mknod` must report `EEXIST` when the new name
 is a symlink, whether or not its target exists. A caller that treats `EEXIST`
 as "someone else has this name" relies on it. In affected clients the
 operation succeeds at a dangling symlink and makes its entry at the symlink's
 target, a path the caller never named (Ceph Tracker 82376).
 
-## Mechanism
+### Mechanism
 
 The path walk in
 [v19.2.3 Client.cc](https://github.com/ceph/ceph/blob/v19.2.3/src/client/Client.cc)
@@ -23,7 +25,7 @@ resolves the directory first and looks the last component up without following
 it. Later Squid, Tentacle and Umbrella releases keep the form of 19.2.3. See
 [experiment.json](experiment.json) for the comparison set.
 
-## Running
+## Procedure
 
 ```sh
 go run ./cmd/experiment run cephfs/dangling_symlink_create
@@ -34,7 +36,7 @@ uses the Python libcephfs bindings as `client.admin`. The kernel client and
 `ceph-fuse` are not used, because the kernel resolves the last component
 before it asks the filesystem.
 
-## Controls and trigger
+### Trigger and controls
 
 There are eight cases: each operation with a relative and with an absolute
 symlink target. Each has its own directory with `link`, a symlink to the
@@ -52,7 +54,7 @@ after the second is gone, reads what the names are.
 
 A final mount removes every case, also after a failure.
 
-## Reading the result
+## Result
 
 - `REPRODUCED`: at least one operation succeeded at the dangling symlink, the
   symlink is unchanged and its target now holds what the operation makes. A
@@ -63,6 +65,8 @@ A final mount removes every case, also after a failure.
   run. The last one covers any other outcome at the dangling symlink, such as
   another errno or a replaced symlink.
 
-Not covered: `open` with `O_CREAT`, `rename` onto a dangling symlink, device
-nodes and FIFOs, chains of symlinks, a target whose directory does not exist
-and a client without permission to create in the target's directory.
+## Not covered
+
+`open` with `O_CREAT`, `rename` onto a dangling symlink, device nodes and
+FIFOs, chains of symlinks, a target whose directory does not exist and a
+client without permission to create in the target's directory.

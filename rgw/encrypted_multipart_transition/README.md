@@ -1,5 +1,7 @@
 # Reading an SSE-C multipart object after lifecycle transition
 
+## Defect
+
 RGW encrypts each part separately. A transition to another pool replaces
 the multipart manifest with a flat one. Without the original part lengths
 RGW decrypts the copy as one encrypted stream (Ceph Tracker 23264). A GET
@@ -20,6 +22,8 @@ in Squid 19.2.6 and Tentacle 20.2.1 lacks the step that preserves the
 lengths in `user.rgw.crypt.part-lengths`. See the corrected path in
 `v19.2.7` and `v20.2.2`, `src/rgw/driver/rados/rgw_rados.cc`.
 
+## Procedure
+
 Run `go run ./cmd/experiment run rgw/encrypted_multipart_transition`
 from the repository root with a local Docker engine. The test uses one
 OSD and a gateway with a verified loopback HTTPS endpoint. It configures
@@ -34,8 +38,14 @@ lifecycle pass moves the encrypted subject and a plaintext control under
 HEAD must confirm each class and encryption mode, and both controls must
 still return the original bytes.
 
+## Result
+
 A complete full or ranged GET of the subject with different bytes means
 `REPRODUCED`. Two exact reads mean `NOT_REPRODUCED`. Transport errors,
 unexpected status, incorrect range metadata or length, and failed controls
-invalidate the run. Object attributes are diagnostic only. The experiment
-does not cover background scheduling, replication or external key services.
+invalidate the run. Object attributes are diagnostic only.
+
+## Not covered
+
+The experiment does not cover background scheduling, replication or external
+key services.

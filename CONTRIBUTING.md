@@ -89,11 +89,16 @@ find out why before changing either.
 
 ### The manual
 
-`README.md` explains the defect and its mechanism, the versions it affects,
-the setup, trigger and controls, what each result means here, special host
-requirements and what is not covered. Describe the current experiment. Do not
-keep measured results, run times or history in it; results belong to
-`results.jsonl`.
+`README.md` has these sections, in this order:
+
+- `Defect`, or `Behavior` for an observation: the mechanism and the versions it
+  affects.
+- `Procedure`: the command, host requirements, setup, trigger and controls.
+- `Result`: what each result means here and what fails the run.
+- `Not covered`, if a reader could expect more than the test checks.
+
+Describe the current experiment. Do not keep measured results, run times or
+history in it; results belong to `results.jsonl`.
 
 ## Shared helpers
 

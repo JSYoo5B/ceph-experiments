@@ -1,12 +1,14 @@
 # RGW numbered reads of a multipart object that has one part
 
+## Defect
+
 An application that uploads every object above a size threshold in parts
 creates multipart objects with exactly one part. `GET ?partNumber=1` on such
 an object must return the part with its length and a part count of 1
 (`x-amz-mp-parts-count`). In Squid 19.1.0, a release candidate, the request
 is never answered (Ceph Tracker 66705).
 
-## Mechanism
+### Mechanism
 
 `get_part_obj_state` in
 [v19.1.0 rgw_rados.cc](https://github.com/ceph/ceph/blob/v19.1.0/src/rgw/driver/rados/rgw_rados.cc)
@@ -23,7 +25,7 @@ symptom names no cause.
 [experiment.json](experiment.json) lists the comparison set. Reef first reads by
 part number in 18.2.8, which already has the correction.
 
-## Running
+## Procedure
 
 ```sh
 go run ./cmd/experiment run rgw/single_part_multipart_read
@@ -34,7 +36,7 @@ have `getconf`, and process 1 of the gateway container must be `radosgw`. An
 affected image takes about two minutes longer, because unanswered reads wait
 out their 30-second deadline and the gateway is inspected afterwards.
 
-## Controls and trigger
+### Trigger and controls
 
 | Object | Parts | Role |
 | --- | --- | --- |
@@ -56,7 +58,7 @@ After a read that does not end, the remaining reads of that object are not
 sent, because the request may still hold a gateway thread. HEAD is therefore
 not tested on an image whose GET is unanswered.
 
-## Reading the result
+## Result
 
 - `REPRODUCED`: a read of part 1 was written to the gateway and did not end
   within its deadline while the same gateway process kept running, or it was
@@ -67,5 +69,9 @@ not tested on an image whose GET is unanswered.
   transport error and a restarted or unreadable gateway fail the run.
 
 The process-wide CPU time in a symptom includes earlier unanswered reads of
-the same run. Not covered: ranges combined with a part number, versioned
-buckets, encrypted or compressed objects, copies and other storage classes.
+the same run.
+
+## Not covered
+
+Ranges combined with a part number, versioned buckets, encrypted or
+compressed objects, copies and other storage classes.

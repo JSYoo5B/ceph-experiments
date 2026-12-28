@@ -1,9 +1,6 @@
 # CephFS authorization and data isolation between filesystems and subvolumes
 
-Run `go run ./cmd/experiment run cephfs/authorization_isolation` on a Linux
-Docker host with Go 1.26 or newer. The cluster and all clients use the same
-Ceph image, including its Python libcephfs and librados bindings. No host
-mount is needed.
+## Defect
 
 A service that gives each tenant a filesystem, a path or a subvolume relies on
 Ceph to keep the tenants apart. The experiment checks three independent
@@ -30,7 +27,7 @@ at least one of the defects. No version from before the defects is known:
 These three statements come from the source. The experiment does not run those
 releases.
 
-## Mechanisms
+### Mechanisms
 
 **Caps per filesystem** (Ceph Tracker 72167). MDS caps such as
 `allow r fsname=a, allow rw fsname=b` should make `a` read-only. In
@@ -61,7 +58,12 @@ objects of the other through librados.
 [19.2.4](https://github.com/ceph/ceph/blob/v19.2.4/src/pybind/mgr/volumes/fs/operations/versions/subvolume_base.py)
 adds the group to the namespace.
 
-## Procedure and verdict
+## Procedure
+
+Run `go run ./cmd/experiment run cephfs/authorization_isolation` on a Linux
+Docker host with Go 1.26 or newer. The cluster and all clients use the same
+Ceph image, including its Python libcephfs and librados bindings. No host
+mount is needed.
 
 One cluster has the filesystems `iso-a` and `iso-b` with one MDS each. Every
 defect has its own identities, and their clients hold no administrator key.
@@ -114,9 +116,13 @@ successful read of the other object mean `REPRODUCED`. Two namespaces and
 a namespace and use one data pool, and the caps of each reader must name its
 own namespace.
 
+The verdicts are described with each procedure.
+
+## Result
+
 A failed control, a mixed result or any other error fails the test without a
-verdict for that defect, and the runner rejects the whole run. The disposable
-cluster is removed even on failure.
+verdict for that defect, and the runner rejects the whole run. The
+disposable cluster is removed even on failure.
 
 ## Not covered
 

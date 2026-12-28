@@ -1,14 +1,16 @@
 # CephFS directory encryption through the kernel and ceph-fuse
 
-This observe experiment checks the Linux fscrypt v2 API on two mounts of a
+## Behavior
+
+This experiment observes the Linux fscrypt v2 API on two mounts of a
 disposable CephFS. It distinguishes a client that declines directory ioctls
 from one that accepts a policy and implements the key lifecycle.
 
-```sh
-go run ./cmd/experiment run -status observe cephfs/fscrypt
-```
+## Procedure
 
-## Requirements
+```sh
+go run ./cmd/experiment run cephfs/fscrypt
+```
 
 Use rootful Linux Docker without UID remapping. The engine kernel must
 already list both `ceph` and `fuse` in `/proc/filesystems`. The client image
@@ -22,7 +24,7 @@ The preflight and mounting clients request `SYS_ADMIN` and
 `/dev/fuse`. A client without these options must fail admission on each
 path. The daemons and administrative client keep their default privileges.
 
-## Required and logged answers
+### Required and logged answers
 
 The reference platform is Linux 6.8.0 on x86-64 with the releases in
 `experiment.json`. Four answers were established only there: the errno of the
@@ -33,7 +35,7 @@ or release it runs the same probes and logs these answers. The rest of the
 key lifecycle, the encrypted contents and names, and the controls are
 required everywhere.
 
-## Client contract
+### Client contract
 
 Every Ceph container uses the selected image. The cluster issues AES CephX
 keys for kernel compatibility. Clients use separate identities and mounts.
@@ -57,7 +59,7 @@ Elsewhere `ENODATA` from ceph-fuse starts the checks below. `ENOTTY`,
 `EOPNOTSUPP`, `EINVAL` or `ENOSYS` means that the client has no fscrypt
 ioctls, and the test unmounts after logging it. Any other errno fails.
 
-## Checks on a working client
+### Checks on a working client
 
 1. Client A sets a policy naming an unregistered identifier in a separate
    directory as root. For the data directory it adds a fresh 64-byte key
@@ -90,7 +92,12 @@ unmount. Failure cleanup attempts a lazy detach, checks the mount table
 and stops the FUSE process. Container and cluster termination discard the
 test directories and identities.
 
+## Result
+
 A pass requires both paths and all applicable controls. The test emits no
-defect result. The object samples check storage behavior only. This case
-does not cover mixed releases, other policies, shared key contexts or
-other kernel versions and architectures.
+defect result. The object samples check storage behavior only.
+
+## Not covered
+
+This case does not cover mixed releases, other policies, shared key contexts
+or other kernel versions and architectures.

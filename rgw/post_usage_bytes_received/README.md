@@ -1,11 +1,6 @@
 # Bytes received for a browser form upload
 
-Run `go run ./cmd/experiment run rgw/post_usage_bytes_received` from the
-repository root on a Docker host. The experiment uses one disposable Ceph
-cluster and gateway per image. Removing the cluster also removes its users,
-buckets, objects, configuration and usage log.
-
-## What changes between versions
+## Defect
 
 RGW can log a successful browser POST with zero bytes received even though
 the entire object is readable (Ceph Tracker 76157). In
@@ -21,7 +16,12 @@ the boundary reader already omits the accounting switch. See
 [experiment.json](experiment.json) for the Reef, Squid, Tentacle and Umbrella
 comparison.
 
-## Reading the counters
+## Procedure
+
+Run `go run ./cmd/experiment run rgw/post_usage_bytes_received` from the
+repository root on a Docker host. The experiment uses one disposable Ceph
+cluster and gateway per image. Removing the cluster also removes its users,
+buckets, objects, configuration and usage log.
 
 The test enables usage logging before starting RGW and waits for one
 successful bucket creation per user with no prior uploads. Separate users
@@ -33,10 +33,14 @@ and requires one successful operation each. Missing counters, decreasing
 totals, a second upload or a PUT count different from the file size fail
 the test.
 
+## Result
+
 * `REPRODUCED` means `post_obj.bytes_received` is zero.
 * `NOT_REPRODUCED` means the count lies between the file size and the full
   multipart form size, inclusive. The form includes fields and boundaries.
 * Any other count fails the test.
+
+## Not covered
 
 This checks RGW usage entries for single uploads. It does not measure
 network traffic, HTTP headers, retries or multipart upload operations.

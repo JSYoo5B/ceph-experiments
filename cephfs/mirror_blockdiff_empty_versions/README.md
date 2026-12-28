@@ -1,5 +1,7 @@
 # CephFS mirror blockdiff across two empty object versions aborts the MDS
 
+## Defect
+
 `cephfs-mirror` synchronizes a snapshot incrementally when the previous one is
 still on the source. For a file that changed between the two it asks the
 source MDS which blocks changed (a blockdiff request). Whatever the versions
@@ -8,7 +10,7 @@ releases it aborts when an object is empty in both snapshots
 (Ceph Tracker 82726). With a single MDS the filesystem then has no metadata
 server and the snapshot does not arrive.
 
-## Mechanism
+### Mechanism
 
 `MDCache::aggregate_snap_sets` in
 [v19.2.3 MDCache.cc](https://github.com/ceph/ceph/blob/v19.2.3/src/mds/MDCache.cc)
@@ -28,7 +30,7 @@ releases `union_insert` in
 ignores a zero length. See [experiment.json](experiment.json) for the comparison
 set.
 
-## Running
+## Procedure
 
 Use a Linux Docker engine with room for two clusters. From the repository root
 run
@@ -46,7 +48,7 @@ Umbrella copies files up to `cephfs_mirror_blockdiff_min_file_size`, 16 MiB by
 default, whole and never asks for their blocks. The test sets it to 0 on the
 source cluster where the setting exists. Squid and Tentacle always ask.
 
-## Controls and trigger
+### Trigger and controls
 
 `/probe` holds `f`, the trigger file, and `g`, which always has data. The MDS
 examines only the objects that the file size spans, so `f` is extended to 4096
@@ -69,7 +71,7 @@ bytes without data: its first object exists, is empty and is examined.
 A snapshot has arrived when the mirror reports it and both files have the
 source's size and SHA-256 on the destination.
 
-## Reading the result
+## Result
 
 - `REPRODUCED`: the MDS container of the control stopped with a nonzero exit
   code and was not restarted. Its log, read to the end, has
@@ -90,6 +92,8 @@ source's size and SHA-256 on the destination.
 All but the first two fail the run. An image whose backtrace has no function
 names fails as `another fault`.
 
-Not covered: a filesystem with a standby MDS, which may abort in turn when the
-mirror retries, Umbrella's default threshold with a file above it, and an
-empty object that is not the file's first.
+## Not covered
+
+A filesystem with a standby MDS, which may abort in turn when the mirror
+retries, Umbrella's default threshold with a file above it, and an empty
+object that is not the file's first.

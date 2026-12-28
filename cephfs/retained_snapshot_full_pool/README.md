@@ -1,5 +1,7 @@
 # Retaining a CephFS snapshot when the cluster is full
 
+## Defect
+
 A failed `ceph fs subvolume rm --retain-snapshots` should leave the live
 subvolume and its snapshots accessible. On Squid 19.2.0 through 19.2.6 and
 Tentacle 20.2.0, the volumes module moves the live incarnation to trash
@@ -14,7 +16,7 @@ already uses that order. There is no earlier v2 control. Compare
 `SubvolumeV2.remove` in v16.2.0, v19.2.6 and v20.2.0 with v19.2.7 and
 v20.2.1, which flush the retained state before moving the directory.
 
-## Run
+## Procedure
 
 From the repository root on a Linux Docker host, run
 
@@ -38,7 +40,7 @@ OSD admin sockets inside the containers and no host CephFS mount.
    to clear. On a fresh mount, compare the directory, metadata and files
    with the controls. Query both paths and subvolume info, then retry removal.
 
-## Interpretation
+## Result
 
 - `REPRODUCED` indicates stale metadata naming a missing incarnation, a
   missing volumes lookup or retry (`ENOENT`), lost or changed snapshot
@@ -53,5 +55,8 @@ OSD admin sockets inside the containers and no host CephFS mount.
 After a clean retry the test removes the last snapshot and checks that the
 subvolume disappears. Cleanup restores the ratios even on failure and
 terminates the entire cluster, including any inaccessible subvolume.
+
+## Not covered
+
 The test does not fill disks with real data, exercise pool quotas, clone
 snapshots or wait for asynchronous trash purging.

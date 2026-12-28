@@ -1,5 +1,7 @@
 # Swift SLO HEAD reads every segment
 
+## Defect
+
 A client can use HEAD to learn the length of a Swift static large object
 (SLO) without downloading it. RGW returns no body, but can still fetch the
 entire payload from RADOS.
@@ -18,7 +20,7 @@ Earlier code cannot create the SLO required by this test. The same
 unguarded iteration remains in Squid, Tentacle and Umbrella.
 See [experiment.json](experiment.json) for the exact comparison and missing roles.
 
-## Run
+## Procedure
 
 From the repository root, with Go 1.26 or later and an idle Linux Docker
 engine, run one experiment at a time. The official Umbrella amd64 image
@@ -33,7 +35,7 @@ and an administrative client from the selected image. It creates one
 user with a Swift subuser. The cluster owns all data, including the
 window markers, and is removed on cleanup.
 
-## Controls and trigger
+### Trigger and controls
 
 Store the same 9 MiB four ways and verify each by full readback.
 
@@ -53,7 +55,7 @@ segment, with at least the payload size returned by the OSD. Idle windows
 before the controls, between GET and HEAD and after HEAD must contain no
 other data pool operation.
 
-## Observing a request
+### Observing a request
 
 The OSD keeps 20,000 historic operations for an hour. With
 `debug_optracker=0/6` descriptions capture the requested extents and
@@ -69,7 +71,7 @@ overlapping reads cannot hide a gap. The change in `osd.op_r_out_bytes`
 from `perf dump osd` independently measures bytes returned across all
 pools, including metadata. It cannot identify a segment on its own.
 
-## Interpreting the SLO HEAD
+## Result
 
 Both SLO requests must reach the manifest. The trigger has no query or
 Range header.
@@ -83,6 +85,8 @@ Range header.
   is missing or decreases, or an unexpected object or unknown operation
   makes attribution uncertain. Partial reads and disagreement between
   coverage and byte counts also fail the test.
+
+## Not covered
 
 This measures OSD replies. Physical disk I/O, striped or nested segments,
 ranged requests, S3 access to the SLO and multi-OSD deployments are outside

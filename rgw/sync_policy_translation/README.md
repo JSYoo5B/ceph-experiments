@@ -1,5 +1,7 @@
 # RGW multisite sync policy: pipe priority and user-mode authorization
 
+## Defect
+
 A bucket sync policy selects objects with pipes. The experiment checks two
 promises of a pipe, each with its own buckets in one realm:
 
@@ -8,7 +10,7 @@ promises of a pipe, each with its own buckets in one realm:
 - `ordinary_user_denial_grant`: a pipe in user mode replicates only what its
   user may read at the source.
 
-## Pipe priority
+### Pipe priority
 
 Two pipes share the same endpoints and the prefix `published/`.
 
@@ -29,7 +31,7 @@ and is the same in
 [Tentacle v20.2.6](https://github.com/ceph/ceph/blob/v20.2.6/src/rgw/driver/rados/rgw_bucket_sync.cc)
 and [Umbrella v21.2.2](https://github.com/ceph/ceph/blob/v21.2.2/src/rgw/rgw_bucket_sync.cc).
 
-## User-mode authorization
+### User-mode authorization
 
 Up to Squid the destination gateway fetches the object as the zone's system
 user and then checks the object and bucket ACLs for the pipe's user, in
@@ -54,7 +56,7 @@ still read the argument this way.
 The source comparison dates both mechanisms. The native comparison covers only
 the images in [experiment.json](experiment.json).
 
-## Run
+## Procedure
 
 Use a Linux Docker engine with host networking and room for two single-OSD
 clusters. Run from the repository root with exclusive use of the engine.
@@ -69,7 +71,7 @@ The realm permits one-way flow. An enabled bucket group maps an input bucket
 of user A to an output bucket of user B and translates ownership to B. Each
 policy change must reach the destination before writes.
 
-## Evidence and interpretation
+## Result
 
 Every defect and network has its own result. Only S3 `NoSuchKey` counts as
 absence, and a replica must have the exact source bytes. While polling for a

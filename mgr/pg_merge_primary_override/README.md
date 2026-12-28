@@ -1,5 +1,7 @@
 # A primary override on the merge target can stall a PG merge
 
+## Defect
+
 When a pool shrinks from two PGs to one, the manager merges PG .1 into
 PG .0. Both must be active and clean with matching acting sets, including
 the primary. A primary override on .0 can keep the sets in different orders
@@ -18,7 +20,7 @@ There is no runnable pre-defect release. Reef v18.0.0 lacks
 `osd pg-upmap-primary` in `src/mon/MonCommands.h`. Reef v18.1.0 added
 the command with the incomplete merge check already in place.
 
-## Running the experiment
+## Procedure
 
 On a Linux Docker engine with room for three OSDs, run this command from
 the repository root with Go 1.26 or later.
@@ -40,7 +42,7 @@ and after restoration.
 - The eligible pool has no override. Both it and the target are reduced
   to one PG. Sampling starts only once the eligible pool has merged.
 
-## Reading the result
+## Result
 
 **REPRODUCED** requires at least two consecutive blocked observations
 spanning two minutes. The current and pending counts stay at two while

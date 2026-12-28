@@ -1,5 +1,7 @@
 # Checking the first object copied after an RBD mirror restart
 
+## Defect
+
 The receiver saves a count of contiguous copied objects as
 `last_copied_object_number`. When the count is positive, the copy engine
 interprets it as the last copied index and adds one. For example, after
@@ -12,7 +14,7 @@ and v21.2.2. The count and index conventions date back to the first
 stable snapshot mirroring release, Octopus. Earlier series lack this
 mode. No corrected stable patch is known in these three later series.
 
-## Run
+## Procedure
 
 From the repository root, compare the [selected patches](experiment.json).
 
@@ -28,7 +30,7 @@ receiver to 2 Mbit/s. Two single-OSD clusters, clients and both mirror
 receivers use the selected Ceph image. Cleanup restores outstanding
 leases and removes all fixture containers and networks.
 
-## Controls and interpretation
+### Trigger and controls
 
 1. Replicate a 16 MiB image at full speed and verify its exact bytes.
    Rewrite all 64 objects, verify the source and take an ordinary mirror
@@ -42,12 +44,17 @@ leases and removes all fixture containers and networks.
    copy to complete. If the interruption missed the window, the replica
    must be exact before trying another snapshot. Three missed attempts
    fail the test.
-4. Compare each 256 KiB object with both payloads. REPRODUCED means
-   only the checkpoint object retained the old bytes. NOT_REPRODUCED
-   requires an exact copy followed by planned demotion, non-forced
-   promotion, role checks and successful reverse replication of a new
-   write. Short reads, other mismatches and incomplete observations fail
-   the test.
+4. Compare each 256 KiB object with both payloads.
+
+## Result
+
+REPRODUCED means only the checkpoint object retained the old bytes.
+NOT_REPRODUCED requires an exact copy followed by planned demotion,
+non-forced promotion, role checks and successful reverse replication of a
+new write. Short reads, other mismatches and incomplete observations fail
+the test.
+
+## Not covered
 
 This checks snapshot copy progress and exported data. It does not test
 journal mirroring or recovery after losing an entire cluster.

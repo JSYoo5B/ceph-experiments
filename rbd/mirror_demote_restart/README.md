@@ -1,5 +1,7 @@
 # Restarting an RBD mirror receiver during demotion
 
+## Defect
+
 A planned failover needs the receiver to finish copying the demotion
 snapshot. In Squid 19.2.3 and Tentacle 20.2.0, the receiver treats an
 incomplete non-primary demotion snapshot as orphaned on restart. Squid
@@ -8,7 +10,7 @@ incomplete non-primary demotion snapshot as orphaned on restart. Squid
 tags. The original branch already exists in v15.2.0, the first stable
 release with snapshot mirroring, so there is no earlier comparison.
 
-## Run
+## Procedure
 
 From the repository root, run the [version matrix](experiment.json) with
 
@@ -25,7 +27,7 @@ to the forward receiver are limited to 2 Mbit/s. The helper works inside
 the OSD network namespace. Cleanup restores the lease on failure and
 removes the links, clients and clusters.
 
-## Controls and interpretation
+### Trigger and controls
 
 Verify both 16 MiB images on the destination, rewrite every object and
 demote both primaries without an intervening snapshot. Check the source
@@ -33,6 +35,8 @@ bytes and require incomplete demotion copies immediately before and after
 sending SIGKILL to the forward receiver. While it is down, export the
 surviving replica and force-disable and remove the other source image.
 Restore the link speed and restart the same container.
+
+## Result
 
 - **demotion-resume** is REPRODUCED if the same copy stays incomplete or
   the removed image's replica remains listed. Each check allows five

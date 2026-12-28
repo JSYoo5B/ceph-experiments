@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -155,6 +156,38 @@ func TestRepositoryExperiments(t *testing.T) {
 					t.Error(err)
 				}
 			}
+		}
+	}
+}
+
+// TestManuals requires the sections that CONTRIBUTING.md describes.
+func TestManuals(t *testing.T) {
+	const root = "../.."
+	cases, err := Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range cases {
+		manual, err := os.ReadFile(filepath.Join(root, c.ID, "README.md"))
+		if err != nil {
+			t.Error(err)
+			continue
+		}
+		var got []string
+		for _, line := range strings.Split(string(manual), "\n") {
+			if strings.HasPrefix(line, "## ") {
+				got = append(got, line[3:])
+			}
+		}
+		want := []string{"Defect", "Procedure", "Result", "Not covered"}
+		if c.Kind() == KindObservation {
+			want[0] = "Behavior"
+		}
+		if !slices.Equal(got, want) && !slices.Equal(got, want[:3]) {
+			t.Errorf("%s: sections %q, want %q with the last one optional", c.ID, got, want)
+		}
+		if !strings.Contains(string(manual), "go run ./cmd/experiment run "+c.ID) {
+			t.Errorf("%s: the manual does not say how to run it", c.ID)
 		}
 	}
 }
