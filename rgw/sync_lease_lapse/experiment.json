@@ -3,7 +3,8 @@
   "timeout": "40m",
   "defects": [
     {
-      "untracked": "Found while testing and reading the source. No tracker entry was found for it.",
+      "refs": [{"tracker": 61171, "relation": "introduced-by"}],
+      "untracked": "No tracker entry reports it. The change for data sync fairness replaced the cancellation on a lost lease with a break.",
       "versions": {
         "18.2.8": "before",
         "19.2.0": "affected",

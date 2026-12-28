@@ -6,7 +6,13 @@
     {
       "name": "ordinary_user_denial_grant",
       "title": "A user-mode pipe replicates what its user may not read",
-      "untracked": "No tracker entry is known for this defect.",
+      "refs": [
+        {"tracker": 82318},
+        {"tracker": 83122, "relation": "backport", "release": "squid"},
+        {"tracker": 83123, "relation": "backport", "release": "tentacle"},
+        {"tracker": 83124, "relation": "backport", "release": "umbrella"},
+        {"tracker": 70093, "relation": "introduced-by"}
+      ],
       "versions": {
         "19.2.8": "before",
         "20.2.0": "affected",
@@ -21,7 +27,8 @@
     {
       "name": "priority_tags_owner_class",
       "title": "The pipe with the highest priority does not decide",
-      "untracked": "No tracker entry is known for this defect.",
+      "refs": [{"tracker": 69946, "relation": "related"}],
+      "untracked": "No tracker entry reports it. The related entry states that the rule with the highest priority should apply.",
       "versions": {
         "19.2.8": "affected",
         "20.2.0": "affected",

@@ -48,7 +48,7 @@ can differ between versions.
   `name` and a `title` each.
 - `refs` holds the Ceph tracker numbers. An entry without a `relation` reports
   the defect itself. The others are `duplicate`, `backport`, `introduced-by`
-  and `related`. A defect without a number says why in `untracked`.
+  and `related`. A defect that no entry reports says why in `untracked`.
 - `versions` gives the status of each version for this defect. `before` is a
   version from before the defect was introduced, `affected` has it and `fixed`
   contains the correction. Each status needs a version or a reason in

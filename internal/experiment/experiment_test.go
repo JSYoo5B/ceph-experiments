@@ -95,8 +95,11 @@ func TestLoadValidates(t *testing.T) {
 	for name, tc := range map[string]struct{ json, want string }{
 		"comparison":           {defect(ref + "," + compared), ""},
 		"untracked":            {defect(`"untracked":"none known",` + compared), ""},
+		"only its origin":      {defect(`"refs":[{"tracker":1,"relation":"introduced-by"}],"untracked":"none known",` + compared), ""},
+		"origin unexplained":   {defect(`"refs":[{"tracker":1,"relation":"introduced-by"}],` + compared), "either a ref"},
+		"reported untracked":   {defect(ref + `,"untracked":"none known",` + compared), "either a ref"},
 		"observe":              {manifest(`"observe":["19.2.0"]`), ""},
-		"no reference":         {defect(compared), "either refs or"},
+		"no reference":         {defect(compared), "either a ref"},
 		"no versions":          {manifest(`"variants":["host"]`), "either defects or observe"},
 		"mixed observe":        {manifest(`"observe":["19.2.0"],"defects":[{` + ref + "," + compared + `}]`), "either defects or observe"},
 		"missing status":       {defect(ref + `,"versions":{"19.2.0":"affected"},"unavailable":{"before":"x"}`), "status fixed has neither"},

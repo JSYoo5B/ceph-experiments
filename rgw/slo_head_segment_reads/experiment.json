@@ -3,7 +3,11 @@
   "timeout": "20m",
   "defects": [
     {
-      "untracked": "Found while testing and reading the source. No tracker entry was found for it.",
+      "refs": [
+        {"tracker": 12780, "relation": "related"},
+        {"tracker": 12920, "relation": "related"}
+      ],
+      "untracked": "No tracker entry reports it for static large objects. The related entries report the same reads for dynamic large objects, which their correction ended.",
       "versions": {
         "19.2.8": "affected",
         "20.2.6": "affected",

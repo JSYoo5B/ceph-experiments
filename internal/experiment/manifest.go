@@ -50,7 +50,7 @@ type Defect struct {
 	Name  string `json:"name,omitempty"`
 	Title string `json:"title,omitempty"`
 	Refs  []Ref  `json:"refs,omitempty"`
-	// Untracked says why there are no Refs.
+	// Untracked says why no Ref reports the defect itself.
 	Untracked string `json:"untracked,omitempty"`
 	// Optional says why a passing run may leave the defect undecided.
 	Optional string `json:"optional,omitempty"`
@@ -143,11 +143,12 @@ func (m Manifest) validate() error {
 }
 
 func (d Defect) validate() error {
-	if (len(d.Refs) > 0) == (d.Untracked != "") {
-		return errors.New("want either refs or the untracked reason")
-	}
 	if err := validateRefs(d.Refs); err != nil {
 		return err
+	}
+	reported := slices.ContainsFunc(d.Refs, func(r Ref) bool { return r.Relation == "" })
+	if reported == (d.Untracked != "") {
+		return errors.New("want either a ref that reports the defect or the untracked reason")
 	}
 	has := map[Status]bool{}
 	for version, status := range d.Versions {
