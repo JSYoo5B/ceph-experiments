@@ -29,7 +29,17 @@ type ClusterRun func(context.Context, string, ...testcontainers.ContainerCustomi
 // from that build.
 func NewSingleImageCluster(t *testing.T, run ClusterRun, image string, opts ...testcontainers.ContainerCustomizer) (*ceph.Container, testcontainers.Container) {
 	t.Helper()
-	cluster, err := run(t.Context(), image, opts...)
+	return startCluster(t, t.Context(), run, image, opts...)
+}
+
+func newSingleImageCluster(t *testing.T, ctx context.Context, image string, opts ...testcontainers.ContainerCustomizer) (*ceph.Container, testcontainers.Container) {
+	t.Helper()
+	return startCluster(t, ctx, ceph.Run, image, opts...)
+}
+
+func startCluster(t *testing.T, ctx context.Context, run ClusterRun, image string, opts ...testcontainers.ContainerCustomizer) (*ceph.Container, testcontainers.Container) {
+	t.Helper()
+	cluster, err := run(ctx, image, opts...)
 	if cluster != nil {
 		t.Cleanup(func() {
 			ReleaseAfterDiagnostics(t, 2*time.Minute, func(ctx context.Context) {
@@ -44,7 +54,7 @@ func NewSingleImageCluster(t *testing.T, run ClusterRun, image string, opts ...t
 	if err != nil {
 		t.Fatal(err)
 	}
-	client, err := testcontainers.Run(t.Context(), image, cluster.WithClient(),
+	client, err := testcontainers.Run(ctx, image, cluster.WithClient(),
 		ceph.WithIdleEntrypoint(),
 		testcontainers.WithWaitStrategy(wait.ForExec([]string{"ceph", "--connect-timeout", "5", "status"})),
 	)
