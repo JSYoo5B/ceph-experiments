@@ -223,14 +223,20 @@ func (l *Lab) StartRealm(config testcontainers.ContainerCustomizer) *multisite.F
 // restarted gateway has a new endpoint and needs a new client.
 func (l *Lab) S3Client(gateway *rgw.Gateway) S3Client {
 	l.T.Helper()
+	return l.s3Client(gateway, l.roots)
+}
+
+// s3Client uses HTTPS if roots is not nil.
+func (l *Lab) s3Client(gateway *rgw.Gateway, roots *x509.CertPool) S3Client {
+	l.T.Helper()
 	setup := l.Setup.S3Client
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.DisableKeepAlives = setup.NewConnections
 	find := gateway.S3Endpoint
-	if l.roots != nil {
+	if roots != nil {
 		find = gateway.S3SecureEndpoint
 		transport.DisableKeepAlives = true
-		transport.TLSClientConfig = &tls.Config{RootCAs: l.roots, MinVersion: tls.VersionTLS12}
+		transport.TLSClientConfig = &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}
 	}
 	l.T.Cleanup(transport.CloseIdleConnections)
 	endpoint, err := find(l.Ctx)

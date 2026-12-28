@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -88,6 +89,82 @@ func S3OwnBuckets(t testing.TB, create func(name string) error, teardown func(cr
 		created = append(created, name)
 	}
 	return nil
+}
+
+// S3Upload is a multipart upload whose parts are uploaded in order. An
+// experiment that judges the completion sends Completion to URL itself.
+type S3Upload struct {
+	// Path is the path of the object, and URL that of requests about the upload.
+	Path, URL string
+	// Started is the answer to the initiation.
+	Started S3Response
+
+	ctx    context.Context
+	client S3Client
+	etags  []string
+}
+
+// S3StartUpload initiates an upload of path with headers and requires its ID.
+func S3StartUpload(t *testing.T, ctx context.Context, client S3Client, path string, headers http.Header) *S3Upload {
+	t.Helper()
+	u := &S3Upload{Path: path, ctx: ctx, client: client}
+	u.Started = S3Do(t, ctx, client, "s3", http.MethodPost, path+"?uploads", nil, headers)
+	S3Require(t, u.Started, http.StatusOK)
+	var initiated struct {
+		ID string `xml:"UploadId"`
+	}
+	if err := xml.Unmarshal(u.Started.Body, &initiated); err != nil || initiated.ID == "" {
+		t.Fatalf("initiate %s: no upload ID (%v)", path, err)
+	}
+	u.URL = path + "?uploadId=" + url.QueryEscape(initiated.ID)
+	return u
+}
+
+// Part uploads data as the next part and requires an ETag in the answer.
+func (u *S3Upload) Part(t *testing.T, data []byte, headers http.Header) S3Response {
+	t.Helper()
+	number := len(u.etags) + 1
+	r := S3Do(t, u.ctx, u.client, "s3", http.MethodPut, fmt.Sprintf("%s&partNumber=%d", u.URL, number), data, headers)
+	S3Require(t, r, http.StatusOK)
+	etag := r.Headers.Get("ETag")
+	if etag == "" {
+		t.Fatalf("part %d of %s has no ETag", number, u.Path)
+	}
+	u.etags = append(u.etags, etag)
+	return r
+}
+
+// Completion returns the document that completes the upload with its parts.
+func (u *S3Upload) Completion() []byte {
+	var document strings.Builder
+	document.WriteString("<CompleteMultipartUpload>")
+	for i, etag := range u.etags {
+		fmt.Fprintf(&document, "<Part><PartNumber>%d</PartNumber><ETag>%s</ETag></Part>", i+1, etag)
+	}
+	document.WriteString("</CompleteMultipartUpload>")
+	return []byte(document.String())
+}
+
+// Complete completes the upload and requires a result: an error can also
+// follow the status 200.
+func (u *S3Upload) Complete(t *testing.T, headers http.Header) {
+	t.Helper()
+	done := S3Do(t, u.ctx, u.client, "s3", http.MethodPost, u.URL, u.Completion(), headers)
+	S3Require(t, done, http.StatusOK)
+	if result, err := S3ClassifyResultBody(done.Body, "CompleteMultipartUploadResult"); err != nil || result.Error {
+		t.Fatalf("complete %s: %+v %v", u.Path, result, err)
+	}
+}
+
+// S3Multipart stores parts at path as one completed upload with headers on its
+// initiation only.
+func S3Multipart(t *testing.T, ctx context.Context, client S3Client, path string, headers http.Header, parts ...[]byte) {
+	t.Helper()
+	u := S3StartUpload(t, ctx, client, path, headers)
+	for _, part := range parts {
+		u.Part(t, part, nil)
+	}
+	u.Complete(t, nil)
 }
 
 // This deliberately small test-only SigV4 client avoids adding a native client

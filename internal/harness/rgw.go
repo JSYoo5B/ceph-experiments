@@ -2,6 +2,7 @@ package harness
 
 import (
 	"context"
+	"crypto/x509"
 	"encoding/json"
 	"encoding/xml"
 	"net/http"
@@ -25,16 +26,37 @@ func RGWAdmin(t *testing.T, ctx context.Context, gateway *rgw.Gateway, args ...s
 	return result
 }
 
-// RGWColdPlacement adds COLD on a separate pool, restarts the gateway
-// and returns its new endpoint after verifying both class mappings.
-func RGWColdPlacement(t *testing.T, ctx context.Context, cluster *ceph.Container, gateway *rgw.Gateway, pool, standardCompression string) string {
+// OwnBuckets creates buckets with Lab.S3 and purges the created ones with all
+// their versions before the cluster shuts down. A bucket is a name or /name.
+func (l *Lab) OwnBuckets(buckets ...string) {
+	l.T.Helper()
+	purge := func(created []string) {
+		for _, bucket := range created {
+			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			_, err := l.Gateway.Admin(ctx, "bucket", "rm", "--bucket", strings.TrimPrefix(bucket, "/"), "--purge-objects")
+			cancel()
+			if err != nil {
+				l.T.Errorf("purge %s: %v", bucket, err)
+			}
+		}
+	}
+	if err := S3OwnBuckets(l.T, S3BucketCreator(l.T, l.Ctx, l.S3), purge, buckets...); err != nil {
+		l.T.Fatal(err)
+	}
+}
+
+// AddColdPlacement adds the storage class COLD on a separate pool, restarts the
+// gateway and verifies both class mappings. It renews Lab.S3, because the
+// restarted gateway has a new endpoint.
+func (l *Lab) AddColdPlacement(pool, standardCompression string) {
+	l.T.Helper()
 	const placement = "default-placement"
+	t, ctx, gateway := l.T, l.Ctx, l.Gateway
 	admin := func(args ...string) []byte {
 		t.Helper()
 		return RGWAdmin(t, ctx, gateway, args...)
 	}
-	t.Helper()
-	if _, err := cluster.CreatePool(ctx, ceph.PoolConfig{Name: pool, Application: "rgw"}); err != nil {
+	if _, err := l.Cluster.CreatePool(ctx, ceph.PoolConfig{Name: pool, Application: "rgw"}); err != nil {
 		t.Fatal(err)
 	}
 	// Admin runs in the gateway's own zone and zonegroup scope.
@@ -51,10 +73,7 @@ func RGWColdPlacement(t *testing.T, ctx context.Context, cluster *ceph.Container
 	if err := gateway.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
-	endpoint, err := gateway.S3Endpoint(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	l.S3 = l.S3Client(gateway)
 
 	var readBack struct {
 		Name       string `json:"name"`
@@ -78,41 +97,20 @@ func RGWColdPlacement(t *testing.T, ctx context.Context, cluster *ceph.Container
 		standard, cold := p.Val.StorageClasses["STANDARD"], p.Val.StorageClasses["COLD"]
 		t.Logf("zone=%s placement=%s STANDARD=%+v COLD=%+v", readBack.Name, p.Key, standard, cold)
 		if standard.DataPool != "" && standard.DataPool != pool && standard.CompressionType == standardCompression && cold.DataPool == pool && cold.CompressionType == "" {
-			return endpoint
+			return
 		}
 	}
 	t.Fatalf("invalid placement for COLD pool %s and STANDARD compression %q", pool, standardCompression)
-	return ""
 }
 
-// RGWVersionBuckets starts a gateway and purges each owned bucket with all
-// its versions before the cluster shuts down.
-func RGWVersionBuckets(t *testing.T, ctx context.Context, cluster *ceph.Container, buckets ...string) (*rgw.Gateway, S3Client) {
-	t.Helper()
-	gateway, err := rgw.Start(ctx, cluster, rgw.Config{})
-	if err != nil {
-		t.Fatal(err)
+// TLSClient is S3Client for the HTTPS endpoint of a gateway that the experiment
+// started with a certificate of its own. It trusts only roots.
+func (l *Lab) TLSClient(g *rgw.Gateway, roots *x509.CertPool) S3Client {
+	l.T.Helper()
+	if roots == nil {
+		l.T.Fatal("no roots for the HTTPS endpoint")
 	}
-	t.Logf("gateway: %s", ExecOutput(t, ctx, gateway, "radosgw", "--version"))
-	endpoint, err := gateway.S3Endpoint(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	client := S3Client{Endpoint: endpoint, Region: gateway.Region, AccessKey: gateway.AccessKey, SecretKey: gateway.SecretKey, HTTP: &http.Client{Timeout: 30 * time.Second}}
-	purge := func(created []string) {
-		for _, bucket := range created {
-			clean, cancel := context.WithTimeout(context.Background(), time.Minute)
-			_, err := gateway.Admin(clean, "bucket", "rm", "--bucket", strings.TrimPrefix(bucket, "/"), "--purge-objects")
-			cancel()
-			if err != nil {
-				t.Errorf("purge %s: %v", bucket, err)
-			}
-		}
-	}
-	if err := S3OwnBuckets(t, S3BucketCreator(t, ctx, client), purge, buckets...); err != nil {
-		t.Fatal(err)
-	}
-	return gateway, client
+	return l.s3Client(g, roots)
 }
 
 // RGWSetVersioning changes versioning and checks the state returned by S3.

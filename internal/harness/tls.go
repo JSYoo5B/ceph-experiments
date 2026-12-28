@@ -1,12 +1,10 @@
 package harness
 
 import (
-	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/md5"
 	"crypto/rand"
-	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/base64"
@@ -87,19 +85,6 @@ func tlsSerial(t *testing.T) *big.Int {
 		t.Fatal(err)
 	}
 	return serial
-}
-
-// RGWTLSClient verifies the gateway against the fixture CA, including
-// after a placement change has restarted the gateway on a new host port.
-func RGWTLSClient(t *testing.T, ctx context.Context, g *rgw.Gateway, roots *x509.CertPool) S3Client {
-	t.Helper()
-	endpoint, err := g.S3SecureEndpoint(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	transport := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}, DisableKeepAlives: true}
-	t.Cleanup(transport.CloseIdleConnections)
-	return S3Client{Endpoint: endpoint, AccessKey: g.AccessKey, SecretKey: g.SecretKey, Region: g.Region, HTTP: &http.Client{Transport: transport, Timeout: 30 * time.Second}}
 }
 
 // SSECKey is a customer key of the test. Only its headers leave the test;

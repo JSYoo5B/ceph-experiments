@@ -18,21 +18,70 @@ import (
 	"github.com/testcontainers/testcontainers-go"
 )
 
-// RBDMirrorSite creates one side of a snapshot mirror on its own bridge.
-func RBDMirrorSite(t *testing.T, ctx context.Context, image, pool string) (*ceph.Container, testcontainers.Container) {
-	t.Helper()
-	cluster, client := NewRBDCluster(t, ctx, image)
-	ExecOutput(t, ctx, client, "ceph", "osd", "pool", "create", pool, "8")
-	ExecOutput(t, ctx, client, "ceph", "osd", "pool", "set", pool, "pg_autoscale_mode", "off")
-	ExecOutput(t, ctx, client, "rbd", "pool", "init", pool)
-	observer, err := ceph.Observe(cluster)
-	if err != nil {
-		t.Fatal(err)
+// RBDMirrorPair is two clusters whose pool replicates by snapshots. Forward
+// replicates from Source to Destination. Reverse, for the way back after a
+// failover, is nil in a one-way pair.
+type RBDMirrorPair struct {
+	Source, Destination Site
+	Forward, Reverse    *rbdmirror.Container
+}
+
+// StartRBDMirror initializes pool on the two clusters of l and starts the
+// receiver of the destination and, for a two-way pair, that of the source. It
+// returns once the senders know their peers.
+func (l *Lab) StartRBDMirror(pool string, twoWay bool) RBDMirrorPair {
+	l.T.Helper()
+	if len(l.Sites) != 2 {
+		l.T.Fatalf("an RBD mirror needs two clusters, got %d", len(l.Sites))
 	}
-	if err := observer.WaitForClean(ctx); err != nil {
-		t.Fatal(err)
+	p := RBDMirrorPair{Source: l.Sites[0], Destination: l.Sites[1]}
+	for _, s := range l.Sites {
+		l.ExecIn(s.Client, "rbd", "pool", "init", pool)
+		l.WaitClean(s)
 	}
-	return cluster, client
+	p.Forward = rbdMirrorLink(l.T, l.Ctx, p.Source.Cluster, p.Destination.Cluster, l.Image, pool, "source", "destination")
+	if twoWay {
+		p.Reverse = rbdMirrorLink(l.T, l.Ctx, p.Destination.Cluster, p.Source.Cluster, l.Image, pool, "destination", "source")
+	}
+	rbdMirrorWaitTransmitPeer(l.T, l.Ctx, p.Forward.SourceRBD, pool, "destination")
+	if twoWay {
+		rbdMirrorWaitTransmitPeer(l.T, l.Ctx, p.Reverse.SourceRBD, pool, "source")
+	}
+	return p
+}
+
+// ImportRBDImage creates image on s with the content data. args are further
+// arguments of rbd import.
+func (l *Lab) ImportRBDImage(s Site, image string, data []byte, args ...string) {
+	l.T.Helper()
+	const seed = "/tmp/rbd-import-seed"
+	if err := s.Client.CopyToContainer(l.Ctx, data, seed, 0o600); err != nil {
+		l.T.Fatal(err)
+	}
+	l.ExecIn(s.Client, append([]string{"rbd", "import", seed, image, "--no-progress"}, args...)...)
+	l.ExecIn(s.Client, "rm", "-f", seed)
+}
+
+// RequireFailback completes the planned failover of image, which is demoted on
+// the source and has the content data on both sides. It promotes the
+// destination without force, requires the new roles, and requires that the next
+// write and snapshot of the new primary replicate back to the source.
+func (p RBDMirrorPair) RequireFailback(l *Lab, image string, data []byte) {
+	l.T.Helper()
+	const offset, length = 2 << 20, 1 << 20
+	if p.Reverse == nil || len(data) < offset+length {
+		l.T.Fatalf("a failback needs a two-way pair and an image of at least %d bytes, got %d", offset+length, len(data))
+	}
+	rbdMirrorPromote(l.T, l.Ctx, p.Destination.Client, image)
+	rbdMirrorAssertPrimary(l.T, l.Ctx, p.Destination.Client, image, true)
+	rbdMirrorAssertPrimary(l.T, l.Ctx, p.Source.Client, image, false)
+	final := bytes.Clone(data)
+	patch := RBDMirrorPayload(length, 89)
+	copy(final[offset:], patch)
+	RBDMirrorWriteRange(l.T, l.Ctx, p.Destination.Client, image, uint64(len(data)), offset, patch)
+	RBDMirrorCommand(l.T, l.Ctx, p.Reverse.SourceRBD, "mirror", "image", "snapshot", image)
+	RBDMirrorWaitBytes(l.T, l.Ctx, p.Source.Client, image, final)
+	l.T.Logf("%s was promoted without force and replicated back", image)
 }
 
 // RBDMirrorExec returns the exit code and both output streams
@@ -61,7 +110,7 @@ func RBDMirrorVerifyBytes(t *testing.T, ctx context.Context, client testcontaine
 	}
 }
 
-func RBDMirrorLink(t *testing.T, ctx context.Context, source, destination *ceph.Container, image, pool, sourceSite, destinationSite string) *rbdmirror.Container {
+func rbdMirrorLink(t *testing.T, ctx context.Context, source, destination *ceph.Container, image, pool, sourceSite, destinationSite string) *rbdmirror.Container {
 	t.Helper()
 	link, err := rbdmirror.Run(ctx, image, rbdmirror.WithConfig(rbdmirror.Config{
 		Source: source, Destination: destination, Pool: pool,
@@ -111,6 +160,7 @@ func RBDMirrorPayload(size, seed int) []byte {
 	return data
 }
 
+// RBDMirrorWriteRange writes data at offset of an image with size bytes.
 func RBDMirrorWriteRange(t *testing.T, ctx context.Context, client testcontainers.Container, image string, size, offset uint64, data []byte) {
 	t.Helper()
 	if offset > size || uint64(len(data)) > size-offset {
@@ -124,10 +174,12 @@ func RBDMirrorWriteRange(t *testing.T, ctx context.Context, client testcontainer
 	diff = binary.LittleEndian.AppendUint64(diff, uint64(len(data)))
 	diff = append(diff, data...)
 	diff = append(diff, 'e')
-	if err := client.CopyToContainer(ctx, diff, "/tmp/rbd-fixture-write.diff", 0o600); err != nil {
+	const path = "/tmp/rbd-fixture-write.diff"
+	if err := client.CopyToContainer(ctx, diff, path, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	ExecOutput(t, ctx, client, "rbd", "import-diff", "/tmp/rbd-fixture-write.diff", image, "--no-progress")
+	ExecOutput(t, ctx, client, "rbd", "import-diff", path, image, "--no-progress")
+	ExecOutput(t, ctx, client, "rm", "-f", path)
 }
 
 func RBDMirrorCommand(t *testing.T, ctx context.Context, command func(context.Context, ...string) ([]byte, error), args ...string) []byte {
@@ -139,7 +191,7 @@ func RBDMirrorCommand(t *testing.T, ctx context.Context, command func(context.Co
 	return out
 }
 
-func RBDMirrorWaitTransmitPeer(t *testing.T, parent context.Context, command func(context.Context, ...string) ([]byte, error), pool, site string) {
+func rbdMirrorWaitTransmitPeer(t *testing.T, parent context.Context, command func(context.Context, ...string) ([]byte, error), pool, site string) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(parent, 2*time.Minute)
 	defer cancel()
@@ -180,7 +232,7 @@ func RBDMirrorWaitTransmitPeer(t *testing.T, parent context.Context, command fun
 	}
 }
 
-func RBDMirrorPromote(t *testing.T, parent context.Context, client testcontainers.Container, image string) {
+func rbdMirrorPromote(t *testing.T, parent context.Context, client testcontainers.Container, image string) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(parent, 2*time.Minute)
 	defer cancel()
@@ -203,7 +255,7 @@ func RBDMirrorPromote(t *testing.T, parent context.Context, client testcontainer
 	}
 }
 
-func RBDMirrorAssertPrimary(t *testing.T, ctx context.Context, client testcontainers.Container, image string, expected bool) {
+func rbdMirrorAssertPrimary(t *testing.T, ctx context.Context, client testcontainers.Container, image string, expected bool) {
 	t.Helper()
 	var info map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(ExecOutput(t, ctx, client, "rbd", "info", image, "--format", "json")), &info); err != nil {
