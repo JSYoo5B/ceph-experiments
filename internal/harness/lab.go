@@ -56,6 +56,7 @@ type Option func(*startConfig)
 
 type startConfig struct {
 	clusterImage, network string
+	before                func(*testing.T, context.Context, string)
 }
 
 // ClustersFrom runs the clusters and the gateway of setup.json from image
@@ -68,6 +69,12 @@ func ClustersFrom(image string) Option {
 // variant that Report prints.
 func OnNetwork(network string) Option {
 	return func(c *startConfig) { c.network = network }
+}
+
+// AfterCheck runs check before the clusters start, with the image under test.
+// The timeout of setup.json covers it.
+func AfterCheck(check func(t *testing.T, ctx context.Context, image string)) Option {
+	return func(c *startConfig) { c.before = check }
 }
 
 // Start creates the fixture that the experiment's directory describes and
@@ -93,6 +100,9 @@ func Start(t *testing.T, opts ...Option) *Lab {
 	t.Cleanup(cancel)
 	l := &Lab{T: t, Ctx: ctx, Image: image, Setup: setup, conf: conf, variant: config.network}
 	t.Logf("image: %s", image)
+	if config.before != nil {
+		config.before(t, ctx, image)
+	}
 	for range max(1, setup.Clusters) {
 		l.Sites = append(l.Sites, l.startSite(config))
 	}

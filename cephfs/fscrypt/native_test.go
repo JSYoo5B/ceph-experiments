@@ -15,7 +15,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-experiments/internal/experiment"
 	"github.com/JSYoo5B/ceph-experiments/internal/harness"
 	ceph "github.com/JSYoo5B/ceph-testcontainers-go/ceph"
 	cephfssession "github.com/JSYoo5B/ceph-testcontainers-go/cephfs/session"
@@ -32,8 +31,7 @@ var fscryptProbe string
 // TestCephFSFscrypt observes the fscrypt API of the Linux kernel client and of
 // ceph-fuse on one filesystem.
 func TestCephFSFscrypt(t *testing.T) {
-	requireHost(t)
-	lab := harness.Start(t)
+	lab := harness.Start(t, harness.AfterCheck(requireHost))
 	c := newFscryptCluster(t, lab)
 	for _, path := range []string{kernelPath, fusePath} {
 		t.Run(path, func(t *testing.T) {
@@ -143,11 +141,8 @@ func mountOptions[T any](with func(func(*T)) testcontainers.CustomizeRequestOpti
 
 // requireHost requires what both client paths need from the host, in a
 // disposable container of the image under test and before the cluster starts.
-func requireHost(t *testing.T) {
+func requireHost(t *testing.T, ctx context.Context, image string) {
 	t.Helper()
-	image := experiment.Image(t)
-	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Minute)
-	defer cancel()
 	ctr, err := testcontainers.Run(ctx, image, ceph.WithIdleEntrypoint(), mountOptions(testcontainers.WithHostConfigModifier, fusePath))
 	if ctr != nil {
 		testcontainers.CleanupContainer(t, ctr)
