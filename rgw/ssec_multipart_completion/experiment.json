@@ -3,7 +3,11 @@
   "timeout": "20m",
   "defects": [
     {
-      "untracked": "The correction is in the Tentacle 20.2.5 release notes. Its tracker number is not established.",
+      "refs": [
+        {"tracker": 79606},
+        {"tracker": 80571, "relation": "backport", "release": "tentacle"},
+        {"tracker": 80570, "relation": "backport", "release": "umbrella"}
+      ],
       "versions": {
         "20.2.3": "affected",
         "20.2.4": "affected",

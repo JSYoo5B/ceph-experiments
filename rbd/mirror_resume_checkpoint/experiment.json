@@ -3,7 +3,7 @@
   "timeout": "30m",
   "defects": [
     {
-      "untracked": "No tracker entry is known for this defect.",
+      "refs": [{"tracker": 83225}],
       "versions": {
         "19.2.8": "affected",
         "20.2.6": "affected",

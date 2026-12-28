@@ -3,7 +3,7 @@
   "timeout": "40m",
   "defects": [
     {
-      "untracked": "No tracker entry is known for this defect.",
+      "untracked": "Found while testing and reading the source. No tracker entry was found for it.",
       "versions": {
         "18.2.8": "before",
         "19.2.0": "affected",

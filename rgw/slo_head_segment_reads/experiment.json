@@ -3,7 +3,7 @@
   "timeout": "20m",
   "defects": [
     {
-      "untracked": "The tracker number is not established.",
+      "untracked": "Found while testing and reading the source. No tracker entry was found for it.",
       "versions": {
         "19.2.8": "affected",
         "20.2.6": "affected",

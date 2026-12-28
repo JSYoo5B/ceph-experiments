@@ -19,7 +19,7 @@
     {
       "name": "resumed-bytes",
       "title": "The checkpoint object keeps its previous bytes after a restart",
-      "untracked": "No tracker entry is known for this defect.",
+      "refs": [{"tracker": 83225}],
       "optional": "The result needs a receiver that was stopped at a usable checkpoint, which a run cannot force.",
       "versions": {
         "19.2.4": "affected",

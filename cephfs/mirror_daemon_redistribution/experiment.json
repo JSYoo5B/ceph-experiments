@@ -4,7 +4,7 @@
   "variants": ["bridge", "host"],
   "defects": [
     {
-      "untracked": "Ceph main contains a correction. Its tracker number is not established.",
+      "refs": [{"tracker": 79010}],
       "versions": {
         "16.2.6": "before",
         "16.2.7": "affected",

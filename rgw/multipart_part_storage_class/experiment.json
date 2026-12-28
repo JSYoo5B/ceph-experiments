@@ -3,7 +3,11 @@
   "timeout": "20m",
   "defects": [
     {
-      "untracked": "The tracker number is not established.",
+      "refs": [
+        {"tracker": 81780},
+        {"tracker": 82245, "relation": "backport", "release": "tentacle"},
+        {"tracker": 82244, "relation": "backport", "release": "umbrella"}
+      ],
       "versions": {
         "18.2.8": "affected",
         "19.2.0": "affected",
