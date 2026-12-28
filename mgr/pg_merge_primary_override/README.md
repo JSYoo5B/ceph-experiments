@@ -26,7 +26,7 @@ On a Linux Docker engine with room for three OSDs, run this command from
 the repository root with Go 1.26 or later.
 
 ```sh
-go run ./cmd/experiment run mgr/pg_merge_primary_override
+./experiment run mgr/pg_merge_primary_override
 ```
 
 `TestPGMergeWithPrimaryOverride` uses the same image for the cluster and

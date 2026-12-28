@@ -13,7 +13,7 @@ The affected releases include Squid 19.2.8, Tentacle 20.2.6 and Umbrella
 
 ## Procedure
 
-Run `go run ./cmd/experiment run cephfs/snapshot_readdir_eviction` on
+Run `./experiment run cephfs/snapshot_readdir_eviction` on
 Linux with Docker. The selected image needs Python libcephfs and client
 debug logging. The fixture snapshots 3,000 files and replaces them with
 3,000 disjoint live names. Each mount reads 50 names, looks up 2,000

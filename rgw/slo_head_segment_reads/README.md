@@ -27,7 +27,7 @@ engine, run one experiment at a time. The official Umbrella amd64 image
 requires x86-64-v3.
 
 ```sh
-go run ./cmd/experiment run rgw/slo_head_segment_reads
+./experiment run rgw/slo_head_segment_reads
 ```
 
 `TestRGWSLOHeadSegmentReads` starts one OSD, one RGW with Swift and S3,

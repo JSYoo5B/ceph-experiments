@@ -62,7 +62,7 @@ Use a Linux Docker engine with host networking and room for two single-OSD
 clusters. Run from the repository root with exclusive use of the engine.
 
 ```sh
-go run ./cmd/experiment run rgw/sync_policy_translation
+./experiment run rgw/sync_policy_translation
 ```
 
 Bridge and host tests each build a fresh two-zone realm from one image.

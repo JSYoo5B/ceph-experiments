@@ -16,7 +16,7 @@ key state independently of the Ceph tag.
 
 ## Procedure
 
-Run `go run ./cmd/experiment run rgw/kms_failure_modes` from the repository
+Run `./experiment run rgw/kms_failure_modes` from the repository
 root. The runner compares the Squid, Tentacle and Umbrella builds in
 [experiment.json](experiment.json). A pass requires all controls
 and one consistent pair of key outcomes. There is no defect verdict.

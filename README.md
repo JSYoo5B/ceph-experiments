@@ -19,7 +19,8 @@ a library. It has no releases and no stable API.
 | Path | Contents |
 | --- | --- |
 | `<service>/<case>/` | One experiment: its manual (`README.md`), its defects or observed versions with their tracker numbers (`experiment.json`), its recorded runs (`results.jsonl`) and its test |
-| `cmd/experiment` | The command that finds experiments and compares versions |
+| `experiment` | The script that finds, runs and records experiments. It runs `cmd/experiment` with `go run`, so there is nothing to build or install |
+| `cmd/experiment` | Its source |
 | `internal/experiment` | The contract between a test and the runner: image selection, result lines, `experiment.json` and its index |
 | `internal/harness` | Fixture helpers that several experiments share |
 
@@ -32,10 +33,10 @@ Each defect of an experiment is related to its Ceph tracker numbers and to the
 versions it was run on. `list` selects by any of them:
 
 ```sh
-go run ./cmd/experiment list -tracker 75480
-go run ./cmd/experiment list -version 20.2.6 -status affected
-go run ./cmd/experiment list -service rbd
-go run ./cmd/experiment list -kind observation
+./experiment list -tracker 75480
+./experiment list -version 20.2.6 -status affected
+./experiment list -service rbd
+./experiment list -kind observation
 ```
 
 One defect can have several tracker numbers, such as one for each backport, and
@@ -49,7 +50,7 @@ Native runs need Go 1.26 or later and a Docker engine. Run one `go test` or
 runner process at a time on an engine. From the repository root:
 
 ```sh
-go run ./cmd/experiment run rgw/empty_sse_header
+./experiment run rgw/empty_sse_header
 ```
 
 `run` goes through every version in `experiment.json`, prints a Markdown table
@@ -59,8 +60,8 @@ one, of the closest earlier version, and a difference does not fail the run.
 `run` takes the same filters as `list`:
 
 ```sh
-go run ./cmd/experiment run -status fixed rgw/empty_sse_header
-go run ./cmd/experiment run -tracker 75480 -version 19.2.7
+./experiment run -status fixed rgw/empty_sse_header
+./experiment run -tracker 75480 -version 19.2.7
 ```
 
 A version that `experiment.json` does not list yet, such as a new patch
@@ -68,8 +69,8 @@ release, is run without judging its result. So is any image reference given
 with `-image`, including a local build with a candidate fix:
 
 ```sh
-go run ./cmd/experiment run -service rbd -version 20.2.7
-go run ./cmd/experiment run -image quay.io/ceph/ceph:v21.2.0 rgw/empty_sse_header
+./experiment run -service rbd -version 20.2.7
+./experiment run -image quay.io/ceph/ceph:v21.2.0 rgw/empty_sse_header
 ```
 
 `-n` prints what would run. `go test ./...` needs no Docker: it checks the
@@ -85,8 +86,8 @@ local changes. `report` prints what was recorded for each defect and version,
 with the same filters:
 
 ```sh
-go run ./cmd/experiment run -record rgw/empty_sse_header
-go run ./cmd/experiment report -tracker 75480
+./experiment run -record rgw/empty_sse_header
+./experiment report -tracker 75480
 ```
 
 `experiment.json` says what a version must give, and `results.jsonl` says what

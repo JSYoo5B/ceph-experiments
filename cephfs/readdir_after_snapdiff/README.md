@@ -15,7 +15,7 @@ The affected releases include Squid 19.2.8, Tentacle 20.2.6 and Umbrella
 
 ## Procedure
 
-Run `go run ./cmd/experiment run cephfs/readdir_after_snapdiff` on Linux
+Run `./experiment run cephfs/readdir_after_snapdiff` on Linux
 with Docker. The image must include Python libcephfs with `opensnapdiff`.
 The experiment uses the unmasked API. A missing binding fails the setup.
 

@@ -17,7 +17,7 @@ to COLD cannot exercise this path.
 
 ## Procedure
 
-Run `go run ./cmd/experiment run rgw/compressed_copy_accounting` from
+Run `./experiment run rgw/compressed_copy_accounting` from
 the repository root on a Docker host. Each image starts a fresh cluster
 and gateway. The test removes the buckets and discards the cluster with
 its extra pool and placement settings.

@@ -12,7 +12,7 @@ is restored from a backup under a new name.
 Run from the repository root with Go and a Linux Docker engine:
 
 ```sh
-go run ./cmd/experiment run rbd/encrypted_clone_flatten
+./experiment run rbd/encrypted_clone_flatten
 ```
 
 Each run uses one Ceph image for a single-OSD cluster, an administrative

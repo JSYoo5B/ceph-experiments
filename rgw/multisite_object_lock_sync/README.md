@@ -11,7 +11,7 @@ are affected. Tentacle 20.2.5 and Umbrella 21.2.0 carry the correction.
 
 ## Procedure
 
-Run `go run ./cmd/experiment run rgw/multisite_object_lock_sync` from the
+Run `./experiment run rgw/multisite_object_lock_sync` from the
 repository root. Docker must accommodate two single-OSD clusters at once.
 Each hosts one zone in the same realm and zonegroup. All components use
 the selected image.

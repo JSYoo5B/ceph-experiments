@@ -13,7 +13,7 @@ header control in that series.
 
 ## Procedure
 
-Run `go run ./cmd/experiment run rgw/lifecycle_expiration_header` from the
+Run `./experiment run rgw/lifecycle_expiration_header` from the
 repository root on a Linux Docker host. TestRGWLifecycleExpirationHeader
 uses a single OSD and one gateway. It reads response metadata without
 waiting for lifecycle deletion.

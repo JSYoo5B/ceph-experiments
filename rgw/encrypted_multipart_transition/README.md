@@ -24,7 +24,7 @@ lengths in `user.rgw.crypt.part-lengths`. See the corrected path in
 
 ## Procedure
 
-Run `go run ./cmd/experiment run rgw/encrypted_multipart_transition`
+Run `./experiment run rgw/encrypted_multipart_transition`
 from the repository root with a local Docker engine. The test uses one
 OSD and a gateway with a verified loopback HTTPS endpoint. It configures
 COLD on a separate pool and verifies both placements after restart.

@@ -10,7 +10,7 @@ appears in v19.2.8, v20.2.6 and v21.2.2.
 
 ## Procedure
 
-Run `go run ./cmd/experiment run rbd/trash_purge_timezone` with Linux Docker.
+Run `./experiment run rbd/trash_purge_timezone` with Linux Docker.
 The official image supplies Python, rados and rbd. POSIX TZ strings set
 fixed offsets in client processes without changing the host clock.
 

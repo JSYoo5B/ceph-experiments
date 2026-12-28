@@ -12,7 +12,7 @@ implementation lacks the option needed to establish the controls.
 
 ## Procedure
 
-Run `go run ./cmd/experiment run rbd/group_snap_default_quiesce` from the
+Run `./experiment run rbd/group_snap_default_quiesce` from the
 repository root with Docker. The selected image provides the single-OSD
 cluster and a client with Python 3, ctypes, librados, librbd and the Ceph CLI.
 Teardown removes the client and cluster with their disposable storage.

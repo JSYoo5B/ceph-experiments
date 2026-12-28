@@ -31,7 +31,7 @@ request asked to encrypt with a valid algorithm.
 ## Procedure
 
 ```sh
-go run ./cmd/experiment run rgw/empty_sse_header
+./experiment run rgw/empty_sse_header
 ```
 
 One cluster with one OSD, one gateway over plain HTTP, and two buckets without

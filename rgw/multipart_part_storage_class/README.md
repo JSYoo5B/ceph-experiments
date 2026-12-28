@@ -17,7 +17,7 @@ provide an unaffected control.
 
 ## Procedure
 
-Run `go run ./cmd/experiment run rgw/multipart_part_storage_class` from
+Run `./experiment run rgw/multipart_part_storage_class` from
 the repository root on a Docker host. Each image gets its own cluster.
 Cleanup aborts unfinished uploads, deletes the objects and buckets and
 discards the cluster with its extra pool.

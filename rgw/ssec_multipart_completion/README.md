@@ -15,7 +15,7 @@ that cannot enforce both controls cannot serve as a baseline.
 
 ## Procedure
 
-Run `go run ./cmd/experiment run rgw/ssec_multipart_completion` from the
+Run `./experiment run rgw/ssec_multipart_completion` from the
 repository root with local Docker. One OSD and a gateway serve separate
 one-part uploads over verified loopback HTTPS. The test checks initiation,
 the uploaded part and ListParts for the requested checksum mode. It sends

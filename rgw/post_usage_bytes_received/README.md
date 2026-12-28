@@ -18,7 +18,7 @@ comparison.
 
 ## Procedure
 
-Run `go run ./cmd/experiment run rgw/post_usage_bytes_received` from the
+Run `./experiment run rgw/post_usage_bytes_received` from the
 repository root on a Docker host. The experiment uses one disposable Ceph
 cluster and gateway per image. Removing the cluster also removes its users,
 buckets, objects, configuration and usage log.

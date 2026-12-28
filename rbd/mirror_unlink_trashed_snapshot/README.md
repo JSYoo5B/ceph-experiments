@@ -19,7 +19,7 @@ Earlier stable series lack snapshot mirroring.
 Run the [boundary versions](experiment.json) from the repository root.
 
 ```sh
-go run ./cmd/experiment run rbd/mirror_unlink_trashed_snapshot
+./experiment run rbd/mirror_unlink_trashed_snapshot
 ```
 
 Use Linux Docker with bridge networking and readable container logs.

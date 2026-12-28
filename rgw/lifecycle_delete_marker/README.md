@@ -7,7 +7,7 @@ only version left.
 
 ## Procedure
 
-Run `go run ./cmd/experiment run rgw/lifecycle_delete_marker` from the
+Run `./experiment run rgw/lifecycle_delete_marker` from the
 repository root on a Linux Docker host. TestRGWLifecycleDeleteMarker uses
 one OSD, an admin client and a gateway on the selected Tentacle image.
 

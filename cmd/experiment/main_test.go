@@ -122,6 +122,6 @@ func TestIndexIsCurrent(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !bytes.Equal(got, want.Bytes()) {
-		t.Error("EXPERIMENTS.md is out of date; run: go run ./cmd/experiment index > EXPERIMENTS.md")
+		t.Error("EXPERIMENTS.md is out of date; run: ./experiment index > EXPERIMENTS.md")
 	}
 }

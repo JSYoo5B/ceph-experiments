@@ -16,7 +16,7 @@ The closing-session check is absent in Squid through 19.2.8 and Tentacle
 
 ## Procedure
 
-Run `go run ./cmd/experiment run cephfs/reclaim_closing_open` on Linux
+Run `./experiment run cephfs/reclaim_closing_open` on Linux
 with Docker. The disposable single-MDS cluster needs the matching
 libcephfs C API, MDS debug logs and permission to pause OSD I/O.
 An unpaused takeover must succeed. A second takeover pauses I/O to hold

@@ -11,7 +11,7 @@ Compare `src/client/Client.cc` at those tags (Ceph Tracker 73639).
 
 ## Procedure
 
-Run `go run ./cmd/experiment run cephfs/mds_requests_json` on Linux with
+Run `./experiment run cephfs/mds_requests_json` on Linux with
 Docker. The selected image supplies both the cluster and the Python
 libcephfs clients. One mount locks two files. A second mount must encounter
 contention on both before it starts two blocking calls. The test reads one

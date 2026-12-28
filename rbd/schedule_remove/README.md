@@ -12,7 +12,7 @@ The commands in v15.2.0 already use the conditional parser. The v14.2.0
 
 ## Procedure
 
-Run `go run ./cmd/experiment run rbd/schedule_remove` with Linux Docker.
+Run `./experiment run rbd/schedule_remove` with Linux Docker.
 On a clean one-OSD cluster the test enables rbd_support and runs both
 `rbd trash purge schedule` and `rbd mirror snapshot schedule`. Each receives
 `remove dummy` and `remove 1d dummy` first without a policy and then with

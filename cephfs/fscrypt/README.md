@@ -9,7 +9,7 @@ from one that accepts a policy and implements the key lifecycle.
 ## Procedure
 
 ```sh
-go run ./cmd/experiment run cephfs/fscrypt
+./experiment run cephfs/fscrypt
 ```
 
 Use rootful Linux Docker without UID remapping. The engine kernel must

@@ -9,7 +9,7 @@ The correction in 20.2.3 handles an existing prefix.
 
 ## Procedure
 
-Run `go run ./cmd/experiment run rgw/legacy_replication_destination` from
+Run `./experiment run rgw/legacy_replication_destination` from
 the repository root with Docker available. The single-OSD cluster, admin
 client and writer gateway stay on the official 19.2.5 image to keep the
 persisted representation and storage backend identical across runs.

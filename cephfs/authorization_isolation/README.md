@@ -60,7 +60,7 @@ adds the group to the namespace.
 
 ## Procedure
 
-Run `go run ./cmd/experiment run cephfs/authorization_isolation` on a Linux
+Run `./experiment run cephfs/authorization_isolation` on a Linux
 Docker host with Go 1.26 or newer. The cluster and all clients use the same
 Ceph image, including its Python libcephfs and librados bindings. No host
 mount is needed.

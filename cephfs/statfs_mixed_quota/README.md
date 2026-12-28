@@ -12,7 +12,7 @@ This checks reported capacity only. It does not exercise enforcement.
 
 ## Procedure
 
-Run `go run ./cmd/experiment run cephfs/statfs_mixed_quota` on Linux
+Run `./experiment run cephfs/statfs_mixed_quota` on Linux
 with Docker and a data pool larger than 64 MiB. The image supplies Python
 libcephfs. A fresh mount with quota accounting and quota reporting enabled
 checks distinct inodes, quota attributes and recursive byte counts after

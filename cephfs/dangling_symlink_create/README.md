@@ -28,7 +28,7 @@ it. Later Squid, Tentacle and Umbrella releases keep the form of 19.2.3. See
 ## Procedure
 
 ```sh
-go run ./cmd/experiment run cephfs/dangling_symlink_create
+./experiment run cephfs/dangling_symlink_create
 ```
 
 Each image supplies the cluster, its filesystem and the client. The client

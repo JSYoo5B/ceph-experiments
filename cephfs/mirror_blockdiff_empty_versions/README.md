@@ -36,7 +36,7 @@ Use a Linux Docker engine with room for two clusters. From the repository root
 run
 
 ```sh
-go run ./cmd/experiment run cephfs/mirror_blockdiff_empty_versions
+./experiment run cephfs/mirror_blockdiff_empty_versions
 ```
 
 Each image supplies both clusters, their clients and the mirror daemon, and

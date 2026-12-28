@@ -17,7 +17,7 @@ The preceding Mimic release lacks this manager command.
 
 ## Procedure
 
-Run `go run ./cmd/experiment run rbd/perf_data_pool` on a Linux Docker
+Run `./experiment run rbd/perf_data_pool` on a Linux Docker
 engine with room for three OSDs. The client creates a 2+1 EC pool with OSD
 failure domains and overwrites enabled. It checks the data pool with
 `rbd info`. Two writers flush 4 KiB writes to separate 8 MiB images.

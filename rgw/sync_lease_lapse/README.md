@@ -22,7 +22,7 @@ and [Umbrella v21.2.2](https://github.com/ceph/ceph/blob/v21.2.2/src/rgw/driver/
 
 ## Procedure
 
-Run `go run ./cmd/experiment run rgw/sync_lease_lapse` on Linux with
+Run `./experiment run rgw/sync_lease_lapse` on Linux with
 a local Docker engine that supports pause and unpause. The Docker CLI
 and testcontainers must use the same engine. The test pauses only the
 gateways it creates. It leaves connections open and changes no network

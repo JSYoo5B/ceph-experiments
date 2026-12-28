@@ -17,7 +17,7 @@ a working never-versioned control for both writers.
 
 ## Procedure
 
-Run `go run ./cmd/experiment run rgw/suspended_conditional_writes` on a
+Run `./experiment run rgw/suspended_conditional_writes` on a
 Linux Docker host from the repository root. TestRGWSuspendedConditionalWrites
 uses one OSD and one gateway. It covers PUT and single-part uploads with
 the precondition on CompleteMultipartUpload.

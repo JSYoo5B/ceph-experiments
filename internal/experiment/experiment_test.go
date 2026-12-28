@@ -186,7 +186,7 @@ func TestManuals(t *testing.T) {
 		if !slices.Equal(got, want) && !slices.Equal(got, want[:3]) {
 			t.Errorf("%s: sections %q, want %q with the last one optional", c.ID, got, want)
 		}
-		if !strings.Contains(string(manual), "go run ./cmd/experiment run "+c.ID) {
+		if !strings.Contains(string(manual), "./experiment run "+c.ID) {
 			t.Errorf("%s: the manual does not say how to run it", c.ID)
 		}
 	}

@@ -23,7 +23,7 @@ Use a Linux Docker engine with host networking and room for two independent
 clusters. Run one experiment at a time. From the repository root run
 
 ```sh
-go run ./cmd/experiment run cephfs/mirror_daemon_redistribution
+./experiment run cephfs/mirror_daemon_redistribution
 ```
 
 Use `run -image IMAGE cephfs/mirror_daemon_redistribution` for a candidate

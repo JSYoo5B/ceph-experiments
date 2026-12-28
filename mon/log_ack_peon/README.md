@@ -22,7 +22,7 @@ From the repository root on a Linux Docker host with room for three
 MONs, a manager, three OSDs and administrative clients, run
 
 ```sh
-go run ./cmd/experiment run mon/log_ack_peon
+./experiment run mon/log_ack_peon
 ```
 
 The test needs readable container logs for the whole measurement.

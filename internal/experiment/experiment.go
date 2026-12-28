@@ -33,7 +33,7 @@ func Image(t testing.TB) string {
 	t.Helper()
 	image := os.Getenv(ImageEnv)
 	if image == "" {
-		t.Skipf("native experiment: set %s or use go run ./cmd/experiment", ImageEnv)
+		t.Skipf("native experiment: set %s or use ./experiment", ImageEnv)
 	}
 	return image
 }

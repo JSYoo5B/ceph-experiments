@@ -28,7 +28,7 @@ part number in 18.2.8, which already has the correction.
 ## Procedure
 
 ```sh
-go run ./cmd/experiment run rgw/single_part_multipart_read
+./experiment run rgw/single_part_multipart_read
 ```
 
 Each image supplies a cluster with one OSD and one gateway. The image must

@@ -10,7 +10,7 @@ Tentacle 20.2.5 and Umbrella 21.2.0 select the owner again.
 
 ## Procedure
 
-Run `go run ./cmd/experiment run rgw/zonegroup_redirect_endpoint` from
+Run `./experiment run rgw/zonegroup_redirect_endpoint` from
 the repository root. Docker must accommodate two single-OSD clusters
 running the selected image. Each hosts one zone in a different zonegroup
 of the same realm.

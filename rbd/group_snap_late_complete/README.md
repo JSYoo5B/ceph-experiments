@@ -21,7 +21,7 @@ provide the RBD CLI and Python 3 with the rados binding. From the repository
 root run one experiment at a time.
 
 ```sh
-go run ./cmd/experiment run rbd/group_snap_late_complete
+./experiment run rbd/group_snap_late_complete
 ```
 
 ### Trigger and controls

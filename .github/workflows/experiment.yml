@@ -28,7 +28,7 @@ jobs:
           ARGS: ${{ inputs.args }}
         run: |
           read -ra selection <<< "$ARGS"
-          go run ./cmd/experiment run -n "${selection[@]}" > plan.txt
+          ./experiment run -n "${selection[@]}" > plan.txt
           cat plan.txt
           echo "names=$(cut -d' ' -f1 plan.txt | uniq | jq -Rnc '[inputs]')" >> "$GITHUB_OUTPUT"
 
@@ -52,7 +52,7 @@ jobs:
           NAME: ${{ matrix.name }}
         run: |
           read -ra selection <<< "$ARGS"
-          go run ./cmd/experiment run -record -only "$NAME" "${selection[@]}"
+          ./experiment run -record -only "$NAME" "${selection[@]}"
       - name: Name the records
         if: always()
         id: records

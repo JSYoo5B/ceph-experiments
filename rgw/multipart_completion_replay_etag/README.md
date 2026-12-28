@@ -15,7 +15,7 @@ the required second successful completion.
 
 ## Procedure
 
-Run `go run ./cmd/experiment run rgw/multipart_completion_replay_etag`
+Run `./experiment run rgw/multipart_completion_replay_etag`
 from the repository root with a local Docker engine. One OSD and one
 gateway serve the test over verified loopback HTTPS. The client uploads
 one known part, checks its MD5 ETag and computes the multipart ETag from

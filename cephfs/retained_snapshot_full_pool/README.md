@@ -21,7 +21,7 @@ v20.2.1, which flush the retained state before moving the directory.
 From the repository root on a Linux Docker host, run
 
 ```sh
-go run ./cmd/experiment run cephfs/retained_snapshot_full_pool
+./experiment run cephfs/retained_snapshot_full_pool
 ```
 
 Each image supplies a disposable cluster, filesystem and client with Python

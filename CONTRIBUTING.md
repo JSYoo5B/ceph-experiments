@@ -78,11 +78,11 @@ without sizes, times or generated names, so that runs can be compared.
 - An observation lists its versions in `observe` instead of `defects`. Its
   `refs` are optional.
 - After changing a title, a tracker number or the kind, run
-  `go run ./cmd/experiment index > EXPERIMENTS.md`.
+  `./experiment index > EXPERIMENTS.md`.
 
 ### `results.jsonl`
 
-`go run ./cmd/experiment run -record` writes this file. Commit the runs that the
+`./experiment run -record` writes this file. Commit the runs that the
 statuses in `experiment.json` rest on. Lines are only appended, never edited or
 removed, also when a later run disagrees. When a record contradicts a status,
 find out why before changing either.

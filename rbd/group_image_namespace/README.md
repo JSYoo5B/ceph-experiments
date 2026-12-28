@@ -13,7 +13,7 @@ pre-defect control.
 
 ## Procedure
 
-Run `go run ./cmd/experiment run rbd/group_image_namespace` from the repository
+Run `./experiment run rbd/group_image_namespace` from the repository
 root with Docker. The selected image supplies one OSD, an administrative client,
 Python 3 and the Ceph CLI. The cluster and all its storage are disposable.
 

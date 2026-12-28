@@ -19,7 +19,7 @@ mode. No corrected stable patch is known in these three later series.
 From the repository root, compare the [selected patches](experiment.json).
 
 ```sh
-go run ./cmd/experiment run rbd/mirror_resume_checkpoint
+./experiment run rbd/mirror_resume_checkpoint
 ```
 
 Use a Linux Docker engine and a Docker CLI pointing at the same engine.

@@ -15,7 +15,7 @@ release with snapshot mirroring, so there is no earlier comparison.
 From the repository root, run the [version matrix](experiment.json) with
 
 ```sh
-go run ./cmd/experiment run rbd/mirror_demote_restart
+./experiment run rbd/mirror_demote_restart
 ```
 
 Use a Linux Docker engine with bridge networks, kernel netem, prio and
