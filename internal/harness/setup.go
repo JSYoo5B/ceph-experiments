@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -20,13 +19,9 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-const (
-	// SetupName is the file in an experiment's directory that describes the
-	// fixture that Start creates.
-	SetupName = "setup.yaml"
-	// CephConfName is the optional file with the Ceph options of its clusters.
-	CephConfName = "ceph.conf"
-)
+// SetupName is the file in an experiment's directory that describes the
+// fixture that Start creates.
+const SetupName = "setup.yaml"
 
 // Setup is a setup.yaml: what an experiment needs to run but a reader does not
 // need in order to understand the defect. Values that decide the result belong
@@ -59,6 +54,9 @@ type ClusterSetup struct {
 	// Filesystems are the names of the CephFS filesystems.
 	Filesystems []string    `yaml:"filesystems"`
 	Pools       []PoolSetup `yaml:"pools"`
+	// CephOptions are in effect from the start of the cluster, in every
+	// container of the fixture.
+	CephOptions CephOptions `yaml:"ceph_options"`
 }
 
 // PoolSetup is a pool that exists before the experiment begins.
@@ -246,109 +244,114 @@ func (c ClusterSetup) options() []testcontainers.ContainerCustomizer {
 	return opts
 }
 
-// ConfOption is one line of a ceph.conf.
-type ConfOption struct{ Section, Name, Value string }
+// CephOptions are Ceph options by section. RGW reads "client.admin".
+type CephOptions []CephOption
+
+// CephOption is one option in a section.
+type CephOption struct{ Section, Name, Value string }
 
 // The kinds of values of Ceph options.
 var (
-	confBool = func(v string) bool { return v == "true" || v == "false" }
-	confInt  = func(v string) bool { _, err := strconv.ParseUint(v, 10, 63); return err == nil }
-	confText = func(v string) bool { return v != "" }
+	optionBool = func(v string) bool { return v == "true" || v == "false" }
+	optionInt  = func(v string) bool { _, err := strconv.ParseUint(v, 10, 63); return err == nil }
+	optionText = func(v string) bool { return v != "" }
 )
 
-func confOneOf(values ...string) func(string) bool {
+func optionOneOf(values ...string) func(string) bool {
 	return func(v string) bool { return slices.Contains(values, v) }
 }
 
-// confOptions are the options that a ceph.conf may set. Ceph ignores an option
+// cephOptions are the options that a setup.yaml may set. Ceph ignores an option
 // that it does not know, so a misspelled one would silently change what an
 // experiment tests. Add an option here before the first use.
-var confOptions = map[string]func(string) bool{
-	"osd_mclock_skip_benchmark":            confBool,
-	"rgw_crypt_require_ssl":                confBool,
-	"rgw_crypt_s3_kms_backend":             confOneOf("vault"),
-	"rgw_crypt_sse_s3_backend":             confOneOf("vault"),
-	"rgw_crypt_sse_s3_vault_addr":          confText,
-	"rgw_crypt_sse_s3_vault_auth":          confOneOf("token", "agent"),
-	"rgw_crypt_sse_s3_vault_prefix":        confText,
-	"rgw_crypt_sse_s3_vault_secret_engine": confOneOf("transit"),
-	"rgw_crypt_sse_s3_vault_ssl_cacert":    confText,
-	"rgw_crypt_sse_s3_vault_token_file":    confText,
-	"rgw_crypt_sse_s3_vault_verify_ssl":    confBool,
-	"rgw_crypt_vault_addr":                 confText,
-	"rgw_crypt_vault_auth":                 confOneOf("token", "agent"),
-	"rgw_crypt_vault_prefix":               confText,
-	"rgw_crypt_vault_secret_engine":        confOneOf("kv", "transit"),
-	"rgw_crypt_vault_ssl_cacert":           confText,
-	"rgw_crypt_vault_token_file":           confText,
-	"rgw_crypt_vault_verify_ssl":           confBool,
-	"rgw_curl_low_speed_time":              confInt,
-	"rgw_enable_lc_threads":                confBool,
-	"rgw_enable_usage_log":                 confBool,
-	"rgw_lc_debug_interval":                confInt,
-	"rgw_usage_log_flush_threshold":        confInt,
-	"rgw_usage_log_tick_interval":          confInt,
+var cephOptions = map[string]func(string) bool{
+	"osd_mclock_skip_benchmark":            optionBool,
+	"rgw_crypt_require_ssl":                optionBool,
+	"rgw_crypt_s3_kms_backend":             optionOneOf("vault"),
+	"rgw_crypt_sse_s3_backend":             optionOneOf("vault"),
+	"rgw_crypt_sse_s3_vault_addr":          optionText,
+	"rgw_crypt_sse_s3_vault_auth":          optionOneOf("token", "agent"),
+	"rgw_crypt_sse_s3_vault_prefix":        optionText,
+	"rgw_crypt_sse_s3_vault_secret_engine": optionOneOf("transit"),
+	"rgw_crypt_sse_s3_vault_ssl_cacert":    optionText,
+	"rgw_crypt_sse_s3_vault_token_file":    optionText,
+	"rgw_crypt_sse_s3_vault_verify_ssl":    optionBool,
+	"rgw_crypt_vault_addr":                 optionText,
+	"rgw_crypt_vault_auth":                 optionOneOf("token", "agent"),
+	"rgw_crypt_vault_prefix":               optionText,
+	"rgw_crypt_vault_secret_engine":        optionOneOf("kv", "transit"),
+	"rgw_crypt_vault_ssl_cacert":           optionText,
+	"rgw_crypt_vault_token_file":           optionText,
+	"rgw_crypt_vault_verify_ssl":           optionBool,
+	"rgw_curl_low_speed_time":              optionInt,
+	"rgw_enable_lc_threads":                optionBool,
+	"rgw_enable_usage_log":                 optionBool,
+	"rgw_lc_debug_interval":                optionInt,
+	"rgw_usage_log_flush_threshold":        optionInt,
+	"rgw_usage_log_tick_interval":          optionInt,
 }
 
-// LoadCephConf reads and validates the ceph.conf in dir. No file means no
-// options. It accepts sections, comment lines and "name = value" with the
-// name in its snake_case form.
-func LoadCephConf(dir string) ([]ConfOption, error) {
-	path := filepath.Join(dir, CephConfName)
-	data, err := os.ReadFile(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	options, err := parseCephConf(string(data))
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
-	}
-	return options, nil
-}
+var cephSections = []string{"global", "mon", "mgr", "osd", "mds", "client", "client.admin"}
 
-func parseCephConf(data string) ([]ConfOption, error) {
-	var options []ConfOption
-	section := ""
-	for i, line := range strings.Split(data, "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" || line[0] == '#' || line[0] == ';' {
-			continue
+func (options *CephOptions) UnmarshalYAML(node *yaml.Node) error {
+	err := eachKey(node, func(section string, names *yaml.Node) error {
+		if !slices.Contains(cephSections, section) {
+			return fmt.Errorf("line %d: unknown section %q", names.Line, section)
 		}
-		if name, ok := strings.CutPrefix(line, "["); ok {
-			section, ok = strings.CutSuffix(name, "]")
-			if !ok || !slices.Contains([]string{"global", "mon", "mgr", "osd", "mds", "client", "client.admin"}, section) {
-				return nil, fmt.Errorf("line %d: unknown section %q", i+1, line)
+		return eachKey(names, func(name string, value *yaml.Node) error {
+			valid, known := cephOptions[name]
+			switch {
+			case !known:
+				return fmt.Errorf("line %d: unknown option %q", value.Line, name)
+			case value.Kind != yaml.ScalarNode || !valid(value.Value) || strings.ContainsAny(value.Value, "#;\\\"'\r\n") || strings.TrimSpace(value.Value) != value.Value:
+				return fmt.Errorf("line %d: invalid value %q of %s", value.Line, value.Value, name)
 			}
-			continue
-		}
-		name, value, ok := strings.Cut(line, "=")
-		name, value = strings.TrimSpace(name), strings.TrimSpace(value)
-		valid, known := confOptions[name]
-		switch {
-		case !ok:
-			return nil, fmt.Errorf("line %d: want name = value", i+1)
-		case section == "":
-			return nil, fmt.Errorf("line %d: %s is outside a section", i+1, name)
-		case !known:
-			return nil, fmt.Errorf("line %d: unknown option %q", i+1, name)
-		case !valid(value) || strings.ContainsAny(value, "#;"):
-			return nil, fmt.Errorf("line %d: invalid value %q of %s", i+1, value, name)
-		case slices.ContainsFunc(options, func(o ConfOption) bool { return o.Section == section && o.Name == name }):
-			return nil, fmt.Errorf("line %d: %s is repeated", i+1, name)
-		}
-		options = append(options, ConfOption{section, name, value})
+			*options = append(*options, CephOption{section, name, value.Value})
+			return nil
+		})
+	})
+	if err != nil {
+		return fmt.Errorf("ceph_options: %w", err)
 	}
-	if len(options) == 0 {
-		return nil, errors.New("no options")
+	return nil
+}
+
+// eachKey calls f for every key of a mapping, which must have one and repeat
+// none.
+func eachKey(node *yaml.Node, f func(key string, value *yaml.Node) error) error {
+	if node.Kind != yaml.MappingNode || len(node.Content) == 0 {
+		return fmt.Errorf("line %d: want keys with values", node.Line)
 	}
-	return options, nil
+	seen := map[string]bool{}
+	for i := 0; i < len(node.Content); i += 2 {
+		key := node.Content[i].Value
+		if seen[key] {
+			return fmt.Errorf("line %d: %s is repeated", node.Content[i].Line, key)
+		}
+		seen[key] = true
+		if err := f(key, node.Content[i+1]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// file returns the options as a Ceph configuration file.
+func (options CephOptions) file() []byte {
+	var out bytes.Buffer
+	section := ""
+	for _, o := range options {
+		if o.Section != section {
+			section = o.Section
+			fmt.Fprintf(&out, "[%s]\n", section)
+		}
+		fmt.Fprintf(&out, "%s = %s\n", o.Name, o.Value)
+	}
+	return out.Bytes()
 }
 
 // entity returns a daemon or client that reads the option's section.
-func (o ConfOption) entity() string {
+func (o CephOption) entity() string {
 	switch o.Section {
 	case "global", "client", "client.admin":
 		return "client.admin"

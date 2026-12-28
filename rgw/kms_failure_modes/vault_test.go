@@ -24,9 +24,9 @@ import (
 const (
 	// vaultHost is the Vault alias on the cluster bridge and the extra
 	// SAN of its dev-TLS certificate, so RGW verifies the host name it dials.
-	// ceph.conf has the same name in the addresses.
+	// setup.yaml has the same name in the addresses.
 	vaultHost = "tc-vault"
-	// The files that ceph.conf names. The two encryption modes take separate
+	// The files that setup.yaml names. The two encryption modes take separate
 	// tokens: SSE-KMS reads one KV-v2 key, SSE-S3 manages Transit keys. The CA
 	// file serves both.
 	kmsTokenFile   = "/tc/kms-token"

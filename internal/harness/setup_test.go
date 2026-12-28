@@ -77,32 +77,49 @@ s3_client:
 	}
 }
 
-func TestParseCephConf(t *testing.T) {
-	got, err := parseCephConf("# Lifecycle runs by hand.\n[client.admin]\nrgw_enable_lc_threads = false\n\n[osd]\nosd_mclock_skip_benchmark=true\n")
-	want := []ConfOption{{"client.admin", "rgw_enable_lc_threads", "false"}, {"osd", "osd_mclock_skip_benchmark", "true"}}
-	if err != nil || !reflect.DeepEqual(got, want) {
+func TestCephOptions(t *testing.T) {
+	const smallest = "timeout: 5m\ncluster:\n  osds: 1\n  ceph_options:"
+	setup, err := parseSetup([]byte(smallest + `
+    client.admin:
+      # Lifecycle runs by hand.
+      rgw_enable_lc_threads: false
+      rgw_lc_debug_interval: 2
+    osd:
+      osd_mclock_skip_benchmark: true
+`))
+	want := CephOptions{{"client.admin", "rgw_enable_lc_threads", "false"}, {"client.admin", "rgw_lc_debug_interval", "2"}, {"osd", "osd_mclock_skip_benchmark", "true"}}
+	if got := setup.Cluster.CephOptions; err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v, %v", got, err)
 	}
-	for name, tc := range map[string]struct{ conf, want string }{
-		"empty":           {"# nothing\n", "no options"},
-		"unknown option":  {"[osd]\nosd_mclock_skip_benchmrk = true\n", "unknown option"},
-		"unknown section": {"[ods]\nosd_mclock_skip_benchmark = true\n", "unknown section"},
-		"open section":    {"[osd\nosd_mclock_skip_benchmark = true\n", "unknown section"},
-		"no section":      {"osd_mclock_skip_benchmark = true\n", "outside a section"},
-		"no value":        {"[osd]\nosd_mclock_skip_benchmark\n", "want name = value"},
-		"bad bool":        {"[osd]\nosd_mclock_skip_benchmark = yes\n", "invalid value"},
-		"bad number":      {"[client]\nrgw_lc_debug_interval = 2s\n", "invalid value"},
-		"bad choice":      {"[client]\nrgw_crypt_s3_kms_backend = volt\n", "invalid value"},
-		"comment behind":  {"[client]\nrgw_crypt_vault_prefix = /v1 # prefix\n", "invalid value"},
-		"repeated":        {"[osd]\nosd_mclock_skip_benchmark = true\nosd_mclock_skip_benchmark = false\n", "repeated"},
+	const file = "[client.admin]\nrgw_enable_lc_threads = false\nrgw_lc_debug_interval = 2\n[osd]\nosd_mclock_skip_benchmark = true\n"
+	if got := string(want.file()); got != file {
+		t.Errorf("file %q, want %q", got, file)
+	}
+	for name, tc := range map[string]struct{ options, want string }{
+		"empty":            {" {}", "want keys"},
+		"no value":         {"", "value is missing"},
+		"no mapping":       {" osd", "want keys"},
+		"empty section":    {" {osd: {}}", "want keys"},
+		"no section":       {" {osd_mclock_skip_benchmark: true}", "unknown section"},
+		"unknown section":  {" {ods: {osd_mclock_skip_benchmark: true}}", "unknown section"},
+		"repeated section": {" {osd: {osd_mclock_skip_benchmark: true}, osd: {osd_mclock_skip_benchmark: true}}", "repeated"},
+		"unknown option":   {" {osd: {osd_mclock_skip_benchmrk: true}}", "unknown option"},
+		"option no value":  {" {osd: {osd_mclock_skip_benchmark: }}", "value is missing"},
+		"list as value":    {" {osd: {osd_mclock_skip_benchmark: [true]}}", "invalid value"},
+		"bad bool":         {" {osd: {osd_mclock_skip_benchmark: yes}}", "invalid value"},
+		"bad number":       {" {client: {rgw_lc_debug_interval: 2s}}", "invalid value"},
+		"bad choice":       {" {client: {rgw_crypt_s3_kms_backend: volt}}", "invalid value"},
+		"comment in value": {` {client: {rgw_crypt_vault_prefix: "/v1 # prefix"}}`, "invalid value"},
+		"line in value":    {` {client: {rgw_crypt_vault_prefix: "/v1\nx = y"}}`, "invalid value"},
+		"repeated":         {" {osd: {osd_mclock_skip_benchmark: true, osd_mclock_skip_benchmark: false}}", "repeated"},
 	} {
-		if _, err := parseCephConf(tc.conf); err == nil || !strings.Contains(err.Error(), tc.want) {
+		if _, err := parseSetup([]byte(smallest + tc.options + "\n")); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: error %v, want %q", name, err, tc.want)
 		}
 	}
 }
 
-// TestRepositorySetups requires valid fixture files in every experiment
+// TestRepositorySetups requires a valid setup.yaml in every experiment
 // directory and a timeout that leaves time for the cleanup.
 func TestRepositorySetups(t *testing.T) {
 	const root = "../.."
@@ -116,9 +133,6 @@ func TestRepositorySetups(t *testing.T) {
 		if err != nil {
 			t.Error(err)
 			continue
-		}
-		if _, err := LoadCephConf(dir); err != nil {
-			t.Error(err)
 		}
 		if limit, err := time.ParseDuration(c.Timeout); err != nil || time.Duration(setup.Timeout) >= limit {
 			t.Errorf("%s: the timeout in %s is not below the one in %s (%v)", c.ID, SetupName, experiment.ManifestName, err)

@@ -123,7 +123,7 @@ func (c *kmsCase) enableTransit(t *testing.T) string {
 }
 
 // startGateways starts both gateways and creates the user. Every gateway reads
-// the settings of ceph.conf. What differs is the content of the files at those
+// the Ceph options of setup.yaml. What differs is the content of the files at those
 // paths: the second one trusts an unrelated CA for the KMS leg. The certificate
 // for S3 clients is the same for both.
 func (c *kmsCase) startGateways(t *testing.T, lab *harness.Lab, sseS3Token string) {

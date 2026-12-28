@@ -39,7 +39,7 @@ encryption mode without restarting RGW.
 
 The test detaches Vault from the cluster bridge and checks that the endpoint
 is gone. RGW's curl low-speed interval is set to five seconds in
-[ceph.conf](ceph.conf) to bound a stalled connection. The encrypted GET must return 500. Both gateways must
+[setup.yaml](setup.yaml) to bound a stalled connection. The encrypted GET must return 500. Both gateways must
 still read a plain object and list the encrypted object unchanged. After
 Vault rejoins at the original address, the test checks the exact encrypted
 object contents, listing and Vault metadata again.

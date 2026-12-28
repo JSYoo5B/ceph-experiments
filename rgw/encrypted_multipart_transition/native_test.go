@@ -93,7 +93,7 @@ func (c *etCase) store(t *testing.T, path string, headers http.Header) etObject 
 }
 
 // transitionToCold installs a rule that moves the objects under prefix after a
-// day and runs one lifecycle pass. ceph.conf shortens a day to two seconds and
+// day and runs one lifecycle pass. setup.yaml shortens a day to two seconds and
 // disables the passes in the background.
 func (c *etCase) transitionToCold(t *testing.T, prefix string) {
 	t.Helper()

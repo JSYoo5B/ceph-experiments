@@ -48,9 +48,8 @@ func TestMalformedScheduleRemoval(t *testing.T) {
 }
 ```
 
-- **Given**: `harness.Start` creates the fixture that `setup.yaml` and
-  `ceph.conf` describe, from the image under test, and removes it when the test
-  ends. If one component must stay on a fixed version, the manual names it and
+- **Given**: `harness.Start` creates the fixture that `setup.yaml` describes,
+  from the image under test, and removes it when the test ends. If one component must stay on a fixed version, the manual names it and
   says why. The preparation and the controls that must hold first follow in
   short calls.
 - **When**: only the operation that causes the defect. Values that decide the
@@ -88,9 +87,9 @@ compared.
 | `judge_test.go` | The judgement. A small one can stay in `native_test.go` |
 | `judge_cases_test.go` | The tests of the judgement without Docker |
 | `*.py` | Programs that run in a container, embedded with `go:embed`. A few lines can stay in the test |
-| `setup.yaml`, `ceph.conf` | The fixture |
+| `setup.yaml` | The fixture |
 
-### `setup.yaml` and `ceph.conf`
+### `setup.yaml`
 
 `setup.yaml` holds what the experiment needs to run but a reader does not need
 in order to understand the defect:
@@ -105,6 +104,10 @@ cluster:
     - name: example
       application: rbd
       pgs: 8
+  ceph_options:
+    osd:
+      # Skip the benchmark that each new OSD runs at its start.
+      osd_mclock_skip_benchmark: true
 ```
 
 - `timeout` bounds the test without its cleanup and is shorter than the one in
@@ -112,13 +115,14 @@ cluster:
 - `clusters` starts several equal clusters, `gateway` an RGW gateway, and
   `s3_client` changes the S3 client. `internal/harness/setup.go` describes every
   field.
-- `ceph.conf` holds the Ceph options of the clusters, with RGW options under
-  `[client.admin]`. An option that is itself the trigger stays in the test.
+- `ceph_options` holds the Ceph options of the clusters by section, with RGW
+  options under `client.admin`. An option that is itself the trigger stays in
+  the test.
 
-`go test ./...` refuses unknown or repeated keys and missing or invalid values
-in both files. Ceph ignores an option that it does not know, so
-`internal/harness/setup.go` lists the accepted ones: add an option there before
-its first use. `Start` also requires that the running cluster has the values.
+`go test ./...` refuses unknown or repeated keys and missing or invalid values.
+Ceph ignores an option that it does not know, so `internal/harness/setup.go`
+lists the accepted ones: add an option there before its first use. `Start` also
+requires that the running cluster has the values.
 
 ### `experiment.json`
 

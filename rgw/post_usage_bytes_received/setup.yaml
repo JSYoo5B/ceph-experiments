@@ -1,6 +1,13 @@
 timeout: 15m
 cluster:
   osds: 1
+  ceph_options:
+    # Usage logging is off by default. The log is flushed every second and after
+    # every entry.
+    client.admin:
+      rgw_enable_usage_log: true
+      rgw_usage_log_tick_interval: 1
+      rgw_usage_log_flush_threshold: 1
 gateway:
   no_user: true
 s3_client:

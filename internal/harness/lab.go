@@ -8,6 +8,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -20,9 +22,9 @@ import (
 	"github.com/testcontainers/testcontainers-go"
 )
 
-// Lab is the running fixture of an experiment: what setup.yaml and ceph.conf
-// in its directory describe, on the image under test. Its methods fail T, so a
-// subtest uses the Lab that In returns.
+// Lab is the running fixture of an experiment: what setup.yaml in its directory
+// describes, on the image under test. Its methods fail T, so a subtest uses the
+// Lab that In returns.
 type Lab struct {
 	T *testing.T
 	// Ctx ends at the timeout of setup.yaml.
@@ -38,7 +40,6 @@ type Lab struct {
 	Gateway *rgw.Gateway
 	S3      S3Client
 
-	conf            []ConfOption
 	roots           *x509.CertPool
 	defect, variant string
 }
@@ -79,16 +80,12 @@ func AfterCheck(check func(t *testing.T, ctx context.Context, image string)) Opt
 
 // Start creates the fixture that the experiment's directory describes and
 // waits until it is usable: every PG is clean, every filesystem is ready and
-// every option of ceph.conf is in effect. Everything is removed when t ends.
+// every Ceph option of setup.yaml is in effect. Everything is removed when t ends.
 // Without an image to test it skips t.
 func Start(t *testing.T, opts ...Option) *Lab {
 	t.Helper()
 	image := experiment.Image(t)
 	setup, err := LoadSetup(".")
-	if err != nil {
-		t.Fatal(err)
-	}
-	conf, err := LoadCephConf(".")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +95,7 @@ func Start(t *testing.T, opts ...Option) *Lab {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), time.Duration(setup.Timeout))
 	t.Cleanup(cancel)
-	l := &Lab{T: t, Ctx: ctx, Image: image, Setup: setup, conf: conf, variant: config.network}
+	l := &Lab{T: t, Ctx: ctx, Image: image, Setup: setup, variant: config.network}
 	t.Logf("image: %s", image)
 	if config.before != nil {
 		config.before(t, ctx, image)
@@ -121,8 +118,12 @@ func Start(t *testing.T, opts ...Option) *Lab {
 func (l *Lab) startSite(config startConfig) Site {
 	l.T.Helper()
 	opts := l.Setup.Cluster.options()
-	if len(l.conf) > 0 {
-		opts = append(opts, ceph.WithConfigFile(CephConfName))
+	if options := l.Setup.Cluster.CephOptions; len(options) > 0 {
+		path := filepath.Join(l.T.TempDir(), "ceph.conf")
+		if err := os.WriteFile(path, options.file(), 0o600); err != nil {
+			l.T.Fatal(err)
+		}
+		opts = append(opts, ceph.WithConfigFile(path))
 	}
 	switch config.network {
 	case "", "bridge":
@@ -133,7 +134,7 @@ func (l *Lab) startSite(config startConfig) Site {
 	}
 	cluster, client := newSingleImageCluster(l.T, l.Ctx, config.clusterImage, opts...)
 	s := Site{Cluster: cluster, Client: client}
-	l.requireConf(client, func(ConfOption) bool { return true })
+	l.requireOptions(client, func(CephOption) bool { return true })
 	for _, fs := range cephfs.Filesystems(cluster) {
 		if err := fs.WaitReady(l.Ctx); err != nil {
 			l.T.Fatal(err)
@@ -150,16 +151,16 @@ func (l *Lab) startSite(config startConfig) Site {
 	return s
 }
 
-// requireConf requires that Ceph in ctr knows the selected options of
-// ceph.conf and reads their values.
-func (l *Lab) requireConf(ctr testcontainers.Container, selected func(ConfOption) bool) {
+// requireOptions requires that Ceph in ctr knows the selected options of
+// setup.yaml and reads their values.
+func (l *Lab) requireOptions(ctr testcontainers.Container, selected func(CephOption) bool) {
 	l.T.Helper()
-	for _, o := range l.conf {
+	for _, o := range l.Setup.Cluster.CephOptions {
 		if !selected(o) {
 			continue
 		}
 		if got := l.ExecIn(ctr, "ceph-conf", "--name", o.entity(), "--show-config-value", o.Name); got != o.Value {
-			l.T.Fatalf("%s: %s reads %s = %q, want %q", CephConfName, o.entity(), o.Name, got, o.Value)
+			l.T.Fatalf("%s: %s reads %s = %q, want %q", SetupName, o.entity(), o.Name, got, o.Value)
 		}
 	}
 }
@@ -191,7 +192,7 @@ func (l *Lab) StartGateway(config rgw.Config, opts ...testcontainers.ContainerCu
 	if err != nil {
 		l.T.Fatal(err)
 	}
-	l.requireConf(gateway, func(o ConfOption) bool { return o.entity() == "client.admin" })
+	l.requireOptions(gateway, func(o CephOption) bool { return o.entity() == "client.admin" })
 	l.T.Logf("gateway %s: %s", gateway.DaemonName, l.ExecIn(gateway, "radosgw", "--version"))
 	return gateway
 }

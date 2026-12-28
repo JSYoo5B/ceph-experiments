@@ -1,5 +1,11 @@
 timeout: 6m
 cluster:
   osds: 1
+  ceph_options:
+    client.admin:
+      # Lifecycle runs only when the test starts a pass.
+      rgw_enable_lc_threads: false
+      # A day of a lifecycle rule lasts two seconds.
+      rgw_lc_debug_interval: 2
 # An HTTP listener and an S3 user, without further settings.
 gateway: {}

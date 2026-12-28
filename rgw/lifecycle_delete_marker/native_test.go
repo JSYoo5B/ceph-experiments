@@ -70,7 +70,7 @@ func versionID(t *testing.T, r harness.S3Response) string {
 	return id
 }
 
-// runLifecycle installs rules and runs one lifecycle pass. ceph.conf shortens a
+// runLifecycle installs rules and runs one lifecycle pass. setup.yaml shortens a
 // day to two seconds and disables the passes in the background.
 func runLifecycle(t *testing.T, lab *harness.Lab, rules string) {
 	t.Helper()
