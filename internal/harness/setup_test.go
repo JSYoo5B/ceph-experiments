@@ -81,6 +81,9 @@ func TestRepositorySetups(t *testing.T) {
 	}
 	for _, c := range cases {
 		dir := filepath.Join(root, c.ID)
+		if !callsStart(t, dir) {
+			continue
+		}
 		setup, err := LoadSetup(dir)
 		if err != nil {
 			t.Error(err)
@@ -93,4 +96,24 @@ func TestRepositorySetups(t *testing.T) {
 			t.Errorf("%s: the timeout in %s is not below the one in %s (%v)", c.ID, SetupName, experiment.ManifestName, err)
 		}
 	}
+}
+
+// callsStart reports whether the experiment in dir creates its fixture with
+// Start, which needs a setup.json. The others still build it in Go.
+func callsStart(t *testing.T, dir string) bool {
+	t.Helper()
+	files, err := filepath.Glob(filepath.Join(dir, "*_test.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range files {
+		source, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(source), "harness.Start(") {
+			return true
+		}
+	}
+	return false
 }
