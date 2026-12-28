@@ -123,16 +123,17 @@ func readUnlinkOutcome(log string, snap uint64) unlinkOutcome {
 	return got
 }
 
-// judgeUnlink turns the receiver's unlink from the trashed snapshot into the
-// symptoms of the defect in the current log snapshot. ready reports whether
-// the scenario can proceed to its later-payload control. It returns symptoms when the unlink request refused the
+// classifyUnlink turns the receiver's unlink from the trashed snapshot into the
+// symptoms of the defect in the current log snapshot. ready reports whether the
+// log has an outcome, so that the experiment can go on to its later write.
+// It returns symptoms when the unlink request refused the
 // trashed snapshot as not a mirror snapshot and the replayer failed with
 // EINVAL, and none when the request skipped it as missing or trashed and
 // the replayer did not fail. It is not ready while the replayer has not
 // logged its unlink from snap. Everything else is an error: an unlink that
 // found the snapshot fully removed did not meet a trashed one, and any other
 // failure or a contradictory log is another fault.
-func judgeUnlink(snap uint64, got unlinkOutcome) (symptoms []string, ready bool, err error) {
+func classifyUnlink(snap uint64, got unlinkOutcome) (symptoms []string, ready bool, err error) {
 	evidence := strings.Join(got.Lines, " | ")
 	switch {
 	case got.Missing:
@@ -160,11 +161,11 @@ func judgeUnlink(snap uint64, got unlinkOutcome) (symptoms []string, ready bool,
 	return nil, false, nil
 }
 
-// finalUnlinkSymptoms adjudicates the accumulated log after the next write
+// judgeUnlink decides the accumulated log after the next write
 // reached the destination. A skip prefix alone cannot exclude a failure from
 // the replayer's separate logging thread.
-func finalUnlinkSymptoms(snap uint64, log string) ([]string, error) {
-	symptoms, ready, err := judgeUnlink(snap, readUnlinkOutcome(log, snap))
+func judgeUnlink(snap uint64, log string) ([]string, error) {
+	symptoms, ready, err := classifyUnlink(snap, readUnlinkOutcome(log, snap))
 	if err != nil {
 		return nil, err
 	}

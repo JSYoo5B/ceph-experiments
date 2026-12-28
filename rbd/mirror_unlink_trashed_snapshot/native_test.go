@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-experiments/internal/experiment"
 	"github.com/JSYoo5B/ceph-experiments/internal/harness"
 	rbdmirror "github.com/JSYoo5B/ceph-testcontainers-go/rbd/mirror"
 	"github.com/testcontainers/testcontainers-go"
@@ -25,56 +24,79 @@ const (
 )
 
 // TestRBDMirrorUnlinkFromTrashedSnapshot reports whether the receiver of a
-// snapshot-mode mirror fails when it unlinks itself from a mirror snapshot
-// of the primary image that has been moved to the trash namespace.
-//
-// Given a primary image whose mirror snapshot S1 the receiver has copied and
-// still uses as its sync start, a clone of S1 that keeps S1's removal in the
-// trash namespace, and S1 listed as trashed, when the next mirror snapshot is
-// taken, the receiver copies it and unlinks itself from S1. Then the case is
-// REPRODUCED if the unlink request refuses S1 as not a mirror snapshot and
-// the replayer fails with EINVAL, and NOT_REPRODUCED if the request skips S1
-// as missing or trashed and the replayer goes on. Either way S1 must still be
-// trashed afterwards, and a later write must replicate (on a reproducing
-// image the replayer is restarted first; the time is reported).
-//
-// A failure of the given or when steps fails the test; so does an unlink
-// that found S1 fully removed, a failure with another errno, or no unlink
-// from S1 at all. The result does not.
+// snapshot mirror fails when it unlinks itself from a mirror snapshot of the
+// primary that is in the trash namespace.
 func TestRBDMirrorUnlinkFromTrashedSnapshot(t *testing.T) {
-	image := experiment.Image(t)
-	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Minute)
-	defer cancel()
-	source, sourceClient := harness.RBDMirrorSite(t, ctx, image, unlinkPool)
-	destination, destinationClient := harness.RBDMirrorSite(t, ctx, image, unlinkPool)
-	// The receiver names the snapshot it unlinks from, and the unlink
-	// request of the remote image, which runs in the receiver on its
-	// connection to the source as the bootstrap peer client, names the
-	// snapshot and its state.
-	harness.ExecOutput(t, ctx, destinationClient, "ceph", "config", "set", "client", "debug_rbd_mirror", "10")
-	harness.ExecOutput(t, ctx, sourceClient, "ceph", "config", "set", "client.rbd-mirror-peer", "debug_rbd", "15")
-	forward := harness.RBDMirrorLink(t, ctx, source, destination, image, unlinkPool, "source", "destination")
-	harness.RBDMirrorWaitTransmitPeer(t, ctx, forward.SourceRBD, unlinkPool, "destination")
-	peer := unlinkSourcePeer(t, ctx, forward)
+	// Given a mirrored image whose snapshot S1 the receiver has copied and
+	// starts its next sync from, and S1 removed while a clone holds it, which
+	// keeps it in the trash.
+	lab := harness.Start(t)
+	c := newUnlinkCase(t, lab)
+	c.replicateImage(t)
+	s1 := c.syncSnapshot(t)
+	c.moveToTrash(t, s1)
 
-	// Control: an ordinary write and mirror snapshot replicate.
-	harness.ExecOutput(t, ctx, sourceClient, "rbd", "create", unlinkImage, "--size", strconv.Itoa(unlinkImageSize>>20)+"M", "--image-feature", "layering,exclusive-lock")
-	first := harness.RBDMirrorPayload(unlinkImageSize, 11)
-	unlinkWrite(t, ctx, sourceClient, first)
-	harness.RBDMirrorCommand(t, ctx, forward.SourceRBD, "mirror", "image", "enable", unlinkImage, "snapshot")
-	harness.RBDMirrorWaitBytes(t, ctx, destinationClient, unlinkImage, first)
+	// When the receiver has copied the next mirror snapshot and unlinks itself
+	// from S1.
+	c.writeAndSnapshot(t, 13)
+	c.waitUnlink(t, s1)
 
-	// S1: the next mirror snapshot, copied by the receiver, which keeps its
-	// peer linked to it as the start of the next sync.
-	second := harness.RBDMirrorPayload(unlinkImageSize, 12)
-	unlinkWrite(t, ctx, sourceClient, second)
-	before := unlinkListing(t, ctx, sourceClient, unlinkImage)
-	harness.RBDMirrorCommand(t, ctx, forward.SourceRBD, "mirror", "image", "snapshot", unlinkImage)
-	s1 := unlinkNewMirrorSnapshot(t, ctx, sourceClient, before)
+	// Then the unlink of an affected receiver refuses S1 and stops the replay
+	// with EINVAL, and that of a fixed one skips S1. S1 is still in the trash,
+	// and a later write replicates, on an affected version after the replayer
+	// was started again.
+	c.requireTrashed(t, s1)
+	c.requireLaterWrite(t)
+	lab.Report(judgeUnlink(s1.ID, c.finalLog(t)))
+}
+
+// unlinkCase is the mirrored pair with the receiver and its peer entry on the
+// source.
+type unlinkCase struct {
+	lab      *harness.Lab
+	mirror   harness.RBDMirrorPair
+	receiver *rbdmirror.Daemon
+	peer     string
+}
+
+// newUnlinkCase starts the mirror with the log levels that the judgement needs.
+// The receiver names the snapshot it unlinks from, and the unlink request of
+// the remote image, which runs in the receiver on its connection to the source
+// as the bootstrap peer client, names the snapshot and its state.
+func newUnlinkCase(t *testing.T, lab *harness.Lab) *unlinkCase {
+	t.Helper()
+	source, destination := lab.Sites[0], lab.Sites[1]
+	lab.ExecIn(destination.Client, "ceph", "config", "set", "client", "debug_rbd_mirror", "10")
+	lab.ExecIn(source.Client, "ceph", "config", "set", "client.rbd-mirror-peer", "debug_rbd", "15")
+	mirror := lab.StartRBDMirror(unlinkPool, false)
+	return &unlinkCase{lab: lab, mirror: mirror, receiver: mirror.Forward.Daemons()[0],
+		peer: unlinkSourcePeer(t, lab.Ctx, mirror.Forward)}
+}
+
+// replicateImage is the control that an ordinary write and mirror snapshot
+// replicate.
+func (c *unlinkCase) replicateImage(t *testing.T) {
+	t.Helper()
+	c.lab.ExecIn(c.mirror.Source.Client, "rbd", "create", unlinkImage, "--size", strconv.Itoa(unlinkImageSize>>20)+"M", "--image-feature", "layering,exclusive-lock")
+	first := c.write(t, 11)
+	c.sourceRBD(t, "mirror", "image", "enable", unlinkImage, "snapshot")
+	c.waitReplica(t, first)
+}
+
+// syncSnapshot takes the next mirror snapshot and waits until the receiver has
+// copied it. The receiver keeps its peer linked to the snapshot as the start of
+// the next sync.
+func (c *unlinkCase) syncSnapshot(t *testing.T) unlinkSnapshot {
+	t.Helper()
+	ctx, source := c.lab.Ctx, c.mirror.Source.Client
+	second := c.write(t, 12)
+	before := unlinkListing(t, ctx, source, unlinkImage)
+	c.snapshot(t)
+	s1 := unlinkNewMirrorSnapshot(t, ctx, source, before)
 	t.Logf("S1 is primary mirror snapshot %d %s", s1.ID, s1.Name)
-	harness.RBDMirrorWaitBytes(t, ctx, destinationClient, unlinkImage, second)
+	c.waitReplica(t, second)
 	synced, err := harness.Poll(ctx, 2*time.Minute, 20*time.Second, 2*time.Second, func(probeCtx context.Context) (string, bool, error) {
-		code, out, err := harness.RBDMirrorExec(probeCtx, destinationClient, "rbd", "snap", "ls", "--all", "--format", "json", unlinkImage)
+		code, out, err := harness.RBDMirrorExec(probeCtx, c.mirror.Destination.Client, "rbd", "snap", "ls", "--all", "--format", "json", unlinkImage)
 		if err != nil || code != 0 {
 			return string(out), false, nil
 		}
@@ -92,70 +114,107 @@ func TestRBDMirrorUnlinkFromTrashedSnapshot(t *testing.T) {
 		t.Fatalf("destination has no complete copy of S1 (%d) as its newest snapshot: %v; last %s", s1.ID, err, synced.Value)
 	}
 	t.Logf("destination copied S1: %s", synced.Value)
-	linked, ok := findUnlinkSnapshot(unlinkSnapshots(t, ctx, sourceClient, unlinkImage), s1.ID)
-	if !ok || linked.Namespace.Type != "mirror" || !slices.Contains(linked.Namespace.MirrorPeerUUIDs, peer) {
-		t.Fatalf("S1 (%d) does not keep peer %s linked: %+v", s1.ID, peer, linked)
+	linked, ok := findUnlinkSnapshot(unlinkSnapshots(t, ctx, source, unlinkImage), s1.ID)
+	if !ok || linked.Namespace.Type != "mirror" || !slices.Contains(linked.Namespace.MirrorPeerUUIDs, c.peer) {
+		t.Fatalf("S1 (%d) does not keep peer %s linked: %+v", s1.ID, c.peer, linked)
 	}
+	return s1
+}
 
-	// The clone holds S1, so its removal leaves S1 in the trash namespace.
-	harness.ExecOutput(t, ctx, sourceClient, "rbd", "clone", "--rbd-default-clone-format", "2", "--snap-id", strconv.FormatUint(s1.ID, 10), unlinkImage, unlinkClone)
-	harness.ExecOutput(t, ctx, sourceClient, "rbd", "snap", "rm", "--snap-id", strconv.FormatUint(s1.ID, 10), unlinkImage)
-	trashed := unlinkListing(t, ctx, sourceClient, unlinkImage)
-	if snaps, err := parseUnlinkSnapshots(trashed); err != nil || !trashedMirrorSnapshot(snaps, s1.ID, s1.Name) {
-		t.Fatalf("S1 (%d) is not trashed after its removal: %s %v", s1.ID, trashed, err)
+// moveToTrash removes S1 while a clone holds it, which leaves it in the trash
+// namespace.
+func (c *unlinkCase) moveToTrash(t *testing.T, s1 unlinkSnapshot) {
+	t.Helper()
+	source, id := c.mirror.Source.Client, strconv.FormatUint(s1.ID, 10)
+	c.lab.ExecIn(source, "rbd", "clone", "--rbd-default-clone-format", "2", "--snap-id", id, unlinkImage, unlinkClone)
+	c.lab.ExecIn(source, "rbd", "snap", "rm", "--snap-id", id, unlinkImage)
+	c.requireTrashed(t, s1)
+}
+
+func (c *unlinkCase) requireTrashed(t *testing.T, s1 unlinkSnapshot) {
+	t.Helper()
+	listing := unlinkListing(t, c.lab.Ctx, c.mirror.Source.Client, unlinkImage)
+	if snaps, err := parseUnlinkSnapshots(listing); err != nil || !trashedMirrorSnapshot(snaps, s1.ID, s1.Name) {
+		t.Fatalf("S1 (%d) is not in the trash: %s %v", s1.ID, listing, err)
 	}
-	t.Logf("S1 (%d) is trashed: %s", s1.ID, trashed)
+	t.Logf("S1 (%d) is trashed: %s", s1.ID, listing)
+}
 
-	// When: the next mirror snapshot, whose copy ends with the unlink from
-	// S1.
-	third := harness.RBDMirrorPayload(unlinkImageSize, 13)
-	unlinkWrite(t, ctx, sourceClient, third)
-	harness.RBDMirrorCommand(t, ctx, forward.SourceRBD, "mirror", "image", "snapshot", unlinkImage)
+// writeAndSnapshot rewrites the primary, takes a mirror snapshot and returns
+// the written bytes.
+func (c *unlinkCase) writeAndSnapshot(t *testing.T, seed int) []byte {
+	t.Helper()
+	data := c.write(t, seed)
+	c.snapshot(t)
+	return data
+}
 
-	daemon := forward.Daemons()[0]
-	judged, err := harness.Poll(ctx, 4*time.Minute, 30*time.Second, 2*time.Second, func(probeCtx context.Context) (unlinkOutcome, bool, error) {
-		log, err := unlinkReceiverLog(probeCtx, daemon)
+// waitUnlink waits until the receiver's log has the outcome of its unlink from
+// S1.
+func (c *unlinkCase) waitUnlink(t *testing.T, s1 unlinkSnapshot) {
+	t.Helper()
+	judged, err := harness.Poll(c.lab.Ctx, 4*time.Minute, 30*time.Second, 2*time.Second, func(probeCtx context.Context) (unlinkOutcome, bool, error) {
+		log, err := unlinkReceiverLog(probeCtx, c.receiver)
 		if err != nil {
 			return unlinkOutcome{}, false, nil
 		}
 		got := readUnlinkOutcome(log, s1.ID)
-		_, ready, err := judgeUnlink(s1.ID, got)
+		_, ready, err := classifyUnlink(s1.ID, got)
 		return got, ready, err
 	})
 	if err != nil {
 		t.Fatalf("receiver's unlink from trashed S1 (%d): %v; lines %q", s1.ID, err, judged.Value.Lines)
 	}
 	t.Logf("receiver's unlink from S1 (%d) after %s: %q", s1.ID, judged.Elapsed.Round(time.Second), judged.Value.Lines)
-	if status, err := forward.ImageStatus(ctx, unlinkImageName); err == nil {
+	if status, err := c.mirror.Forward.ImageStatus(c.lab.Ctx, unlinkImageName); err == nil {
 		t.Logf("image status after the unlink: state=%s description=%q", status.State, status.Description)
 	} else {
 		t.Logf("image status after the unlink unavailable: %v", err)
 	}
-	after := unlinkListing(t, ctx, sourceClient, unlinkImage)
-	if snaps, err := parseUnlinkSnapshots(after); err != nil || !trashedMirrorSnapshot(snaps, s1.ID, s1.Name) {
-		t.Fatalf("S1 (%d) is no longer trashed after the unlink: %s %v", s1.ID, after, err)
-	}
+}
 
-	// A later write and mirror snapshot replicate; on a reproducing image
-	// only after the stopped replayer is started again.
-	fourth := harness.RBDMirrorPayload(unlinkImageSize, 14)
-	unlinkWrite(t, ctx, sourceClient, fourth)
-	harness.RBDMirrorCommand(t, ctx, forward.SourceRBD, "mirror", "image", "snapshot", unlinkImage)
+// requireLaterWrite requires that another write and mirror snapshot replicate.
+func (c *unlinkCase) requireLaterWrite(t *testing.T) {
+	t.Helper()
+	fourth := c.writeAndSnapshot(t, 14)
 	started := time.Now()
-	harness.RBDMirrorWaitBytes(t, ctx, destinationClient, unlinkImage, fourth)
+	c.waitReplica(t, fourth)
 	t.Logf("a later write replicated %s after its snapshot: sha256=%x", time.Since(started).Round(time.Second), sha256.Sum256(fourth))
-	logCtx, cancelLog := context.WithTimeout(ctx, 30*time.Second)
-	finalLog, err := unlinkReceiverLog(logCtx, daemon)
-	cancelLog()
+}
+
+// finalLog returns the whole log of the receiver.
+func (c *unlinkCase) finalLog(t *testing.T) string {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(c.lab.Ctx, 30*time.Second)
+	defer cancel()
+	log, err := unlinkReceiverLog(ctx, c.receiver)
 	if err != nil {
 		t.Fatalf("read receiver log after the later write replicated: %v", err)
 	}
-	symptoms, err := finalUnlinkSymptoms(s1.ID, finalLog)
-	if err != nil {
-		t.Fatalf("verify the unlink after the later write replicated: %v", err)
-	}
-	experiment.Report(t, image, "", symptoms)
+	return log
+}
 
+func (c *unlinkCase) write(t *testing.T, seed int) []byte {
+	t.Helper()
+	data := harness.RBDMirrorPayload(unlinkImageSize, seed)
+	harness.RBDMirrorWriteRange(t, c.lab.Ctx, c.mirror.Source.Client, unlinkImage, unlinkImageSize, 0, data)
+	return data
+}
+
+func (c *unlinkCase) snapshot(t *testing.T) {
+	t.Helper()
+	c.sourceRBD(t, "mirror", "image", "snapshot", unlinkImage)
+}
+
+func (c *unlinkCase) waitReplica(t *testing.T, want []byte) {
+	t.Helper()
+	harness.RBDMirrorWaitBytes(t, c.lab.Ctx, c.mirror.Destination.Client, unlinkImage, want)
+}
+
+// sourceRBD runs rbd on the source with the identity of the link.
+func (c *unlinkCase) sourceRBD(t *testing.T, args ...string) {
+	t.Helper()
+	harness.RBDMirrorCommand(t, c.lab.Ctx, c.mirror.Forward.SourceRBD, args...)
 }
 
 func unlinkSourcePeer(t *testing.T, ctx context.Context, link *rbdmirror.Container) string {
@@ -177,12 +236,6 @@ func unlinkSourcePeer(t *testing.T, ctx context.Context, link *rbdmirror.Contain
 	}
 	t.Fatalf("source pool has no peer for the destination: %s", out)
 	return ""
-}
-
-func unlinkWrite(t *testing.T, ctx context.Context, client testcontainers.Container, data []byte) {
-	t.Helper()
-	harness.RBDMirrorWriteRange(t, ctx, client, unlinkImage, unlinkImageSize, 0, data)
-	harness.ExecOutput(t, ctx, client, "rm", "-f", "/tmp/rbd-fixture-write.diff")
 }
 
 func unlinkListing(t *testing.T, ctx context.Context, client testcontainers.Container, image string) []byte {

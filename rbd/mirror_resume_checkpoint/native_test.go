@@ -11,13 +11,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-experiments/internal/experiment"
 	"github.com/JSYoo5B/ceph-experiments/internal/harness"
 	rbdmirror "github.com/JSYoo5B/ceph-testcontainers-go/rbd/mirror"
 	"github.com/testcontainers/testcontainers-go"
 )
 
 const (
+	checkpointPool = "tc-rbd-checkpoint"
+	mirrored       = checkpointPool + "/resumed"
 	// Each snapshot carries 64 objects through the rate limit.
 	checkpointImageSize = 16 << 20
 	// checkpointKillAt is the progress the destination must report before
@@ -29,6 +30,149 @@ const (
 	// snapshot.
 	checkpointAttempts = 3
 )
+
+// TestRBDMirrorResumedCopyRecopiesCheckpointObject reports whether a receiver
+// that is killed during a mirror snapshot copy and started again skips the
+// object at its saved checkpoint. The checkpoint counts the objects copied, but
+// a restart passes it as the index of the last copied object and resumes one
+// object later.
+func TestRBDMirrorResumedCopyRecopiesCheckpointObject(t *testing.T) {
+	// Given two clusters that mirror an image, which reads back exactly on the
+	// destination.
+	lab := harness.Start(t)
+	c := newCheckpointCase(t, lab)
+	c.replicateImage(t)
+
+	// When the image is rewritten and snapshotted, the receiver is killed after
+	// it saved a positive checkpoint whose object still has the previous bytes
+	// on the destination, and the same receiver completes the copy after a
+	// restart.
+	resumed := c.interruptAndResumeCopy(t)
+
+	// Then an affected receiver leaves the previous bytes in the object at the
+	// checkpoint, and a fixed one has copied exactly the snapshot's bytes, after
+	// which a planned failover works.
+	if bytes.Equal(resumed.final, resumed.after) {
+		t.Logf("RBD %s holds the resumed snapshot's bytes: sha256=%x", mirrored, sha256.Sum256(resumed.after))
+		c.sourceRBD(t, "mirror", "image", "demote", mirrored)
+		c.mirror.RequireFailback(lab, mirrored, resumed.after)
+	}
+	lab.Report(judgeResumedCopy(resumed.checkpoint, resumed.final, resumed.before, resumed.after))
+}
+
+// checkpointCase is the mirrored pair with the bytes that both sides have.
+type checkpointCase struct {
+	lab      *harness.Lab
+	mirror   harness.RBDMirrorPair
+	receiver *rbdmirror.Daemon
+	synced   []byte
+}
+
+func newCheckpointCase(t *testing.T, lab *harness.Lab) *checkpointCase {
+	t.Helper()
+	mirror := lab.StartRBDMirror(checkpointPool, true)
+	return &checkpointCase{lab: lab, mirror: mirror, receiver: mirror.Forward.Daemons()[0]}
+}
+
+// replicateImage creates the primary and waits until the destination has
+// exactly its bytes, at full speed.
+func (c *checkpointCase) replicateImage(t *testing.T) {
+	t.Helper()
+	c.synced = harness.RBDMirrorPayload(checkpointImageSize, 51)
+	c.lab.ImportRBDImage(c.mirror.Source, mirrored, c.synced, "--object-size", "256K", "--image-feature", "layering,exclusive-lock")
+	c.sourceRBD(t, "mirror", "image", "enable", mirrored, "snapshot")
+	harness.RBDMirrorWaitBytes(t, c.lab.Ctx, c.mirror.Destination.Client, mirrored, c.synced)
+}
+
+// resumedCopy is a copy that was completed after a restart: the checkpoint at
+// the kill, the bytes of the previous and of the copied snapshot and the bytes
+// that the destination has.
+type resumedCopy struct {
+	checkpoint           uint64
+	before, after, final []byte
+}
+
+// interruptAndResumeCopy repeats the interruption until a kill met the copy of
+// the checkpoint object. A missed window is not a result: its completed copy
+// must read back exactly, and the next attempt starts from it.
+func (c *checkpointCase) interruptAndResumeCopy(t *testing.T) resumedCopy {
+	t.Helper()
+	var missed []string
+	for attempt := 1; attempt <= checkpointAttempts; attempt++ {
+		got, missedWindow := c.attempt(t, attempt)
+		if missedWindow == nil {
+			t.Logf("attempt %d: the kill interrupted the copy of object %d, the checkpoint", attempt, got.checkpoint)
+			return got
+		}
+		missed = append(missed, fmt.Sprintf("attempt %d: %v", attempt, missedWindow))
+		t.Logf("attempt %d missed the kill window: %v", attempt, missedWindow)
+		if !bytes.Equal(got.final, got.after) {
+			classes, err := objectClasses(got.final, got.before, got.after)
+			t.Fatalf("attempt %d missed the kill window and its resumed copy does not read back exactly: %v %s", attempt, err, classSummary(classes))
+		}
+		c.synced = got.after
+	}
+	t.Fatalf("no attempt interrupted the copy of the checkpoint object: %s", strings.Join(missed, "; "))
+	return resumedCopy{}
+}
+
+// attempt rewrites and snapshots the primary behind a slow link, kills the
+// receiver during the copy, restarts it at full speed and waits for the same
+// copy to complete. The error says why the kill missed the window.
+func (c *checkpointCase) attempt(t *testing.T, attempt int) (resumedCopy, error) {
+	t.Helper()
+	ctx, destination := c.lab.Ctx, c.mirror.Destination.Client
+	got := resumedCopy{before: c.synced, after: harness.RBDMirrorPayload(checkpointImageSize, 70+attempt)}
+	slowLink := harness.RBDMirrorLimitCopy(t, ctx, c.mirror.Source.Cluster, c.receiver)
+	primaryID := c.rewriteAndSnapshot(t, got.after)
+
+	// The kill follows a persisted checkpoint of at least checkpointKillAt
+	// objects whose object the destination has not received yet.
+	window := checkpointAwaitWindow(t, ctx, destination, mirrored, primaryID, got.before, got.after)
+	t.Logf("attempt %d: killing the receiver at %s", attempt, window)
+	harness.RBDMirrorKillReceiver(t, ctx, c.receiver)
+
+	// With the receiver down, the persisted checkpoint and the destination's
+	// objects are read without a race.
+	snaps, raw, err := mirrorSnapshots(ctx, destination, mirrored)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap, ok := copyOf(snaps, primaryID)
+	if !ok || snap.Namespace.Complete == nil || snap.complete() {
+		t.Fatalf("attempt %d: after the kill the destination holds no incomplete copy of primary snapshot %d: %s", attempt, primaryID, raw)
+	}
+	got.checkpoint = snap.Namespace.LastCopiedObject
+	missedWindow := checkKillWindow(got.checkpoint, checkpointRead(t, ctx, destination, mirrored), got.before, got.after)
+	t.Logf("attempt %d: copy %d of primary snapshot %d at the kill: last_copied_object_number=%d; %s", attempt, snap.ID, primaryID, got.checkpoint, raw)
+
+	if err := slowLink.Restore(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.receiver.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	checkpointWaitComplete(t, ctx, c.mirror.Forward, destination, mirrored, snap)
+	got.final = checkpointRead(t, ctx, destination, mirrored)
+	return got, missedWindow
+}
+
+// rewriteAndSnapshot replaces every object of the primary, takes a mirror
+// snapshot and returns its ID.
+func (c *checkpointCase) rewriteAndSnapshot(t *testing.T, data []byte) uint64 {
+	t.Helper()
+	source := c.mirror.Source.Client
+	harness.RBDMirrorWriteRange(t, c.lab.Ctx, source, mirrored, checkpointImageSize, 0, data)
+	harness.RBDMirrorVerifyBytes(t, c.lab.Ctx, source, mirrored, data)
+	c.sourceRBD(t, "mirror", "image", "snapshot", mirrored)
+	return checkpointNewestPrimary(t, c.lab.Ctx, source, mirrored)
+}
+
+// sourceRBD runs rbd on the source with the identity of the link.
+func (c *checkpointCase) sourceRBD(t *testing.T, args ...string) {
+	t.Helper()
+	harness.RBDMirrorCommand(t, c.lab.Ctx, c.mirror.Forward.SourceRBD, args...)
+}
 
 type mirrorSnapshot struct {
 	ID        uint64 `json:"id"`
@@ -68,144 +212,6 @@ func copyOf(snaps []mirrorSnapshot, primaryID uint64) (mirrorSnapshot, bool) {
 	return mirrorSnapshot{}, false
 }
 
-// TestRBDMirrorResumedCopyRecopiesCheckpointObject reports whether a
-// receiver that is killed during a mirror snapshot copy and started again
-// copies the object at its persisted checkpoint.
-//
-// Given two clusters whose image reads back exactly on the destination, and
-// a mirror snapshot of the rewritten image copied through a limited source
-// OSD path, when the receiver is killed after it persisted a positive
-// checkpoint (last_copied_object_number) while the object at that index
-// still held the previous bytes on the destination, and the same receiver
-// container is started again, then the result is REPRODUCED if the
-// completed copy leaves that object with the previous bytes, and
-// NOT_REPRODUCED if the destination holds exactly the snapshot's bytes. The
-// checkpoint counts the objects copied, but a restart passes it as the index
-// of the last copied object and resumes one object later.
-//
-// When it is not reproduced, a planned failover must follow: non-forced
-// promotion of the destination and replication of its next write back.
-//
-// A failure of the given or when steps fails the test, the result does not:
-// a zero checkpoint, a checkpoint object already copied at the kill (after
-// every bounded attempt), or a copy that does not complete after the restart.
-func TestRBDMirrorResumedCopyRecopiesCheckpointObject(t *testing.T) {
-	image := experiment.Image(t)
-	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Minute)
-	defer cancel()
-	const pool = "tc-rbd-checkpoint"
-	const mirrored = pool + "/resumed"
-	source, sourceClient := harness.RBDMirrorSite(t, ctx, image, pool)
-	destination, destinationClient := harness.RBDMirrorSite(t, ctx, image, pool)
-	forward := harness.RBDMirrorLink(t, ctx, source, destination, image, pool, "source", "destination")
-	reverse := harness.RBDMirrorLink(t, ctx, destination, source, image, pool, "destination", "source")
-	harness.RBDMirrorWaitTransmitPeer(t, ctx, forward.SourceRBD, pool, "destination")
-	harness.RBDMirrorWaitTransmitPeer(t, ctx, reverse.SourceRBD, pool, "source")
-
-	// Control: the image enabled at full speed reads back exactly.
-	before := harness.RBDMirrorPayload(checkpointImageSize, 51)
-	if err := sourceClient.CopyToContainer(ctx, before, "/tmp/rbd-checkpoint-seed", 0o600); err != nil {
-		t.Fatal(err)
-	}
-	harness.ExecOutput(t, ctx, sourceClient, "rbd", "import", "/tmp/rbd-checkpoint-seed", mirrored, "--object-size", "256K", "--image-feature", "layering,exclusive-lock", "--no-progress")
-	harness.ExecOutput(t, ctx, sourceClient, "rm", "-f", "/tmp/rbd-checkpoint-seed")
-	harness.RBDMirrorCommand(t, ctx, forward.SourceRBD, "mirror", "image", "enable", mirrored, "snapshot")
-	harness.RBDMirrorWaitBytes(t, ctx, destinationClient, mirrored, before)
-
-	daemon := forward.Daemons()[0]
-	var (
-		after      []byte
-		checkpoint uint64
-		resumed    mirrorSnapshot
-		final      []byte
-		missed     []string
-	)
-	for attempt := 1; ; attempt++ {
-		if attempt > checkpointAttempts {
-			t.Fatalf("no attempt interrupted the copy of the checkpoint object: %s", strings.Join(missed, "; "))
-		}
-		after = harness.RBDMirrorPayload(checkpointImageSize, 70+attempt)
-		lease := harness.RBDMirrorLimitCopy(t, ctx, source, daemon)
-		harness.RBDMirrorWriteRange(t, ctx, sourceClient, mirrored, checkpointImageSize, 0, after)
-		harness.ExecOutput(t, ctx, sourceClient, "rm", "-f", "/tmp/rbd-fixture-write.diff")
-		harness.RBDMirrorVerifyBytes(t, ctx, sourceClient, mirrored, after)
-		harness.RBDMirrorCommand(t, ctx, forward.SourceRBD, "mirror", "image", "snapshot", mirrored)
-		primaryID := checkpointNewestPrimary(t, ctx, sourceClient, mirrored)
-
-		// The kill follows a persisted checkpoint of at least
-		// checkpointKillAt objects whose object the destination has not
-		// received yet.
-		window := checkpointAwaitWindow(t, ctx, destinationClient, mirrored, primaryID, before, after)
-		t.Logf("attempt %d: killing the receiver at %s", attempt, window)
-		harness.RBDMirrorKillReceiver(t, ctx, daemon)
-
-		// With the receiver down, the persisted checkpoint and the
-		// destination's objects are read without a race.
-		snaps, raw, err := mirrorSnapshots(ctx, destinationClient, mirrored)
-		if err != nil {
-			t.Fatal(err)
-		}
-		snap, ok := copyOf(snaps, primaryID)
-		if !ok || snap.Namespace.Complete == nil || snap.complete() {
-			t.Fatalf("attempt %d: after the kill the destination holds no incomplete copy of primary snapshot %d: %s", attempt, primaryID, raw)
-		}
-		checkpoint = snap.Namespace.LastCopiedObject
-		atKill := checkpointRead(t, ctx, destinationClient, mirrored)
-		missedWindow := checkKillWindow(checkpoint, atKill, before, after)
-		t.Logf("attempt %d: copy %d of primary snapshot %d at the kill: last_copied_object_number=%d; %s", attempt, snap.ID, primaryID, checkpoint, raw)
-
-		if err := lease.Restore(ctx); err != nil {
-			t.Fatal(err)
-		}
-		if err := daemon.Start(ctx); err != nil {
-			t.Fatal(err)
-		}
-		resumed = checkpointWaitComplete(t, ctx, forward, destinationClient, mirrored, snap)
-		final = checkpointRead(t, ctx, destinationClient, mirrored)
-		if missedWindow == nil {
-			t.Logf("attempt %d: the kill interrupted the copy of object %d, the checkpoint", attempt, checkpoint)
-			break
-		}
-		// A missed window is not a result. Its completed copy must still
-		// read back exactly before the next attempt starts from it.
-		missed = append(missed, fmt.Sprintf("attempt %d: %v", attempt, missedWindow))
-		t.Logf("attempt %d missed the kill window: %v", attempt, missedWindow)
-		if !bytes.Equal(final, after) {
-			classes, err := objectClasses(final, before, after)
-			t.Fatalf("attempt %d missed the kill window and its resumed copy %d does not read back exactly: %v %s", attempt, resumed.ID, err, classSummary(classes))
-		}
-		before = after
-	}
-
-	symptoms, err := judgeResumedCopy(checkpoint, final, before, after)
-	if err != nil {
-		t.Fatalf("resumed copy %d: %v", resumed.ID, err)
-	}
-	defer func() {
-		if !t.Failed() {
-			experiment.Report(t, image, "", symptoms)
-		}
-	}()
-	if len(symptoms) > 0 {
-		t.Logf("promotion and reverse replay not run: the destination keeps a stale object")
-		return
-	}
-	t.Logf("RBD %s holds the resumed snapshot's bytes: sha256=%x", mirrored, sha256.Sum256(after))
-
-	// Planned failover from the exact copy: demotion, non-forced promotion,
-	// then the new primary's next write and snapshot replicate back.
-	harness.RBDMirrorCommand(t, ctx, forward.SourceRBD, "mirror", "image", "demote", mirrored)
-	harness.RBDMirrorPromote(t, ctx, destinationClient, mirrored)
-	harness.RBDMirrorAssertPrimary(t, ctx, destinationClient, mirrored, true)
-	harness.RBDMirrorAssertPrimary(t, ctx, sourceClient, mirrored, false)
-	replayed := bytes.Clone(after)
-	patch := harness.RBDMirrorPayload(1<<20, 89)
-	copy(replayed[2<<20:], patch)
-	harness.RBDMirrorWriteRange(t, ctx, destinationClient, mirrored, checkpointImageSize, 2<<20, patch)
-	harness.RBDMirrorCommand(t, ctx, reverse.SourceRBD, "mirror", "image", "snapshot", mirrored)
-	harness.RBDMirrorWaitBytes(t, ctx, sourceClient, mirrored, replayed)
-}
-
 func checkpointNewestPrimary(t *testing.T, ctx context.Context, client testcontainers.Container, image string) uint64 {
 	t.Helper()
 	snaps, raw, err := mirrorSnapshots(ctx, client, image)
@@ -219,34 +225,6 @@ func checkpointNewestPrimary(t *testing.T, ctx context.Context, client testconta
 	}
 	t.Fatalf("source %s has no primary mirror snapshot: %s", image, raw)
 	return 0
-}
-
-func checkpointWaitComplete(t *testing.T, ctx context.Context, link *rbdmirror.Container, client testcontainers.Container, image string, interrupted mirrorSnapshot) mirrorSnapshot {
-	t.Helper()
-	var done mirrorSnapshot
-	observed, err := harness.Poll(ctx, 5*time.Minute, 20*time.Second, 2*time.Second, func(probeCtx context.Context) (string, bool, error) {
-		snaps, raw, err := mirrorSnapshots(probeCtx, client, image)
-		if err != nil {
-			return raw, false, nil
-		}
-		for _, snap := range snaps {
-			if snap.ID == interrupted.ID {
-				if snap.Namespace.Type != "mirror" || snap.Namespace.State != "non-primary" || snap.Namespace.PrimaryMirrorUUID != interrupted.Namespace.PrimaryMirrorUUID || snap.Namespace.PrimarySnapID != interrupted.Namespace.PrimarySnapID {
-					return raw, false, fmt.Errorf("copy %d changed identity at primary snapshot %d", snap.ID, snap.Namespace.PrimarySnapID)
-				}
-				done = snap
-				return raw, snap.complete(), nil
-			}
-		}
-		return raw, false, fmt.Errorf("copy %d is gone", interrupted.ID)
-	})
-	if err != nil {
-		name := image[strings.LastIndex(image, "/")+1:]
-		status, statusErr := link.ImageStatus(ctx, name)
-		t.Fatalf("the restarted receiver did not complete copy %d of %s: %v; snapshots %s; status %+v %v", interrupted.ID, image, err, observed.Value, status, statusErr)
-	}
-	t.Logf("copy %d of %s completed after the restart: %s", interrupted.ID, image, observed.Value)
-	return done
 }
 
 // checkpointAwaitWindow waits until the destination's copy of primary
@@ -300,6 +278,31 @@ func checkpointAwaitWindow(t *testing.T, parent context.Context, client testcont
 		}
 		return fmt.Sprintf("checkpoint %d with object %d old before the kill (lagging checkpoints passed over: %v)", checkpoint, checkpoint, lagging)
 	}
+}
+
+func checkpointWaitComplete(t *testing.T, ctx context.Context, link *rbdmirror.Container, client testcontainers.Container, image string, interrupted mirrorSnapshot) {
+	t.Helper()
+	observed, err := harness.Poll(ctx, 5*time.Minute, 20*time.Second, 2*time.Second, func(probeCtx context.Context) (string, bool, error) {
+		snaps, raw, err := mirrorSnapshots(probeCtx, client, image)
+		if err != nil {
+			return raw, false, nil
+		}
+		for _, snap := range snaps {
+			if snap.ID == interrupted.ID {
+				if snap.Namespace.Type != "mirror" || snap.Namespace.State != "non-primary" || snap.Namespace.PrimaryMirrorUUID != interrupted.Namespace.PrimaryMirrorUUID || snap.Namespace.PrimarySnapID != interrupted.Namespace.PrimarySnapID {
+					return raw, false, fmt.Errorf("copy %d changed identity at primary snapshot %d", snap.ID, snap.Namespace.PrimarySnapID)
+				}
+				return raw, snap.complete(), nil
+			}
+		}
+		return raw, false, fmt.Errorf("copy %d is gone", interrupted.ID)
+	})
+	if err != nil {
+		name := image[strings.LastIndex(image, "/")+1:]
+		status, statusErr := link.ImageStatus(ctx, name)
+		t.Fatalf("the restarted receiver did not complete copy %d of %s: %v; snapshots %s; status %+v %v", interrupted.ID, image, err, observed.Value, status, statusErr)
+	}
+	t.Logf("copy %d of %s completed after the restart: %s", interrupted.ID, image, observed.Value)
 }
 
 func checkpointRead(t *testing.T, ctx context.Context, client testcontainers.Container, image string) []byte {

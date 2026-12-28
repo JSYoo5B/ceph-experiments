@@ -1,0 +1,12 @@
+{
+  "timeout": "25m",
+  "clusters": 2,
+  "cluster": {
+    "osds": 1,
+    "replicas": 1,
+    "min_size": 1,
+    "pools": [
+      {"name": "tc-rbd-checkpoint", "application": "rbd", "pgs": 8}
+    ]
+  }
+}

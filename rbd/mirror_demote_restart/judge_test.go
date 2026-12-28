@@ -51,6 +51,17 @@ func decodeDemotionListing(data []byte) ([]rbdMirrorSnapshot, error) {
 	return snaps, nil
 }
 
+// rbdIncompleteDemotion reports whether the newest snapshot of a
+// non-primary image is the copy of the primary's demotion snapshot that the
+// receiver has created but not completed.
+func rbdIncompleteDemotion(snaps []rbdMirrorSnapshot) bool {
+	if len(snaps) == 0 {
+		return false
+	}
+	last := snaps[len(snaps)-1].Namespace
+	return last.Type == "mirror" && last.State == "demoted" && last.PrimaryMirrorUUID != "" && last.Complete != nil && !*last.Complete
+}
+
 func demotionComplete(snaps []rbdMirrorSnapshot, original rbdMirrorSnapshot) (bool, error) {
 	for _, snap := range snaps {
 		if snap.ID != original.ID {
@@ -117,7 +128,10 @@ func observeDemotionState[T any](ctx context.Context, bound, probeBound, interva
 	return value, ready, nil
 }
 
-func judgeDemotion(completed, gone bool) []string {
+// judgeDemotion decides demotion-resume: completed means that the interrupted
+// copy completed after the restart, gone that the replica of the removed
+// primary was removed.
+func judgeDemotion(completed, gone bool) ([]string, error) {
 	var symptoms []string
 	if !completed {
 		symptoms = append(symptoms, "the interrupted demotion copy remains incomplete")
@@ -125,9 +139,11 @@ func judgeDemotion(completed, gone bool) []string {
 	if !gone {
 		symptoms = append(symptoms, "the replica of the removed primary is still listed")
 	}
-	return symptoms
+	return symptoms, nil
 }
 
+// judgeDemotionBytes decides resumed-bytes from the completed copy of an image
+// whose receiver was stopped at checkpoint.
 func judgeDemotionBytes(checkpoint uint64, data, before, after []byte) ([]string, error) {
 	if len(data) != len(after) || len(before) != len(after) || len(data)%demotionObjectBytes != 0 || checkpoint == 0 || checkpoint >= uint64(len(data)/demotionObjectBytes) {
 		return nil, fmt.Errorf("invalid resumed export or checkpoint %d", checkpoint)

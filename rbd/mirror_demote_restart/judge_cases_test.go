@@ -157,8 +157,8 @@ func TestJudgeDemotion(t *testing.T) {
 		completed, gone bool
 		count           int
 	}{{true, true, 0}, {false, true, 1}, {true, false, 1}, {false, false, 2}} {
-		if got := judgeDemotion(tc.completed, tc.gone); len(got) != tc.count {
-			t.Errorf("%+v: %v", tc, got)
+		if got, err := judgeDemotion(tc.completed, tc.gone); err != nil || len(got) != tc.count {
+			t.Errorf("%+v: %v, %v", tc, got, err)
 		}
 	}
 }

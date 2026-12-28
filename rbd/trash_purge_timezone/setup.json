@@ -1,0 +1,13 @@
+{
+  "timeout": "15m",
+  "cluster": {
+    "osds": 1,
+    "replicas": 1,
+    "min_size": 1,
+    "pools": [
+      {"name": "tc-trash-purge-utc", "application": "rbd", "pgs": 1},
+      {"name": "tc-trash-purge-ahead-9h", "application": "rbd", "pgs": 1},
+      {"name": "tc-trash-purge-behind-9h", "application": "rbd", "pgs": 1}
+    ]
+  }
+}

@@ -18,7 +18,7 @@ const (
 
 func unlinkLog(lines ...string) string { return strings.Join(lines, "\n") + "\n" }
 
-func TestJudgeUnlinkReportsOnlyTheRefusedTrashedSnapshot(t *testing.T) {
+func TestClassifyUnlinkReportsOnlyTheRefusedTrashedSnapshot(t *testing.T) {
 	// Lines about other snapshots, which the case must not read as S1's.
 	other := []string{
 		strings.ReplaceAll(logStart, "=5", "=15"),
@@ -51,7 +51,7 @@ func TestJudgeUnlinkReportsOnlyTheRefusedTrashedSnapshot(t *testing.T) {
 		{name: "another errno without a refusal", log: unlinkLog(logStart, logTimeout), fails: "another fault"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			symptoms, ready, err := judgeUnlink(5, readUnlinkOutcome(tc.log, 5))
+			symptoms, ready, err := classifyUnlink(5, readUnlinkOutcome(tc.log, 5))
 			if tc.fails != "" {
 				if err == nil || !strings.Contains(err.Error(), tc.fails) {
 					t.Fatalf("got symptoms %q ready %t error %v, want an error containing %q", symptoms, ready, err, tc.fails)
@@ -65,9 +65,9 @@ func TestJudgeUnlinkReportsOnlyTheRefusedTrashedSnapshot(t *testing.T) {
 	}
 }
 
-func TestFinalUnlinkSymptomsChecksTheAccumulatedLog(t *testing.T) {
+func TestJudgeUnlinkChecksTheAccumulatedLog(t *testing.T) {
 	prefix := unlinkLog(logStart, logSkipped)
-	if _, ready, err := judgeUnlink(5, readUnlinkOutcome(prefix, 5)); err != nil || !ready {
+	if _, ready, err := classifyUnlink(5, readUnlinkOutcome(prefix, 5)); err != nil || !ready {
 		t.Fatalf("skip prefix did not admit later replication: ready %t, error %v", ready, err)
 	}
 	nextUnlink := strings.ReplaceAll(logStart, "=5", "=15")
@@ -83,7 +83,7 @@ func TestFinalUnlinkSymptomsChecksTheAccumulatedLog(t *testing.T) {
 		{name: "outcome missing from final log", log: unlinkLog(nextUnlink), wantError: "no outcome"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			symptoms, err := finalUnlinkSymptoms(5, tc.log)
+			symptoms, err := judgeUnlink(5, tc.log)
 			if tc.wantError != "" {
 				if err == nil || !strings.Contains(err.Error(), tc.wantError) {
 					t.Fatalf("got %q and %v, want an error containing %q", symptoms, err, tc.wantError)
