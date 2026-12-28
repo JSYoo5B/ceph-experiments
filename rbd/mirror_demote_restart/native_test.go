@@ -15,7 +15,7 @@ import (
 const rbdDemoteRestartImageSize = 16 << 20
 
 func rbdMirrorSnapshots(ctx context.Context, client testcontainers.Container, image string) ([]rbdMirrorSnapshot, string, error) {
-	code, out, err := harness.RBDMultiClusterExec(ctx, client, "rbd", "snap", "ls", "--all", "--format", "json", image)
+	code, out, err := harness.RBDMirrorExec(ctx, client, "rbd", "snap", "ls", "--all", "--format", "json", image)
 	if err != nil || code != 0 {
 		return nil, string(out), fmt.Errorf("snap ls %s: exit %d, %v: %s", image, code, err, out)
 	}
@@ -47,41 +47,41 @@ func TestRBDMirrorDemotionResumesAfterReceiverRestart(t *testing.T) {
 	destination, destinationClient := harness.RBDMirrorSite(t, ctx, image, pool)
 	forward := harness.RBDMirrorLink(t, ctx, source, destination, image, pool, "source", "destination")
 	reverse := harness.RBDMirrorLink(t, ctx, destination, source, image, pool, "destination", "source")
-	harness.RBDScenarioWaitTransmitPeer(t, ctx, forward.SourceRBD, pool, "destination")
-	harness.RBDScenarioWaitTransmitPeer(t, ctx, reverse.SourceRBD, pool, "source")
+	harness.RBDMirrorWaitTransmitPeer(t, ctx, forward.SourceRBD, pool, "destination")
+	harness.RBDMirrorWaitTransmitPeer(t, ctx, reverse.SourceRBD, pool, "source")
 
 	before := map[string][]byte{}
 	for index, image := range []string{resumed, removed} {
-		before[image] = harness.RBDMultiClusterPayload(rbdDemoteRestartImageSize, 51+index)
+		before[image] = harness.RBDMirrorPayload(rbdDemoteRestartImageSize, 51+index)
 		if err := sourceClient.CopyToContainer(ctx, before[image], "/tmp/rbd-demote-seed", 0o600); err != nil {
 			t.Fatal(err)
 		}
 		harness.ExecOutput(t, ctx, sourceClient, "rbd", "import", "/tmp/rbd-demote-seed", image, "--object-size", "256K", "--image-feature", "layering,exclusive-lock", "--no-progress")
 		harness.ExecOutput(t, ctx, sourceClient, "rm", "-f", "/tmp/rbd-demote-seed")
-		harness.RBDScenarioCommand(t, ctx, forward.SourceRBD, "mirror", "image", "enable", image, "snapshot")
+		harness.RBDMirrorCommand(t, ctx, forward.SourceRBD, "mirror", "image", "enable", image, "snapshot")
 	}
 	for _, image := range []string{resumed, removed} {
-		harness.RBDScenarioWaitBytes(t, ctx, destinationClient, image, before[image])
+		harness.RBDMirrorWaitBytes(t, ctx, destinationClient, image, before[image])
 	}
 
 	daemon := forward.Daemons()[0]
-	lease := harness.LimitRBDCopy(t, ctx, source, daemon)
+	lease := harness.RBDMirrorLimitCopy(t, ctx, source, daemon)
 	after := map[string][]byte{}
 	for index, image := range []string{resumed, removed} {
-		after[image] = harness.RBDMultiClusterPayload(rbdDemoteRestartImageSize, 71+index)
-		harness.RBDMultiClusterWriteRange(t, ctx, sourceClient, image, rbdDemoteRestartImageSize, 0, after[image])
+		after[image] = harness.RBDMirrorPayload(rbdDemoteRestartImageSize, 71+index)
+		harness.RBDMirrorWriteRange(t, ctx, sourceClient, image, rbdDemoteRestartImageSize, 0, after[image])
 		harness.ExecOutput(t, ctx, sourceClient, "rm", "-f", "/tmp/rbd-fixture-write.diff")
 	}
 	// No mirror snapshot follows the rewrite: the demotion snapshot alone
 	// carries the new bytes.
 	for _, image := range []string{resumed, removed} {
-		harness.RBDScenarioCommand(t, ctx, forward.SourceRBD, "mirror", "image", "demote", image)
+		harness.RBDMirrorCommand(t, ctx, forward.SourceRBD, "mirror", "image", "demote", image)
 	}
 	for _, image := range []string{resumed, removed} {
-		harness.VerifyRBDBytes(t, ctx, sourceClient, image, after[image])
+		harness.RBDMirrorVerifyBytes(t, ctx, sourceClient, image, after[image])
 	}
 	for _, image := range []string{resumed, removed} {
-		observed, err := harness.Observe(ctx, 2*time.Minute, 20*time.Second, time.Second, func(probeCtx context.Context) (string, bool, error) {
+		observed, err := harness.Poll(ctx, 2*time.Minute, 20*time.Second, time.Second, func(probeCtx context.Context) (string, bool, error) {
 			snaps, raw, err := rbdMirrorSnapshots(probeCtx, destinationClient, image)
 			if err != nil {
 				return raw, false, nil
@@ -99,7 +99,7 @@ func TestRBDMirrorDemotionResumesAfterReceiverRestart(t *testing.T) {
 
 	// An abrupt stop of the same receiver container, then the condition
 	// again: the demotion copies are still incomplete.
-	harness.KillRBDReceiver(t, ctx, daemon)
+	harness.RBDMirrorKillReceiver(t, ctx, daemon)
 	demotion := map[string]rbdMirrorSnapshot{}
 	for _, image := range []string{resumed, removed} {
 		snaps, raw, err := rbdMirrorSnapshots(ctx, destinationClient, image)
@@ -117,7 +117,7 @@ func TestRBDMirrorDemotionResumesAfterReceiverRestart(t *testing.T) {
 	interrupted := interruptedCheckpoint(checkpoint, atKill, before[resumed], after[resumed])
 	// The demoted primary of the second image is removed while the receiver
 	// is down; force is needed because the source is no longer primary.
-	harness.RBDScenarioCommand(t, ctx, forward.SourceRBD, "mirror", "image", "disable", "--force", removed)
+	harness.RBDMirrorCommand(t, ctx, forward.SourceRBD, "mirror", "image", "disable", "--force", removed)
 	harness.ExecOutput(t, ctx, sourceClient, "rbd", "rm", "--no-progress", removed)
 	if err := lease.Restore(ctx); err != nil {
 		t.Fatal(err)
@@ -145,7 +145,7 @@ func TestRBDMirrorDemotionResumesAfterReceiverRestart(t *testing.T) {
 	t.Logf("demotion copy after observation: %s", completed)
 
 	images, gone, err := observeDemotionState(ctx, 5*time.Minute, 20*time.Second, 2*time.Second, func(probeCtx context.Context) (string, bool, error) {
-		code, out, err := harness.RBDMultiClusterExec(probeCtx, destinationClient, "rbd", "ls", "--format", "json", pool)
+		code, out, err := harness.RBDMirrorExec(probeCtx, destinationClient, "rbd", "ls", "--format", "json", pool)
 		if err != nil || code != 0 {
 			return string(out), false, fmt.Errorf("list destination images: exit %d, %v: %s", code, err, out)
 		}
@@ -197,14 +197,14 @@ func TestRBDMirrorDemotionResumesAfterReceiverRestart(t *testing.T) {
 
 	// Planned failover completes: non-forced promotion, then the new
 	// primary's next write and checkpoint replicate back to the old source.
-	harness.RBDMultiClusterPromote(t, ctx, destinationClient, resumed)
-	harness.RBDMultiClusterAssertPrimary(t, ctx, destinationClient, resumed, true)
-	harness.RBDMultiClusterAssertPrimary(t, ctx, sourceClient, resumed, false)
+	harness.RBDMirrorPromote(t, ctx, destinationClient, resumed)
+	harness.RBDMirrorAssertPrimary(t, ctx, destinationClient, resumed, true)
+	harness.RBDMirrorAssertPrimary(t, ctx, sourceClient, resumed, false)
 	final := bytes.Clone(after[resumed])
-	patch := harness.RBDMultiClusterPayload(1<<20, 89)
+	patch := harness.RBDMirrorPayload(1<<20, 89)
 	copy(final[2<<20:], patch)
-	harness.RBDMultiClusterWriteRange(t, ctx, destinationClient, resumed, rbdDemoteRestartImageSize, 2<<20, patch)
-	harness.RBDScenarioCommand(t, ctx, reverse.SourceRBD, "mirror", "image", "snapshot", resumed)
-	harness.RBDScenarioWaitBytes(t, ctx, sourceClient, resumed, final)
+	harness.RBDMirrorWriteRange(t, ctx, destinationClient, resumed, rbdDemoteRestartImageSize, 2<<20, patch)
+	harness.RBDMirrorCommand(t, ctx, reverse.SourceRBD, "mirror", "image", "snapshot", resumed)
+	harness.RBDMirrorWaitBytes(t, ctx, sourceClient, resumed, final)
 	t.Logf("demotion copy %d of %s completed after a restart of receiver %s; %s removed with its demoted primary; promoted destination replicated back", demotion[resumed].ID, resumed, daemon.DaemonName, removed)
 }

@@ -33,7 +33,7 @@ func replayETagVerdict(expected, replayXML string, firstHeaders, replayHeaders [
 
 // An empty element is observable. A missing or ambiguous one is not.
 func completionETag(body []byte) (string, error) {
-	doc, err := harness.RGWClassifyResultBody(body, "CompleteMultipartUploadResult")
+	doc, err := harness.S3ClassifyResultBody(body, "CompleteMultipartUploadResult")
 	if err != nil {
 		return "", err
 	}

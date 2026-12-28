@@ -17,14 +17,14 @@ import (
 	"time"
 )
 
-type RGWBackendResponse struct {
+type S3Response struct {
 	Code      int
 	Body      []byte
 	Headers   http.Header
 	Operation string
 }
 
-func RGWBackendSigned(t *testing.T, ctx context.Context, client S3HTTPClient, service, method, path string, payload []byte, headers http.Header) RGWBackendResponse {
+func S3Do(t *testing.T, ctx context.Context, client S3Client, service, method, path string, payload []byte, headers http.Header) S3Response {
 	t.Helper()
 	request, err := http.NewRequestWithContext(ctx, method, client.Endpoint+path, bytes.NewReader(payload))
 	if err != nil {
@@ -33,11 +33,11 @@ func RGWBackendSigned(t *testing.T, ctx context.Context, client S3HTTPClient, se
 	for key, values := range headers {
 		request.Header[key] = slices.Clone(values)
 	}
-	S3FeatureSign(request, client, payload, time.Now().UTC(), service)
-	return RGWBackendDo(t, client.HTTP, request)
+	S3Sign(request, client, payload, time.Now().UTC(), service)
+	return HTTPDo(t, client.HTTP, request)
 }
 
-func RGWBackendDo(t *testing.T, client *http.Client, request *http.Request) RGWBackendResponse {
+func HTTPDo(t *testing.T, client *http.Client, request *http.Request) S3Response {
 	t.Helper()
 	response, err := client.Do(request)
 	if err != nil {
@@ -48,36 +48,36 @@ func RGWBackendDo(t *testing.T, client *http.Client, request *http.Request) RGWB
 	if err != nil {
 		t.Fatal(err)
 	}
-	return RGWBackendResponse{Code: response.StatusCode, Body: body, Headers: response.Header.Clone(), Operation: request.Method + " " + request.URL.EscapedPath()}
+	return S3Response{Code: response.StatusCode, Body: body, Headers: response.Header.Clone(), Operation: request.Method + " " + request.URL.EscapedPath()}
 }
 
-func RGWBackendRequire(t *testing.T, response RGWBackendResponse, allowed ...int) {
+func S3Require(t *testing.T, response S3Response, allowed ...int) {
 	t.Helper()
 	if !slices.Contains(allowed, response.Code) {
-		t.Fatalf("native protocol %s status=%d want=%v code=%s (body redacted)", response.Operation, response.Code, allowed, RGWBackendErrorCode(response.Body))
+		t.Fatalf("native protocol %s status=%d want=%v code=%s (body redacted)", response.Operation, response.Code, allowed, S3ErrorCode(response.Body))
 	}
 }
 
-// RGWBackendBucketCreator returns the creation step of RGWOwnBuckets for
+// S3BucketCreator returns the creation step of S3OwnBuckets for
 // client: a signed PUT of the bucket, which counts as created only when RGW
 // answers 200. bucket is a name or the path /name.
-func RGWBackendBucketCreator(t *testing.T, ctx context.Context, client S3HTTPClient) func(bucket string) error {
+func S3BucketCreator(t *testing.T, ctx context.Context, client S3Client) func(bucket string) error {
 	return func(bucket string) error {
-		r := RGWBackendSigned(t, ctx, client, "s3", http.MethodPut, "/"+strings.TrimPrefix(bucket, "/"), nil, nil)
+		r := S3Do(t, ctx, client, "s3", http.MethodPut, "/"+strings.TrimPrefix(bucket, "/"), nil, nil)
 		if r.Code != http.StatusOK {
-			return fmt.Errorf("status %d code %s", r.Code, RGWBackendErrorCode(r.Body))
+			return fmt.Errorf("status %d code %s", r.Code, S3ErrorCode(r.Body))
 		}
 		return nil
 	}
 }
 
-// RGWOwnBuckets creates the buckets names in order with create and records
+// S3OwnBuckets creates the buckets names in order with create and records
 // each one whose creation succeeded. Before the first creation it registers
 // a t.Cleanup that passes exactly the recorded names to teardown, so a
 // failed or interrupted creation (create may also stop the test) still
 // tears down every bucket already made and never one that was not. It stops
 // at the first failed creation and returns its error.
-func RGWOwnBuckets(t testing.TB, create func(name string) error, teardown func(created []string), names ...string) error {
+func S3OwnBuckets(t testing.TB, create func(name string) error, teardown func(created []string), names ...string) error {
 	t.Helper()
 	var created []string
 	t.Cleanup(func() { teardown(slices.Clone(created)) })
@@ -92,7 +92,7 @@ func RGWOwnBuckets(t testing.TB, create func(name string) error, teardown func(c
 
 // This deliberately small test-only SigV4 client avoids adding a native client
 // or an SDK dependency. Production consumers can use their ordinary S3 SDK.
-type S3HTTPClient struct {
+type S3Client struct {
 	Endpoint  string
 	AccessKey string
 	SecretKey string
@@ -100,9 +100,9 @@ type S3HTTPClient struct {
 	HTTP      *http.Client
 }
 
-// S3FeatureSign signs every x-amz header, including ACL, retention and temporary session-token
+// S3Sign signs every x-amz header, including ACL, retention and temporary session-token
 // headers. Keep authentication material out of error output.
-func S3FeatureSign(req *http.Request, client S3HTTPClient, payload []byte, now time.Time, service string) {
+func S3Sign(req *http.Request, client S3Client, payload []byte, now time.Time, service string) {
 	names := []string{"host", "x-amz-content-sha256", "x-amz-date"}
 	for name := range req.Header {
 		name = strings.ToLower(name)
@@ -113,7 +113,7 @@ func S3FeatureSign(req *http.Request, client S3HTTPClient, payload []byte, now t
 	signRequest(req, client, payload, now, service, names)
 }
 
-func signRequest(req *http.Request, client S3HTTPClient, payload []byte, now time.Time, service string, names []string) {
+func signRequest(req *http.Request, client S3Client, payload []byte, now time.Time, service string, names []string) {
 	now = now.UTC()
 	stamp, day := now.Format("20060102T150405Z"), now.Format("20060102")
 	payloadHash := S3Hash(payload)
@@ -177,7 +177,7 @@ func S3HMAC(key []byte, value string) []byte {
 	return hash.Sum(nil)
 }
 
-func RGWBackendErrorCode(body []byte) string {
+func S3ErrorCode(body []byte) string {
 	var failure struct {
 		Code  string `xml:"Code" json:"Code"`
 		Error struct {

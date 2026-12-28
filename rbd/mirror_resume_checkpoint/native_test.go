@@ -47,7 +47,7 @@ func (s mirrorSnapshot) complete() bool {
 }
 
 func mirrorSnapshots(ctx context.Context, client testcontainers.Container, image string) ([]mirrorSnapshot, string, error) {
-	code, out, err := harness.RBDMultiClusterExec(ctx, client, "rbd", "snap", "ls", "--all", "--format", "json", image)
+	code, out, err := harness.RBDMirrorExec(ctx, client, "rbd", "snap", "ls", "--all", "--format", "json", image)
 	if err != nil || code != 0 {
 		return nil, string(out), fmt.Errorf("snap ls %s: exit %d, %v: %s", image, code, err, out)
 	}
@@ -99,18 +99,18 @@ func TestRBDMirrorResumedCopyRecopiesCheckpointObject(t *testing.T) {
 	destination, destinationClient := harness.RBDMirrorSite(t, ctx, image, pool)
 	forward := harness.RBDMirrorLink(t, ctx, source, destination, image, pool, "source", "destination")
 	reverse := harness.RBDMirrorLink(t, ctx, destination, source, image, pool, "destination", "source")
-	harness.RBDScenarioWaitTransmitPeer(t, ctx, forward.SourceRBD, pool, "destination")
-	harness.RBDScenarioWaitTransmitPeer(t, ctx, reverse.SourceRBD, pool, "source")
+	harness.RBDMirrorWaitTransmitPeer(t, ctx, forward.SourceRBD, pool, "destination")
+	harness.RBDMirrorWaitTransmitPeer(t, ctx, reverse.SourceRBD, pool, "source")
 
 	// Control: the image enabled at full speed reads back exactly.
-	before := harness.RBDMultiClusterPayload(checkpointImageSize, 51)
+	before := harness.RBDMirrorPayload(checkpointImageSize, 51)
 	if err := sourceClient.CopyToContainer(ctx, before, "/tmp/rbd-checkpoint-seed", 0o600); err != nil {
 		t.Fatal(err)
 	}
 	harness.ExecOutput(t, ctx, sourceClient, "rbd", "import", "/tmp/rbd-checkpoint-seed", mirrored, "--object-size", "256K", "--image-feature", "layering,exclusive-lock", "--no-progress")
 	harness.ExecOutput(t, ctx, sourceClient, "rm", "-f", "/tmp/rbd-checkpoint-seed")
-	harness.RBDScenarioCommand(t, ctx, forward.SourceRBD, "mirror", "image", "enable", mirrored, "snapshot")
-	harness.RBDScenarioWaitBytes(t, ctx, destinationClient, mirrored, before)
+	harness.RBDMirrorCommand(t, ctx, forward.SourceRBD, "mirror", "image", "enable", mirrored, "snapshot")
+	harness.RBDMirrorWaitBytes(t, ctx, destinationClient, mirrored, before)
 
 	daemon := forward.Daemons()[0]
 	var (
@@ -124,12 +124,12 @@ func TestRBDMirrorResumedCopyRecopiesCheckpointObject(t *testing.T) {
 		if attempt > checkpointAttempts {
 			t.Fatalf("no attempt interrupted the copy of the checkpoint object: %s", strings.Join(missed, "; "))
 		}
-		after = harness.RBDMultiClusterPayload(checkpointImageSize, 70+attempt)
-		lease := harness.LimitRBDCopy(t, ctx, source, daemon)
-		harness.RBDMultiClusterWriteRange(t, ctx, sourceClient, mirrored, checkpointImageSize, 0, after)
+		after = harness.RBDMirrorPayload(checkpointImageSize, 70+attempt)
+		lease := harness.RBDMirrorLimitCopy(t, ctx, source, daemon)
+		harness.RBDMirrorWriteRange(t, ctx, sourceClient, mirrored, checkpointImageSize, 0, after)
 		harness.ExecOutput(t, ctx, sourceClient, "rm", "-f", "/tmp/rbd-fixture-write.diff")
-		harness.VerifyRBDBytes(t, ctx, sourceClient, mirrored, after)
-		harness.RBDScenarioCommand(t, ctx, forward.SourceRBD, "mirror", "image", "snapshot", mirrored)
+		harness.RBDMirrorVerifyBytes(t, ctx, sourceClient, mirrored, after)
+		harness.RBDMirrorCommand(t, ctx, forward.SourceRBD, "mirror", "image", "snapshot", mirrored)
 		primaryID := checkpointNewestPrimary(t, ctx, sourceClient, mirrored)
 
 		// The kill follows a persisted checkpoint of at least
@@ -137,7 +137,7 @@ func TestRBDMirrorResumedCopyRecopiesCheckpointObject(t *testing.T) {
 		// received yet.
 		window := checkpointAwaitWindow(t, ctx, destinationClient, mirrored, primaryID, before, after)
 		t.Logf("attempt %d: killing the receiver at %s", attempt, window)
-		harness.KillRBDReceiver(t, ctx, daemon)
+		harness.RBDMirrorKillReceiver(t, ctx, daemon)
 
 		// With the receiver down, the persisted checkpoint and the
 		// destination's objects are read without a race.
@@ -194,16 +194,16 @@ func TestRBDMirrorResumedCopyRecopiesCheckpointObject(t *testing.T) {
 
 	// Planned failover from the exact copy: demotion, non-forced promotion,
 	// then the new primary's next write and snapshot replicate back.
-	harness.RBDScenarioCommand(t, ctx, forward.SourceRBD, "mirror", "image", "demote", mirrored)
-	harness.RBDMultiClusterPromote(t, ctx, destinationClient, mirrored)
-	harness.RBDMultiClusterAssertPrimary(t, ctx, destinationClient, mirrored, true)
-	harness.RBDMultiClusterAssertPrimary(t, ctx, sourceClient, mirrored, false)
+	harness.RBDMirrorCommand(t, ctx, forward.SourceRBD, "mirror", "image", "demote", mirrored)
+	harness.RBDMirrorPromote(t, ctx, destinationClient, mirrored)
+	harness.RBDMirrorAssertPrimary(t, ctx, destinationClient, mirrored, true)
+	harness.RBDMirrorAssertPrimary(t, ctx, sourceClient, mirrored, false)
 	replayed := bytes.Clone(after)
-	patch := harness.RBDMultiClusterPayload(1<<20, 89)
+	patch := harness.RBDMirrorPayload(1<<20, 89)
 	copy(replayed[2<<20:], patch)
-	harness.RBDMultiClusterWriteRange(t, ctx, destinationClient, mirrored, checkpointImageSize, 2<<20, patch)
-	harness.RBDScenarioCommand(t, ctx, reverse.SourceRBD, "mirror", "image", "snapshot", mirrored)
-	harness.RBDScenarioWaitBytes(t, ctx, sourceClient, mirrored, replayed)
+	harness.RBDMirrorWriteRange(t, ctx, destinationClient, mirrored, checkpointImageSize, 2<<20, patch)
+	harness.RBDMirrorCommand(t, ctx, reverse.SourceRBD, "mirror", "image", "snapshot", mirrored)
+	harness.RBDMirrorWaitBytes(t, ctx, sourceClient, mirrored, replayed)
 }
 
 func checkpointNewestPrimary(t *testing.T, ctx context.Context, client testcontainers.Container, image string) uint64 {
@@ -224,7 +224,7 @@ func checkpointNewestPrimary(t *testing.T, ctx context.Context, client testconta
 func checkpointWaitComplete(t *testing.T, ctx context.Context, link *rbdmirror.Container, client testcontainers.Container, image string, interrupted mirrorSnapshot) mirrorSnapshot {
 	t.Helper()
 	var done mirrorSnapshot
-	observed, err := harness.Observe(ctx, 5*time.Minute, 20*time.Second, 2*time.Second, func(probeCtx context.Context) (string, bool, error) {
+	observed, err := harness.Poll(ctx, 5*time.Minute, 20*time.Second, 2*time.Second, func(probeCtx context.Context) (string, bool, error) {
 		snaps, raw, err := mirrorSnapshots(probeCtx, client, image)
 		if err != nil {
 			return raw, false, nil
@@ -305,7 +305,7 @@ func checkpointAwaitWindow(t *testing.T, parent context.Context, client testcont
 func checkpointRead(t *testing.T, ctx context.Context, client testcontainers.Container, image string) []byte {
 	t.Helper()
 	var read []byte
-	observed, err := harness.Observe(ctx, 2*time.Minute, time.Minute, 2*time.Second, func(probeCtx context.Context) (string, bool, error) {
+	observed, err := harness.Poll(ctx, 2*time.Minute, time.Minute, 2*time.Second, func(probeCtx context.Context) (string, bool, error) {
 		data, err := harness.RBDMirrorExport(probeCtx, client, image)
 		if err != nil {
 			return err.Error(), false, nil

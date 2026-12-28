@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// ownBuckets runs RGWOwnBuckets in a subtest whose creation of failAt fails
+// ownBuckets runs S3OwnBuckets in a subtest whose creation of failAt fails
 // (failAt empty: none fails) and returns the creations attempted and the
 // buckets passed to teardown (nil when teardown never ran). The subtest ends
 // right after the call, so its cleanups run as they do when a native case
@@ -21,9 +21,9 @@ func ownBuckets(t *testing.T, failAt string, names ...string) (attempted, tornDo
 		return nil
 	}
 	t.Run("case", func(t *testing.T) {
-		err := RGWOwnBuckets(t, create, func(created []string) { tornDown = append([]string{}, created...) }, names...)
+		err := S3OwnBuckets(t, create, func(created []string) { tornDown = append([]string{}, created...) }, names...)
 		if (err != nil) != (failAt != "") {
-			t.Errorf("RGWOwnBuckets error %v with failAt %q", err, failAt)
+			t.Errorf("S3OwnBuckets error %v with failAt %q", err, failAt)
 		}
 	})
 	return attempted, tornDown

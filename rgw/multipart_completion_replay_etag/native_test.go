@@ -23,15 +23,15 @@ func TestMultipartCompletionReplayETag(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 12*time.Minute)
 	defer cancel()
 	cluster, _ := harness.NewSingleImageCluster(t, ceph.Run, image, ceph.WithClusterConfig(ceph.ClusterConfig{}.WithOSDCount(1)))
-	material, roots := harness.RGWTestCertificate(t)
+	material, roots := harness.TLSCertificate(t)
 	g, err := rgw.Start(ctx, cluster, rgw.Config{TLS: material})
 	if err != nil {
 		t.Fatal(err)
 	}
-	client := harness.RGWMultipartClient(t, ctx, g, roots)
+	client := harness.RGWTLSClient(t, ctx, g, roots)
 	const bucket = "tc-replay-etag"
 	const path = "/" + bucket + "/object"
-	if err := harness.RGWBackendBucketCreator(t, ctx, client)(bucket); err != nil {
+	if err := harness.S3BucketCreator(t, ctx, client)(bucket); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
@@ -41,8 +41,8 @@ func TestMultipartCompletionReplayETag(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	begin := harness.RGWBackendSigned(t, ctx, client, "s3", "POST", path+"?uploads", nil, nil)
-	harness.RGWBackendRequire(t, begin, 200)
+	begin := harness.S3Do(t, ctx, client, "s3", "POST", path+"?uploads", nil, nil)
+	harness.S3Require(t, begin, 200)
 	var init struct {
 		ID string `xml:"UploadId"`
 	}
@@ -51,8 +51,8 @@ func TestMultipartCompletionReplayETag(t *testing.T) {
 	}
 	query := path + "?uploadId=" + url.QueryEscape(init.ID)
 	payload := []byte("multipart replay body")
-	part := harness.RGWBackendSigned(t, ctx, client, "s3", "PUT", query+"&partNumber=1", payload, nil)
-	harness.RGWBackendRequire(t, part, 200)
+	part := harness.S3Do(t, ctx, client, "s3", "PUT", query+"&partNumber=1", payload, nil)
+	harness.S3Require(t, part, 200)
 	sum := md5.Sum(payload)
 	partTag := part.Headers.Get("ETag")
 	if partTag != fmt.Sprintf("\"%x\"", sum) {
@@ -64,7 +64,7 @@ func TestMultipartCompletionReplayETag(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	harness.S3FeatureSign(request, client, body, time.Now().UTC(), "s3")
+	harness.S3Sign(request, client, body, time.Now().UTC(), "s3")
 	complete := func() (string, []string) {
 		t.Helper()
 		req := request.Clone(ctx)
@@ -72,8 +72,8 @@ func TestMultipartCompletionReplayETag(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		r := harness.RGWBackendDo(t, client.HTTP, req)
-		harness.RGWBackendRequire(t, r, 200)
+		r := harness.HTTPDo(t, client.HTTP, req)
+		harness.S3Require(t, r, 200)
 		tag, err := completionETag(r.Body)
 		if err != nil {
 			t.Fatal(err)
@@ -89,8 +89,8 @@ func TestMultipartCompletionReplayETag(t *testing.T) {
 	if !slices.Equal(firstHeaders, []string{expected}) {
 		t.Logf("HTTP ETag comparison unavailable: first headers=%q, expected one %q", firstHeaders, expected)
 	}
-	get := harness.RGWBackendSigned(t, ctx, client, "s3", "GET", path, nil, nil)
-	harness.RGWBackendRequire(t, get, 200)
+	get := harness.S3Do(t, ctx, client, "s3", "GET", path, nil, nil)
+	harness.S3Require(t, get, 200)
 	if !bytes.Equal(get.Body, payload) || get.Headers.Get("ETag") != expected {
 		t.Fatal("stored object payload or ETag differs from completed upload")
 	}

@@ -49,7 +49,7 @@ type leaseLapse struct {
 	fixture *multisite.Fixture
 	zones   []multisite.Zone
 
-	a, b      harness.S3HTTPClient
+	a, b      harness.S3Client
 	buckets   []string
 	lastWrite time.Time
 	paused    map[string]bool
@@ -125,16 +125,16 @@ func newLeaseLapse(t *testing.T, ctx context.Context, image string) *leaseLapse 
 		l.buckets = append(l.buckets, bucket)
 		// Objects written before every zone has the bucket's metadata can
 		// be lost by the data sync of a new bucket; wait for the metadata.
-		harness.RGWBackendRequire(t, harness.RGWBackendSigned(t, ctx, l.a, "s3", http.MethodPut, bucket, nil, nil), http.StatusOK)
+		harness.S3Require(t, harness.S3Do(t, ctx, l.a, "s3", http.MethodPut, bucket, nil, nil), http.StatusOK)
 		for _, zone := range l.zones {
 			if _, err := fixture.WaitSyncReady(ctx, zone.Name); err != nil {
 				t.Fatalf("metadata of %s in zone %s: %v", bucket, zone.Name, err)
 			}
 		}
-		harness.RGWBackendRequire(t, harness.RGWBackendSigned(t, ctx, l.a, "s3", http.MethodPut, bucket+"/seed", seed, nil), http.StatusOK)
+		harness.S3Require(t, harness.S3Do(t, ctx, l.a, "s3", http.MethodPut, bucket+"/seed", seed, nil), http.StatusOK)
 	}
 	l.lastWrite = time.Now()
-	served, err := harness.Observe(ctx, 6*time.Minute, time.Minute, 2*time.Second, func(probe context.Context) ([]string, bool, error) {
+	served, err := harness.Poll(ctx, 6*time.Minute, time.Minute, 2*time.Second, func(probe context.Context) ([]string, bool, error) {
 		missing, err := l.missing(probe, "seed", seed)
 		return missing, len(missing) == 0, err
 	})
@@ -158,14 +158,14 @@ func newLeaseLapse(t *testing.T, ctx context.Context, image string) *leaseLapse 
 	return l
 }
 
-func (l *leaseLapse) client(zone int) harness.S3HTTPClient {
+func (l *leaseLapse) client(zone int) harness.S3Client {
 	l.t.Helper()
 	gateway := l.zones[zone].Gateway
 	endpoint, err := gateway.S3Endpoint(l.ctx)
 	if err != nil {
 		l.t.Fatal(err)
 	}
-	return harness.S3HTTPClient{Endpoint: endpoint, AccessKey: gateway.AccessKey, SecretKey: gateway.SecretKey, Region: gateway.Region, HTTP: &http.Client{Timeout: 20 * time.Second}}
+	return harness.S3Client{Endpoint: endpoint, AccessKey: gateway.AccessKey, SecretKey: gateway.SecretKey, Region: gateway.Region, HTTP: &http.Client{Timeout: 20 * time.Second}}
 }
 
 // gatewayExec runs a shell script in a zone's gateway container.
@@ -283,7 +283,7 @@ func (l *leaseLapse) missing(ctx context.Context, key string, body []byte) ([]st
 		if err != nil {
 			return nil, err
 		}
-		harness.S3FeatureSign(request, l.b, nil, time.Now().UTC(), "s3")
+		harness.S3Sign(request, l.b, nil, time.Now().UTC(), "s3")
 		response, err := l.b.HTTP.Do(request)
 		if err != nil {
 			return nil, err
@@ -332,7 +332,7 @@ func (l *leaseLapse) round(name string, freeze time.Duration, holdSource bool) *
 	round.Started = time.Now().Truncate(time.Millisecond)
 	round.Frozen = l.pause("b")
 	for _, bucket := range l.buckets {
-		harness.RGWBackendRequire(l.t, harness.RGWBackendSigned(l.t, l.ctx, l.a, "s3", http.MethodPut, bucket+"/"+round.Key, round.Body, nil), http.StatusOK)
+		harness.S3Require(l.t, harness.S3Do(l.t, l.ctx, l.a, "s3", http.MethodPut, bucket+"/"+round.Key, round.Body, nil), http.StatusOK)
 	}
 	l.lastWrite = time.Now()
 	after := l.sourceMarkers()
@@ -355,7 +355,7 @@ func (l *leaseLapse) round(name string, freeze time.Duration, holdSource bool) *
 	l.pause("a")
 	running := l.unpause("b").Truncate(time.Millisecond)
 	// Each shard reads within rgw_data_sync_poll_interval, 20 seconds.
-	waiting, err := harness.Observe(l.ctx, 50*time.Second, 20*time.Second, 2*time.Second, func(context.Context) (int, bool, error) {
+	waiting, err := harness.Poll(l.ctx, 50*time.Second, 20*time.Second, 2*time.Second, func(context.Context) (int, bool, error) {
 		waiting := 0
 		for _, trace := range readShardTraces(l.gatewayLog(), running) {
 			if n := len(trace.Reads); n > 0 && trace.Reads[n-1].End.IsZero() {
@@ -381,7 +381,7 @@ func (l *leaseLapse) polling(round string) {
 	l.t.Helper()
 	since := time.Now().Truncate(time.Millisecond)
 	shards := len(l.sourceMarkers())
-	silent, err := harness.Observe(l.ctx, 4*time.Minute, 30*time.Second, 2*time.Second, func(context.Context) ([]int, bool, error) {
+	silent, err := harness.Poll(l.ctx, 4*time.Minute, 30*time.Second, 2*time.Second, func(context.Context) ([]int, bool, error) {
 		traces := readShardTraces(l.gatewayLog(), since)
 		var silent []int
 		for shard := range shards {

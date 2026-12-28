@@ -33,15 +33,15 @@ const (
 type spCase struct {
 	ctx     context.Context
 	gateway *rgw.Gateway
-	client  harness.S3HTTPClient
+	client  harness.S3Client
 	uploads map[string]string
 	// unanswered counts the numbered reads that hit their deadline.
 	unanswered int
 }
 
-func (c *spCase) signed(t *testing.T, ctx context.Context, method, path string, payload []byte) harness.RGWBackendResponse {
+func (c *spCase) signed(t *testing.T, ctx context.Context, method, path string, payload []byte) harness.S3Response {
 	t.Helper()
-	return harness.RGWBackendSigned(t, ctx, c.client, "s3", method, path, payload, nil)
+	return harness.S3Do(t, ctx, c.client, "s3", method, path, payload, nil)
 }
 
 // upload completes a multipart upload of parts to the object and returns
@@ -50,7 +50,7 @@ func (c *spCase) upload(t *testing.T, object string, parts [][]byte) string {
 	t.Helper()
 	path := "/" + spBucket + "/" + object
 	started := c.signed(t, c.ctx, http.MethodPost, path+"?uploads", nil)
-	harness.RGWBackendRequire(t, started, http.StatusOK)
+	harness.S3Require(t, started, http.StatusOK)
 	var initiated struct {
 		ID string `xml:"UploadId"`
 	}
@@ -62,19 +62,19 @@ func (c *spCase) upload(t *testing.T, object string, parts [][]byte) string {
 	complete.WriteString("<CompleteMultipartUpload>")
 	for i, part := range parts {
 		r := c.signed(t, c.ctx, http.MethodPut, fmt.Sprintf("%s?partNumber=%d&uploadId=%s", path, i+1, url.QueryEscape(initiated.ID)), part)
-		harness.RGWBackendRequire(t, r, http.StatusOK)
+		harness.S3Require(t, r, http.StatusOK)
 		fmt.Fprintf(&complete, "<Part><PartNumber>%d</PartNumber><ETag>%s</ETag></Part>", i+1, r.Headers.Get("ETag"))
 	}
 	complete.WriteString("</CompleteMultipartUpload>")
 	done := c.signed(t, c.ctx, http.MethodPost, path+"?uploadId="+url.QueryEscape(initiated.ID), []byte(complete.String()))
-	harness.RGWBackendRequire(t, done, http.StatusOK)
-	classified, err := harness.RGWClassifyResultBody(done.Body, "CompleteMultipartUploadResult")
+	harness.S3Require(t, done, http.StatusOK)
+	classified, err := harness.S3ClassifyResultBody(done.Body, "CompleteMultipartUploadResult")
 	if err != nil || classified.Error {
 		t.Fatalf("complete %s: %+v %v", path, classified, err)
 	}
 	delete(c.uploads, initiated.ID)
 	head := c.signed(t, c.ctx, http.MethodHead, path, nil)
-	harness.RGWBackendRequire(t, head, http.StatusOK)
+	harness.S3Require(t, head, http.StatusOK)
 	return strings.Trim(head.Headers.Get("ETag"), `"`)
 }
 
@@ -91,7 +91,7 @@ func (c *spCase) manifestParts(t *testing.T, object string) []int {
 			} `json:"rules"`
 		} `json:"manifest"`
 	}
-	if err := json.Unmarshal(harness.RGWBackendAdmin(t, c.ctx, c.gateway, "object", "stat", "--bucket", spBucket, "--object", object), &stat); err != nil {
+	if err := json.Unmarshal(harness.RGWAdmin(t, c.ctx, c.gateway, "object", "stat", "--bucket", spBucket, "--object", object), &stat); err != nil {
 		t.Fatalf("object stat %s: %v", object, err)
 	}
 	parts := []int{}
@@ -109,8 +109,8 @@ func (c *spCase) readPart(t *testing.T, method, object string, part int, want []
 	if err != nil {
 		t.Fatal(err)
 	}
-	harness.S3FeatureSign(request, c.client, nil, time.Now().UTC(), "s3")
-	read := sendPartRead(c.ctx, c.client.HTTP, request, spRead{Method: method, Part: part, Deadline: spReadDeadline}, want, harness.RGWBackendErrorCode)
+	harness.S3Sign(request, c.client, nil, time.Now().UTC(), "s3")
+	read := sendPartRead(c.ctx, c.client.HTTP, request, spRead{Method: method, Part: part, Deadline: spReadDeadline}, want, harness.S3ErrorCode)
 	t.Logf("RGW_SP read object=%s %s", object, read)
 	return read
 }
@@ -177,7 +177,7 @@ func (c *spCase) cleanup(t *testing.T, buckets, objects []string) {
 			}
 		}
 		if r := c.signed(t, ctx, http.MethodDelete, "/"+bucket, nil); r.Code != http.StatusNoContent {
-			t.Errorf("RGW_SP cleanup failed: delete bucket %s: %d %s", bucket, r.Code, harness.RGWBackendErrorCode(r.Body))
+			t.Errorf("RGW_SP cleanup failed: delete bucket %s: %d %s", bucket, r.Code, harness.S3ErrorCode(r.Body))
 			failed = true
 		}
 	}
@@ -225,7 +225,7 @@ func TestRGWSinglePartMultipartNumberedRead(t *testing.T) {
 	// The client itself does not time out, so that a read ends by its own
 	// deadline only.
 	c := &spCase{ctx: ctx, gateway: gateway, uploads: map[string]string{},
-		client: harness.S3HTTPClient{Endpoint: endpoint, AccessKey: gateway.AccessKey, SecretKey: gateway.SecretKey, Region: gateway.Region, HTTP: &http.Client{}}}
+		client: harness.S3Client{Endpoint: endpoint, AccessKey: gateway.AccessKey, SecretKey: gateway.SecretKey, Region: gateway.Region, HTTP: &http.Client{}}}
 
 	type object struct {
 		name  string
@@ -244,7 +244,7 @@ func TestRGWSinglePartMultipartNumberedRead(t *testing.T) {
 	for _, o := range objects {
 		names = append(names, o.name)
 	}
-	if err := harness.RGWOwnBuckets(t, harness.RGWBackendBucketCreator(t, ctx, c.client), func(created []string) { c.cleanup(t, created, names) }, spBucket); err != nil {
+	if err := harness.S3OwnBuckets(t, harness.S3BucketCreator(t, ctx, c.client), func(created []string) { c.cleanup(t, created, names) }, spBucket); err != nil {
 		t.Fatal(err)
 	}
 

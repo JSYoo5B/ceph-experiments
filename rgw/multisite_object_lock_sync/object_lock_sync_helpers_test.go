@@ -185,7 +185,7 @@ func observeLockRead(zone, bucket string, status int, body []byte, err error) lo
 		read.Err = err.Error()
 		return read
 	}
-	read.Status, read.Code, read.Raw = status, harness.RGWBackendErrorCode(body), rawBody(body)
+	read.Status, read.Code, read.Raw = status, harness.S3ErrorCode(body), rawBody(body)
 	if status == http.StatusOK {
 		if read.Config, err = parseLockConfig(body); err != nil {
 			read.Unparsed = err.Error()

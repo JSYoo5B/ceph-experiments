@@ -40,7 +40,7 @@ const (
 // user's key, which signs the requests that are not under test.
 type uploader struct {
 	user, bucket string
-	s3           harness.S3HTTPClient
+	s3           harness.S3Client
 }
 
 // scope returns the credential scope of a request signed on day.
@@ -157,8 +157,8 @@ func TestRGWPostUploadUsageBytesReceived(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		uploaders[i] = uploader{user: name.user, bucket: name.bucket, s3: harness.S3HTTPClient{Endpoint: endpoint, AccessKey: access, SecretKey: secret, Region: gateway.Region, HTTP: client}}
-		harness.RGWBackendRequire(t, harness.RGWBackendSigned(t, ctx, uploaders[i].s3, "s3", http.MethodPut, "/"+name.bucket, nil, nil), http.StatusOK)
+		uploaders[i] = uploader{user: name.user, bucket: name.bucket, s3: harness.S3Client{Endpoint: endpoint, AccessKey: access, SecretKey: secret, Region: gateway.Region, HTTP: client}}
+		harness.S3Require(t, harness.S3Do(t, ctx, uploaders[i].s3, "s3", http.MethodPut, "/"+name.bucket, nil, nil), http.StatusOK)
 	}
 	put, post := uploaders[0], uploaders[1]
 	// usage reads the usage log of an uploader's bucket. Every read of a
@@ -207,17 +207,17 @@ func TestRGWPostUploadUsageBytesReceived(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	harness.RGWBackendRequire(t, harness.RGWBackendDo(t, client, request), http.StatusOK)
+	harness.S3Require(t, harness.HTTPDo(t, client, request), http.StatusOK)
 	form, contentType := post.postForm(t, now, payload)
 	request, err = http.NewRequestWithContext(ctx, http.MethodPost, endpoint+"/"+post.bucket, bytes.NewReader(form))
 	if err != nil {
 		t.Fatal(err)
 	}
 	request.Header.Set("Content-Type", contentType)
-	harness.RGWBackendRequire(t, harness.RGWBackendDo(t, client, request), http.StatusNoContent)
+	harness.S3Require(t, harness.HTTPDo(t, client, request), http.StatusNoContent)
 	t.Logf("RGW_POST_USAGE uploads payload=%d post-body=%d", len(payload), len(form))
 	for _, u := range uploaders {
-		stored := harness.RGWBackendSigned(t, ctx, u.s3, "s3", http.MethodGet, "/"+u.bucket+"/"+uploadKey, nil, nil)
+		stored := harness.S3Do(t, ctx, u.s3, "s3", http.MethodGet, "/"+u.bucket+"/"+uploadKey, nil, nil)
 		if stored.Code != http.StatusOK || !bytes.Equal(stored.Body, payload) {
 			t.Fatalf("condition not established: %s answered %d with %d bytes, want 200 and the %d bytes of the payload", stored.Operation, stored.Code, len(stored.Body), len(payload))
 		}

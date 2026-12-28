@@ -41,7 +41,7 @@ func (r ssecCompletion) completed() bool {
 // error together with the status, because it is neither.
 func ssecClassifyCompletion(status int, body []byte) (ssecCompletion, error) {
 	result := ssecCompletion{Status: status}
-	classified, err := harness.RGWClassifyResultBody(body, "CompleteMultipartUploadResult")
+	classified, err := harness.S3ClassifyResultBody(body, "CompleteMultipartUploadResult")
 	if status != http.StatusOK {
 		if err == nil && classified.Error {
 			result.Failure = ssecFailure{Code: classified.Code, Message: classified.Message}

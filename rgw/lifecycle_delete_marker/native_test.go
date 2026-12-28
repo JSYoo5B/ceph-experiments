@@ -32,8 +32,8 @@ func TestRGWLifecycleDeleteMarker(t *testing.T) {
 	gateway, client := harness.RGWVersionBuckets(t, ctx, cluster, bucket)
 	req := func(method, suffix, data string, status int) ([]byte, http.Header) {
 		t.Helper()
-		r := harness.RGWBackendSigned(t, ctx, client, "s3", method, "/"+bucket+suffix, []byte(data), nil)
-		harness.RGWBackendRequire(t, r, status)
+		r := harness.S3Do(t, ctx, client, "s3", method, "/"+bucket+suffix, []byte(data), nil)
+		harness.S3Require(t, r, status)
 		return r.Body, r.Headers
 	}
 	harness.RGWSetVersioning(t, ctx, client, bucket, "Enabled")

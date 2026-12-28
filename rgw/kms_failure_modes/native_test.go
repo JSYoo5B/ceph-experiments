@@ -29,9 +29,9 @@ func TestRGWKMSFailureModes(t *testing.T) {
 		f.Vault.Call(t, ctx, http.MethodPost, "/v1/auth/token/revoke", map[string]string{"token": f.KMSToken}, http.StatusNoContent)
 		// Independent evidence: Vault no longer knows the token.
 		f.Vault.Call(t, ctx, http.MethodPost, "/v1/auth/token/lookup", map[string]string{"token": f.KMSToken}, http.StatusBadRequest, http.StatusForbidden)
-		revoked := harness.RGWBackendSigned(t, ctx, f.Trusted, "s3", http.MethodGet, f.Bucket+"/encrypted", nil, nil)
-		harness.RGWBackendRequire(t, revoked, http.StatusForbidden)
-		if harness.RGWBackendErrorCode(revoked.Body) != "AccessDenied" || f.Identity(t, f.Trusted) != f.Object {
+		revoked := harness.S3Do(t, ctx, f.Trusted, "s3", http.MethodGet, f.Bucket+"/encrypted", nil, nil)
+		harness.S3Require(t, revoked, http.StatusForbidden)
+		if harness.S3ErrorCode(revoked.Body) != "AccessDenied" || f.Identity(t, f.Trusted) != f.Object {
 			t.Fatal("revoked KMS token did not fail with AccessDenied on the retained object")
 		}
 		// RGW reads the token file on every Vault request: replacing it at the
@@ -70,9 +70,9 @@ func TestRGWKMSFailureModes(t *testing.T) {
 		// connection that RGW keeps to Vault, which libcurl's low-speed limit
 		// aborts. The other gateway shows that KMS-independent requests work.
 		started := time.Now()
-		failed := harness.RGWBackendSigned(t, ctx, f.Trusted, "s3", http.MethodGet, f.Bucket+"/encrypted", nil, nil)
-		harness.RGWBackendRequire(t, failed, http.StatusInternalServerError)
-		t.Logf("KMS unreachable: status=%d code=%s after %s", failed.Code, harness.RGWBackendErrorCode(failed.Body), time.Since(started).Round(time.Millisecond))
+		failed := harness.S3Do(t, ctx, f.Trusted, "s3", http.MethodGet, f.Bucket+"/encrypted", nil, nil)
+		harness.S3Require(t, failed, http.StatusInternalServerError)
+		t.Logf("KMS unreachable: status=%d code=%s after %s", failed.Code, harness.S3ErrorCode(failed.Body), time.Since(started).Round(time.Millisecond))
 		for _, client := range f.Clients {
 			f.ReadPlain(t, client, "KMS disconnected")
 		}
@@ -87,9 +87,9 @@ func TestRGWKMSFailureModes(t *testing.T) {
 		// a new connection; the same object must then read its exact bytes.
 		started = time.Now()
 		attempts := 0
-		RGWBackendWaitStatus(t, ctx, func(callCtx context.Context) harness.RGWBackendResponse {
+		RGWBackendWaitStatus(t, ctx, func(callCtx context.Context) harness.S3Response {
 			attempts++
-			return harness.RGWBackendSigned(t, callCtx, f.Trusted, "s3", http.MethodGet, f.Bucket+"/encrypted", nil, nil)
+			return harness.S3Do(t, callCtx, f.Trusted, "s3", http.MethodGet, f.Bucket+"/encrypted", nil, nil)
 		}, http.StatusOK)
 		t.Logf("KMS reconnect: first HTTP 200 after %s, %d attempts", time.Since(started).Round(time.Millisecond), attempts)
 		f.ReadExact(t, f.Trusted, "KMS reconnected")
@@ -102,10 +102,10 @@ func TestRGWKMSFailureModes(t *testing.T) {
 	t.Run("sse-s3", func(t *testing.T) {
 		deleteBucket := func(name string) {
 			t.Helper()
-			harness.RGWBackendRequire(t, harness.RGWBackendSigned(t, ctx, f.Trusted, "s3", http.MethodDelete, "/"+name, nil, nil), http.StatusNoContent)
-			gone := harness.RGWBackendSigned(t, ctx, f.Trusted, "s3", http.MethodGet, "/"+name+"?list-type=2", nil, nil)
-			harness.RGWBackendRequire(t, gone, http.StatusNotFound)
-			if harness.RGWBackendErrorCode(gone.Body) != "NoSuchBucket" {
+			harness.S3Require(t, harness.S3Do(t, ctx, f.Trusted, "s3", http.MethodDelete, "/"+name, nil, nil), http.StatusNoContent)
+			gone := harness.S3Do(t, ctx, f.Trusted, "s3", http.MethodGet, "/"+name+"?list-type=2", nil, nil)
+			harness.S3Require(t, gone, http.StatusNotFound)
+			if harness.S3ErrorCode(gone.Body) != "NoSuchBucket" {
 				t.Fatal("deleted SSE-S3 bucket is still visible")
 			}
 		}
@@ -188,26 +188,26 @@ func TestRGWKMSFailureModes(t *testing.T) {
 // rgwSSES3Bucket creates a bucket with default SSE-S3 encryption, writes and
 // reads one object without an encryption header, deletes the object and
 // returns the bucket's Transit key, which Vault lists beside the control key.
-func rgwSSES3Bucket(t *testing.T, ctx context.Context, client harness.S3HTTPClient, gateway *rgw.Gateway, vault *RGWKMSVault, name string) string {
+func rgwSSES3Bucket(t *testing.T, ctx context.Context, client harness.S3Client, gateway *rgw.Gateway, vault *RGWKMSVault, name string) string {
 	t.Helper()
-	harness.RGWBackendRequire(t, harness.RGWBackendSigned(t, ctx, client, "s3", http.MethodPut, "/"+name, nil, nil), http.StatusOK)
+	harness.S3Require(t, harness.S3Do(t, ctx, client, "s3", http.MethodPut, "/"+name, nil, nil), http.StatusOK)
 	policy := []byte(`<ServerSideEncryptionConfiguration xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Rule><ApplyServerSideEncryptionByDefault><SSEAlgorithm>AES256</SSEAlgorithm></ApplyServerSideEncryptionByDefault></Rule></ServerSideEncryptionConfiguration>`)
-	harness.RGWBackendRequire(t, harness.RGWBackendSigned(t, ctx, client, "s3", http.MethodPut, "/"+name+"?encryption", policy, nil), http.StatusOK)
+	harness.S3Require(t, harness.S3Do(t, ctx, client, "s3", http.MethodPut, "/"+name+"?encryption", policy, nil), http.StatusOK)
 	data := bytes.Repeat([]byte("sse-s3-default-encryption\n"), 4096)
-	put := harness.RGWBackendSigned(t, ctx, client, "s3", http.MethodPut, "/"+name+"/object", data, nil)
-	harness.RGWBackendRequire(t, put, http.StatusOK)
+	put := harness.S3Do(t, ctx, client, "s3", http.MethodPut, "/"+name+"/object", data, nil)
+	harness.S3Require(t, put, http.StatusOK)
 	if put.Headers.Get("X-Amz-Server-Side-Encryption") != "AES256" {
 		t.Fatal("bucket default encryption did not select SSE-S3")
 	}
-	read := harness.RGWBackendSigned(t, ctx, client, "s3", http.MethodGet, "/"+name+"/object", nil, nil)
-	harness.RGWBackendRequire(t, read, http.StatusOK)
+	read := harness.S3Do(t, ctx, client, "s3", http.MethodGet, "/"+name+"/object", nil, nil)
+	harness.S3Require(t, read, http.StatusOK)
 	if !bytes.Equal(read.Body, data) || read.Headers.Get("X-Amz-Server-Side-Encryption") != "AES256" {
 		t.Fatal("SSE-S3 read changed bytes or mode")
 	}
 	var stats struct {
 		ID string `json:"id"`
 	}
-	if json.Unmarshal(harness.RGWBackendAdmin(t, ctx, gateway, "bucket", "stats", "--bucket", name), &stats) != nil || stats.ID == "" {
+	if json.Unmarshal(harness.RGWAdmin(t, ctx, gateway, "bucket", "stats", "--bucket", name), &stats) != nil || stats.ID == "" {
 		t.Fatal("SSE-S3 bucket native identity unavailable")
 	}
 	var listed struct {
@@ -225,7 +225,7 @@ func rgwSSES3Bucket(t *testing.T, ctx context.Context, client harness.S3HTTPClie
 	if !slices.Equal(listed.Data.Keys, want) {
 		t.Fatal("expected exactly the bucket ID and the control key")
 	}
-	harness.RGWBackendRequire(t, harness.RGWBackendSigned(t, ctx, client, "s3", http.MethodDelete, "/"+name+"/object", nil, nil), http.StatusNoContent)
+	harness.S3Require(t, harness.S3Do(t, ctx, client, "s3", http.MethodDelete, "/"+name+"/object", nil, nil), http.StatusNoContent)
 	return stats.ID
 }
 
@@ -281,7 +281,7 @@ func transitKeyRetained(status int) (bool, error) {
 		return false, fmt.Errorf("Transit key lookup returned HTTP %d", status)
 	}
 }
-func RGWBackendWaitStatus(t *testing.T, parent context.Context, probe func(context.Context) harness.RGWBackendResponse, want int) harness.RGWBackendResponse {
+func RGWBackendWaitStatus(t *testing.T, parent context.Context, probe func(context.Context) harness.S3Response, want int) harness.S3Response {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(parent, 90*time.Second)
 	defer cancel()
@@ -298,7 +298,7 @@ func RGWBackendWaitStatus(t *testing.T, parent context.Context, probe func(conte
 		}
 		select {
 		case <-ctx.Done():
-			harness.RGWBackendRequire(t, response, want)
+			harness.S3Require(t, response, want)
 			return response
 		case <-time.After(250 * time.Millisecond):
 		}

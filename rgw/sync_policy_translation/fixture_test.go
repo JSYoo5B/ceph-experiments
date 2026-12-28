@@ -29,7 +29,7 @@ type syncFixture struct {
 	destinationPlacement *placement.Placement
 	ownerA, ownerB       *rgw.User
 	// Clients of each user at the source and at the destination.
-	a, b, destA, destB harness.S3HTTPClient
+	a, b, destA, destB harness.S3Client
 	// bucketBody creates a bucket in the tiered placement.
 	bucketBody []byte
 }
@@ -126,12 +126,12 @@ func newSyncFixture(t *testing.T, ctx context.Context, image string, opts ...tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	client := func(user *rgw.User, endpoint string) harness.S3HTTPClient {
+	client := func(user *rgw.User, endpoint string) harness.S3Client {
 		access, secret, err := user.CreationKey().Credentials()
 		if err != nil {
 			t.Fatal(err)
 		}
-		return harness.S3HTTPClient{Endpoint: endpoint, AccessKey: access, SecretKey: secret, Region: link.Source.Region, HTTP: &http.Client{Timeout: 15 * time.Second}}
+		return harness.S3Client{Endpoint: endpoint, AccessKey: access, SecretKey: secret, Region: link.Source.Region, HTTP: &http.Client{Timeout: 15 * time.Second}}
 	}
 	bucketBody := []byte(`<CreateBucketConfiguration xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><LocationConstraint>` + primaryPlacement.LocationConstraint + `</LocationConstraint></CreateBucketConfiguration>`)
 	return &syncFixture{
@@ -144,10 +144,10 @@ func newSyncFixture(t *testing.T, ctx context.Context, image string, opts ...tes
 
 // s3Request sends one signed request, requires status want and returns the
 // response body.
-func s3Request(t *testing.T, ctx context.Context, c harness.S3HTTPClient, method, path string, data []byte, headers http.Header, want int) []byte {
+func s3Request(t *testing.T, ctx context.Context, c harness.S3Client, method, path string, data []byte, headers http.Header, want int) []byte {
 	t.Helper()
-	r := harness.RGWBackendSigned(t, ctx, c, "s3", method, path, data, headers)
-	harness.RGWBackendRequire(t, r, want)
+	r := harness.S3Do(t, ctx, c, "s3", method, path, data, headers)
+	harness.S3Require(t, r, want)
 	return r.Body
 }
 
@@ -157,12 +157,12 @@ var errUnavailable = errors.New("no usable answer")
 
 // getObject returns the object at path, or false when S3 answers NoSuchKey.
 // Any other answer is an error.
-func getObject(ctx context.Context, c harness.S3HTTPClient, path string) ([]byte, bool, error) {
+func getObject(ctx context.Context, c harness.S3Client, path string) ([]byte, bool, error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, c.Endpoint+path, nil)
 	if err != nil {
 		return nil, false, err
 	}
-	harness.S3FeatureSign(request, c, nil, time.Now().UTC(), "s3")
+	harness.S3Sign(request, c, nil, time.Now().UTC(), "s3")
 	response, err := c.HTTP.Do(request)
 	if err != nil {
 		return nil, false, fmt.Errorf("%w: GET %s: %w", errUnavailable, path, err)
@@ -172,7 +172,7 @@ func getObject(ctx context.Context, c harness.S3HTTPClient, path string) ([]byte
 	if err != nil {
 		return nil, false, fmt.Errorf("%w: read the answer to GET %s: %w", errUnavailable, path, err)
 	}
-	code := harness.RGWBackendErrorCode(body)
+	code := harness.S3ErrorCode(body)
 	switch {
 	case response.StatusCode == http.StatusOK:
 		return body, true, nil
@@ -187,7 +187,7 @@ func getObject(ctx context.Context, c harness.S3HTTPClient, path string) ([]byte
 // readObject returns the object at path, or false when S3 answers NoSuchKey.
 // Any other outcome fails the test, so an observation that could not be made
 // never counts as an absent object.
-func readObject(t *testing.T, ctx context.Context, c harness.S3HTTPClient, path string) ([]byte, bool) {
+func readObject(t *testing.T, ctx context.Context, c harness.S3Client, path string) ([]byte, bool) {
 	t.Helper()
 	got, found, err := getObject(ctx, c, path)
 	if err != nil {
@@ -198,7 +198,7 @@ func readObject(t *testing.T, ctx context.Context, c harness.S3HTTPClient, path 
 
 // waitReplica polls for up to four minutes until path returns want. The caller
 // reads the final state, because a missing replica can be a symptom.
-func waitReplica(t *testing.T, ctx context.Context, c harness.S3HTTPClient, path string, want []byte) {
+func waitReplica(t *testing.T, ctx context.Context, c harness.S3Client, path string, want []byte) {
 	t.Helper()
 	unavailable, err := pollReplica(ctx, 4*time.Minute, time.Second, c, path, want)
 	if unavailable != nil {
@@ -213,7 +213,7 @@ func waitReplica(t *testing.T, ctx context.Context, c harness.S3HTTPClient, path
 // unavailable for a moment does not end the wait; unavailable is the last such
 // read. An object with other bytes, a refused read and the end of ctx are
 // errors.
-func pollReplica(ctx context.Context, bound, interval time.Duration, c harness.S3HTTPClient, path string, want []byte) (unavailable, err error) {
+func pollReplica(ctx context.Context, bound, interval time.Duration, c harness.S3Client, path string, want []byte) (unavailable, err error) {
 	wait, cancel := context.WithTimeout(ctx, bound)
 	defer cancel()
 	for {
@@ -241,13 +241,13 @@ func pollReplica(ctx context.Context, bound, interval time.Duration, c harness.S
 
 // replicaClass is the storage class the bucket listing gives key, or "" when
 // the listing omits it.
-func replicaClass(t *testing.T, ctx context.Context, client harness.S3HTTPClient, bucket, key string) string {
+func replicaClass(t *testing.T, ctx context.Context, client harness.S3Client, bucket, key string) string {
 	t.Helper()
 	var listing struct {
 		Contents []struct{ Key, StorageClass string } `xml:"Contents"`
 	}
-	r := harness.RGWBackendSigned(t, ctx, client, "s3", http.MethodGet, bucket+"?list-type=2", nil, nil)
-	harness.RGWBackendRequire(t, r, http.StatusOK)
+	r := harness.S3Do(t, ctx, client, "s3", http.MethodGet, bucket+"?list-type=2", nil, nil)
+	harness.S3Require(t, r, http.StatusOK)
 	if err := xml.Unmarshal(r.Body, &listing); err != nil {
 		t.Fatal(err)
 	}

@@ -33,18 +33,18 @@ const (
 type mpCase struct {
 	ctx     context.Context
 	gateway *rgw.Gateway
-	client  harness.S3HTTPClient
+	client  harness.S3Client
 	uploads map[string]string
 }
 
-func (c *mpCase) signed(t *testing.T, ctx context.Context, method, path string, payload []byte, headers http.Header) harness.RGWBackendResponse {
+func (c *mpCase) signed(t *testing.T, ctx context.Context, method, path string, payload []byte, headers http.Header) harness.S3Response {
 	t.Helper()
-	return harness.RGWBackendSigned(t, ctx, c.client, "s3", method, path, payload, headers)
+	return harness.S3Do(t, ctx, c.client, "s3", method, path, payload, headers)
 }
 
 func (c *mpCase) admin(t *testing.T, args ...string) []byte {
 	t.Helper()
-	return harness.RGWBackendAdmin(t, c.ctx, c.gateway, args...)
+	return harness.RGWAdmin(t, c.ctx, c.gateway, args...)
 }
 
 // upload completes a two-part upload of parts to bucket/obj with the
@@ -57,7 +57,7 @@ func (c *mpCase) upload(t *testing.T, bucket, class string, parts [][]byte) {
 		init.Set("X-Amz-Storage-Class", class)
 	}
 	started := c.signed(t, c.ctx, http.MethodPost, path+"?uploads", nil, init)
-	harness.RGWBackendRequire(t, started, http.StatusOK)
+	harness.S3Require(t, started, http.StatusOK)
 	var initiated struct {
 		ID string `xml:"UploadId"`
 	}
@@ -69,13 +69,13 @@ func (c *mpCase) upload(t *testing.T, bucket, class string, parts [][]byte) {
 	complete.WriteString("<CompleteMultipartUpload>")
 	for i, part := range parts {
 		r := c.signed(t, c.ctx, http.MethodPut, fmt.Sprintf("%s?partNumber=%d&uploadId=%s", path, i+1, url.QueryEscape(initiated.ID)), part, nil)
-		harness.RGWBackendRequire(t, r, http.StatusOK)
+		harness.S3Require(t, r, http.StatusOK)
 		fmt.Fprintf(&complete, "<Part><PartNumber>%d</PartNumber><ETag>%s</ETag></Part>", i+1, r.Headers.Get("ETag"))
 	}
 	complete.WriteString("</CompleteMultipartUpload>")
 	done := c.signed(t, c.ctx, http.MethodPost, path+"?uploadId="+url.QueryEscape(initiated.ID), []byte(complete.String()), nil)
-	harness.RGWBackendRequire(t, done, http.StatusOK)
-	classified, err := harness.RGWClassifyResultBody(done.Body, "CompleteMultipartUploadResult")
+	harness.S3Require(t, done, http.StatusOK)
+	classified, err := harness.S3ClassifyResultBody(done.Body, "CompleteMultipartUploadResult")
 	if err != nil || classified.Error {
 		t.Fatalf("complete %s: %+v %v", path, classified, err)
 	}
@@ -85,7 +85,7 @@ func (c *mpCase) upload(t *testing.T, bucket, class string, parts [][]byte) {
 func (c *mpCase) readPart(t *testing.T, method, bucket string, part int, want []byte) mpRead {
 	t.Helper()
 	r := c.signed(t, c.ctx, method, fmt.Sprintf("/%s/%s?partNumber=%d", bucket, mpObject, part), nil, nil)
-	read := mpRead{Method: method, Part: part, Status: r.Code, PartsCount: r.Headers.Get("X-Amz-Mp-Parts-Count"), Code: harness.RGWBackendErrorCode(r.Body)}
+	read := mpRead{Method: method, Part: part, Status: r.Code, PartsCount: r.Headers.Get("X-Amz-Mp-Parts-Count"), Code: harness.S3ErrorCode(r.Body)}
 	read.Length, _ = strconv.ParseInt(r.Headers.Get("Content-Length"), 10, 64)
 	if method == http.MethodGet && want != nil {
 		read.BodyMatches = bytes.Equal(r.Body, want)
@@ -112,7 +112,7 @@ func (c *mpCase) cleanup(t *testing.T, buckets []string) {
 			failed = true
 		}
 		if r := c.signed(t, ctx, http.MethodDelete, "/"+bucket, nil, nil); r.Code != http.StatusNoContent {
-			t.Errorf("RGW_MP cleanup failed: delete bucket %s: %d %s", bucket, r.Code, harness.RGWBackendErrorCode(r.Body))
+			t.Errorf("RGW_MP cleanup failed: delete bucket %s: %d %s", bucket, r.Code, harness.S3ErrorCode(r.Body))
 			failed = true
 		}
 	}
@@ -131,11 +131,11 @@ func TestRGWMultipartPartStorageClass(t *testing.T) {
 	}
 	t.Logf("RGW_MP gateway=%s", strings.TrimSpace(harness.ExecOutput(t, ctx, gateway, "radosgw", "--version")))
 	c := &mpCase{ctx: ctx, gateway: gateway, uploads: map[string]string{},
-		client: harness.S3HTTPClient{AccessKey: gateway.AccessKey, SecretKey: gateway.SecretKey, Region: gateway.Region, HTTP: &http.Client{Timeout: 60 * time.Second}}}
+		client: harness.S3Client{AccessKey: gateway.AccessKey, SecretKey: gateway.SecretKey, Region: gateway.Region, HTTP: &http.Client{Timeout: 60 * time.Second}}}
 	c.client.Endpoint = harness.RGWColdPlacement(t, ctx, cluster, gateway, mpColdPool, "")
 
 	const cold, standard = "tc-mp-cold", "tc-mp-standard"
-	if err := harness.RGWOwnBuckets(t, harness.RGWBackendBucketCreator(t, ctx, c.client), func(created []string) { c.cleanup(t, created) }, cold, standard); err != nil {
+	if err := harness.S3OwnBuckets(t, harness.S3BucketCreator(t, ctx, c.client), func(created []string) { c.cleanup(t, created) }, cold, standard); err != nil {
 		t.Fatal(err)
 	}
 	parts := [][]byte{bytes.Repeat([]byte("first part of the storage class case\n"), mpFirstPart/37+1)[:mpFirstPart],

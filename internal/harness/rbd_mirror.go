@@ -7,11 +7,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/JSYoo5B/ceph-testcontainers-go/ceph"
+	"github.com/JSYoo5B/ceph-testcontainers-go/fault"
 	rbdmirror "github.com/JSYoo5B/ceph-testcontainers-go/rbd/mirror"
 	"github.com/testcontainers/testcontainers-go"
 )
@@ -33,16 +35,16 @@ func RBDMirrorSite(t *testing.T, ctx context.Context, image, pool string) (*ceph
 	return cluster, client
 }
 
-// RBDMultiClusterExec returns the exit code and both output streams
+// RBDMirrorExec returns the exit code and both output streams
 // interleaved, so that a caller which retries can report why a command failed.
-func RBDMultiClusterExec(ctx context.Context, client testcontainers.Container, args ...string) (int, []byte, error) {
+func RBDMirrorExec(ctx context.Context, client testcontainers.Container, args ...string) (int, []byte, error) {
 	code, out, err := execContainer(ctx, client, true, args...)
 	return code, []byte(out), err
 }
 
-func RBDScenarioWaitBytes(t *testing.T, ctx context.Context, client testcontainers.Container, image string, want []byte) {
+func RBDMirrorWaitBytes(t *testing.T, ctx context.Context, client testcontainers.Container, image string, want []byte) {
 	t.Helper()
-	observed, err := Observe(ctx, 4*time.Minute, time.Minute, 2*time.Second, func(probe context.Context) (string, bool, error) {
+	observed, err := Poll(ctx, 4*time.Minute, time.Minute, 2*time.Second, func(probe context.Context) (string, bool, error) {
 		data, err := RBDMirrorExport(probe, client, image)
 		return fmt.Sprintf("%d bytes, %v", len(data), err), err == nil && bytes.Equal(data, want), nil
 	})
@@ -51,7 +53,7 @@ func RBDScenarioWaitBytes(t *testing.T, ctx context.Context, client testcontaine
 	}
 }
 
-func VerifyRBDBytes(t *testing.T, ctx context.Context, client testcontainers.Container, image string, want []byte) {
+func RBDMirrorVerifyBytes(t *testing.T, ctx context.Context, client testcontainers.Container, image string, want []byte) {
 	t.Helper()
 	data, err := RBDMirrorExport(ctx, client, image)
 	if err != nil || !bytes.Equal(data, want) {
@@ -85,11 +87,11 @@ func RBDMirrorLink(t *testing.T, ctx context.Context, source, destination *ceph.
 }
 
 func RBDMirrorExport(probeCtx context.Context, client testcontainers.Container, image string) ([]byte, error) {
-	code, out, err := RBDMultiClusterExec(probeCtx, client, "rm", "-f", "/tmp/rbd-mirror-result")
+	code, out, err := RBDMirrorExec(probeCtx, client, "rm", "-f", "/tmp/rbd-mirror-result")
 	if err != nil || code != 0 {
 		return nil, fmt.Errorf("remove previous export: exit %d, %v: %s", code, err, out)
 	}
-	code, out, err = RBDMultiClusterExec(probeCtx, client, "rbd", "export", image, "/tmp/rbd-mirror-result", "--no-progress")
+	code, out, err = RBDMirrorExec(probeCtx, client, "rbd", "export", image, "/tmp/rbd-mirror-result", "--no-progress")
 	if err != nil || code != 0 {
 		return nil, fmt.Errorf("export exit %d, %v: %s", code, err, out)
 	}
@@ -101,7 +103,7 @@ func RBDMirrorExport(probeCtx context.Context, client testcontainers.Container, 
 	return io.ReadAll(reader)
 }
 
-func RBDMultiClusterPayload(size, seed int) []byte {
+func RBDMirrorPayload(size, seed int) []byte {
 	data := make([]byte, size)
 	for i := range data {
 		data[i] = byte((i*37+seed)%251 + 1)
@@ -109,7 +111,7 @@ func RBDMultiClusterPayload(size, seed int) []byte {
 	return data
 }
 
-func RBDMultiClusterWriteRange(t *testing.T, ctx context.Context, client testcontainers.Container, image string, size, offset uint64, data []byte) {
+func RBDMirrorWriteRange(t *testing.T, ctx context.Context, client testcontainers.Container, image string, size, offset uint64, data []byte) {
 	t.Helper()
 	if offset > size || uint64(len(data)) > size-offset {
 		t.Fatal("RBD fixture write exceeds image bounds")
@@ -128,7 +130,7 @@ func RBDMultiClusterWriteRange(t *testing.T, ctx context.Context, client testcon
 	ExecOutput(t, ctx, client, "rbd", "import-diff", "/tmp/rbd-fixture-write.diff", image, "--no-progress")
 }
 
-func RBDScenarioCommand(t *testing.T, ctx context.Context, command func(context.Context, ...string) ([]byte, error), args ...string) []byte {
+func RBDMirrorCommand(t *testing.T, ctx context.Context, command func(context.Context, ...string) ([]byte, error), args ...string) []byte {
 	t.Helper()
 	out, err := command(ctx, args...)
 	if err != nil {
@@ -137,7 +139,7 @@ func RBDScenarioCommand(t *testing.T, ctx context.Context, command func(context.
 	return out
 }
 
-func RBDScenarioWaitTransmitPeer(t *testing.T, parent context.Context, command func(context.Context, ...string) ([]byte, error), pool, site string) {
+func RBDMirrorWaitTransmitPeer(t *testing.T, parent context.Context, command func(context.Context, ...string) ([]byte, error), pool, site string) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(parent, 2*time.Minute)
 	defer cancel()
@@ -178,7 +180,7 @@ func RBDScenarioWaitTransmitPeer(t *testing.T, parent context.Context, command f
 	}
 }
 
-func RBDMultiClusterPromote(t *testing.T, parent context.Context, client testcontainers.Container, image string) {
+func RBDMirrorPromote(t *testing.T, parent context.Context, client testcontainers.Container, image string) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(parent, 2*time.Minute)
 	defer cancel()
@@ -187,7 +189,7 @@ func RBDMultiClusterPromote(t *testing.T, parent context.Context, client testcon
 	var last string
 	for {
 		attempt, stop := context.WithTimeout(ctx, 15*time.Second)
-		code, out, err := RBDMultiClusterExec(attempt, client, "rbd", "mirror", "image", "promote", image)
+		code, out, err := RBDMirrorExec(attempt, client, "rbd", "mirror", "image", "promote", image)
 		stop()
 		if err == nil && code == 0 {
 			return
@@ -201,7 +203,7 @@ func RBDMultiClusterPromote(t *testing.T, parent context.Context, client testcon
 	}
 }
 
-func RBDMultiClusterAssertPrimary(t *testing.T, ctx context.Context, client testcontainers.Container, image string, expected bool) {
+func RBDMirrorAssertPrimary(t *testing.T, ctx context.Context, client testcontainers.Container, image string, expected bool) {
 	t.Helper()
 	var info map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(ExecOutput(t, ctx, client, "rbd", "info", image, "--format", "json")), &info); err != nil {
@@ -214,5 +216,69 @@ func RBDMultiClusterAssertPrimary(t *testing.T, ctx context.Context, client test
 	globalID, _ := mirroring["global_id"].(string)
 	if mirroring["mode"] != "snapshot" || mirroring["state"] != "enabled" || globalID == "" || mirroring["primary"] != expected {
 		t.Fatalf("%s has unexpected mirroring info: %+v; want snapshot mirroring primary=%v", image, mirroring, expected)
+	}
+}
+
+// RBDMirrorLimitCopy limits only the source OSD's traffic to this receiver.
+// The helper runs in the disposable OSD's network namespace.
+func RBDMirrorLimitCopy(t *testing.T, ctx context.Context, source *ceph.Container, daemon *rbdmirror.Daemon) *fault.NetworkProfileLease {
+	t.Helper()
+	facts, err := ceph.FactsOf(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	osds, err := source.OSDs(ctx)
+	if err != nil || len(osds) != 1 || facts.UsesHostNetwork {
+		t.Fatalf("expected one bridge OSD: %d OSDs, %v", len(osds), err)
+	}
+	inspect, err := daemon.Inspect(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	endpoint := inspect.NetworkSettings.Networks[facts.NetworkName]
+	if endpoint == nil || !endpoint.IPAddress.IsValid() {
+		t.Fatalf("daemon %s has no endpoint on %s", daemon.DaemonName, facts.NetworkName)
+	}
+	// Only the source OSD's packets to the forward receiver are limited; the
+	// source client and the reverse receiver keep their full-speed paths.
+	limit := fault.NetworkProfile{HelperImage: fault.NetemHelperImage, Plane: ceph.PublicNetworkPlane, Peer: endpoint.IPAddress, Rate: 2 * fault.MegabitPerSecond}
+	lease, err := fault.ApplyNetworkProfile(ctx, source, osds[0].Container, limit)
+	if lease != nil {
+		t.Cleanup(func() {
+			cleanup, cancel := context.WithTimeout(context.Background(), time.Minute)
+			defer cancel()
+			if err := lease.Restore(cleanup); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return lease
+}
+
+// RBDMirrorKillReceiver interrupts the copy without a graceful shutdown.
+func RBDMirrorKillReceiver(t *testing.T, parent context.Context, ctr *rbdmirror.Daemon) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(parent, 30*time.Second)
+	defer cancel()
+	if output, err := exec.CommandContext(ctx, "docker", "kill", "--signal=KILL", ctr.GetContainerID()).CombinedOutput(); err != nil {
+		t.Fatalf("kill receiver: %v %s", err, output)
+	}
+	for {
+		state, err := ctr.State(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !state.Running {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatalf("killed container %s still running: %v", ctr.GetContainerID(), ctx.Err())
+		case <-time.After(100 * time.Millisecond):
+		}
 	}
 }

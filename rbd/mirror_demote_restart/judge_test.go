@@ -95,7 +95,7 @@ func observeDemotionState[T any](ctx context.Context, bound, probeBound, interva
 	}
 	window, cancel := context.WithTimeoutCause(ctx, bound, errDemotionWindow)
 	defer cancel()
-	result, err := harness.Observe(window, bound+probeBound, probeBound, interval, read)
+	result, err := harness.Poll(window, bound+probeBound, probeBound, interval, read)
 	if ctx.Err() != nil {
 		return result.Value, false, ctx.Err()
 	}

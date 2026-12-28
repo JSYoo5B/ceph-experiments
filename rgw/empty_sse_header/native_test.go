@@ -23,15 +23,15 @@ const sseHeader = "X-Amz-Server-Side-Encryption"
 
 type sseCase struct {
 	ctx    context.Context
-	client harness.S3HTTPClient
+	client harness.S3Client
 	// objects records every key that a request may have created, accepted
 	// or not, so the cleanup deletes exactly what the test owns.
 	objects map[string]bool
 }
 
-func (c *sseCase) signed(t *testing.T, ctx context.Context, method, path string, payload []byte, headers http.Header) harness.RGWBackendResponse {
+func (c *sseCase) signed(t *testing.T, ctx context.Context, method, path string, payload []byte, headers http.Header) harness.S3Response {
 	t.Helper()
-	return harness.RGWBackendSigned(t, ctx, c.client, "s3", method, path, payload, headers)
+	return harness.S3Do(t, ctx, c.client, "s3", method, path, payload, headers)
 }
 
 // sseHeaders returns headers with the SSE algorithm header present with
@@ -70,10 +70,10 @@ func (c *sseCase) get(t *testing.T, path string) sseObject {
 	switch {
 	case r.Code == http.StatusOK:
 		return sseObject{Data: r.Body, ETag: r.Headers.Get("ETag"), Encryption: r.Headers.Get(sseHeader), VersionID: r.Headers.Get("X-Amz-Version-Id")}
-	case r.Code == http.StatusNotFound && harness.RGWBackendErrorCode(r.Body) == "NoSuchKey":
+	case r.Code == http.StatusNotFound && harness.S3ErrorCode(r.Body) == "NoSuchKey":
 		return sseObject{}
 	default:
-		t.Fatalf("fresh GET %s: status=%d code=%s", path, r.Code, harness.RGWBackendErrorCode(r.Body))
+		t.Fatalf("fresh GET %s: status=%d code=%s", path, r.Code, harness.S3ErrorCode(r.Body))
 		return sseObject{}
 	}
 }
@@ -89,7 +89,7 @@ type sseVersion struct {
 func (c *sseCase) versions(t *testing.T, bucket, prefix string) (versions, markers []sseVersion) {
 	t.Helper()
 	r := c.signed(t, c.ctx, http.MethodGet, bucket+"?versions&prefix="+url.QueryEscape(prefix), nil, nil)
-	harness.RGWBackendRequire(t, r, http.StatusOK)
+	harness.S3Require(t, r, http.StatusOK)
 	var listing struct {
 		IsTruncated bool         `xml:"IsTruncated"`
 		Versions    []sseVersion `xml:"Version"`
@@ -107,7 +107,7 @@ func (c *sseCase) versions(t *testing.T, bucket, prefix string) (versions, marke
 func (c *sseCase) requireNoDefaultEncryption(t *testing.T, bucket string) {
 	t.Helper()
 	r := c.signed(t, c.ctx, http.MethodGet, bucket+"?encryption", nil, nil)
-	code := harness.RGWBackendErrorCode(r.Body)
+	code := harness.S3ErrorCode(r.Body)
 	t.Logf("RGW_SSE bucket=%s get-encryption status=%d code=%s", bucket, r.Code, code)
 	if r.Code != http.StatusNotFound || code != "ServerSideEncryptionConfigurationNotFoundError" {
 		t.Fatalf("condition not established: bucket %s has a default encryption configuration (status %d %s)", bucket, r.Code, code)
@@ -143,7 +143,7 @@ func (c *sseCase) cleanup(t *testing.T, buckets []string) {
 			}
 		}
 		if d := c.signed(t, ctx, http.MethodDelete, bucket, nil, nil); d.Code != http.StatusNoContent {
-			t.Errorf("RGW_SSE cleanup failed: delete bucket %s: %d %s", bucket, d.Code, harness.RGWBackendErrorCode(d.Body))
+			t.Errorf("RGW_SSE cleanup failed: delete bucket %s: %d %s", bucket, d.Code, harness.S3ErrorCode(d.Body))
 			failed = true
 		}
 	}
@@ -154,7 +154,7 @@ func (c *sseCase) cleanup(t *testing.T, buckets []string) {
 // transport to a local listener and requires that the request carries the
 // header with an empty value and signs it. A client that drops empty headers
 // would make the native result say nothing about the empty value.
-func requireWireHeader(t *testing.T, client harness.S3HTTPClient) {
+func requireWireHeader(t *testing.T, client harness.S3Client) {
 	t.Helper()
 	type seen struct {
 		present bool
@@ -170,7 +170,7 @@ func requireWireHeader(t *testing.T, client harness.S3HTTPClient) {
 	defer server.Close()
 	local := client
 	local.Endpoint = server.URL
-	harness.RGWBackendSigned(t, t.Context(), local, "s3", http.MethodPut, "/wire/empty", []byte("wire"), sseHeaders(""))
+	harness.S3Do(t, t.Context(), local, "s3", http.MethodPut, "/wire/empty", []byte("wire"), sseHeaders(""))
 	s := <-got
 	_, signedHeaders, _ := strings.Cut(s.signed, "SignedHeaders=")
 	signedHeaders, _, _ = strings.Cut(signedHeaders, ",")
@@ -215,11 +215,11 @@ func TestRGWEmptySSEHeader(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := &sseCase{ctx: ctx, objects: map[string]bool{},
-		client: harness.S3HTTPClient{Endpoint: endpoint, AccessKey: gateway.AccessKey, SecretKey: gateway.SecretKey, Region: gateway.Region, HTTP: &http.Client{Timeout: 30 * time.Second}}}
+		client: harness.S3Client{Endpoint: endpoint, AccessKey: gateway.AccessKey, SecretKey: gateway.SecretKey, Region: gateway.Region, HTTP: &http.Client{Timeout: 30 * time.Second}}}
 	requireWireHeader(t, c.client)
 
 	const bucket, versioned = "/tc-sse-empty", "/tc-sse-empty-versioned"
-	if err := harness.RGWOwnBuckets(t, harness.RGWBackendBucketCreator(t, ctx, c.client), func(created []string) { c.cleanup(t, created) }, bucket, versioned); err != nil {
+	if err := harness.S3OwnBuckets(t, harness.S3BucketCreator(t, ctx, c.client), func(created []string) { c.cleanup(t, created) }, bucket, versioned); err != nil {
 		t.Fatal(err)
 	}
 	c.requireNoDefaultEncryption(t, bucket)
@@ -263,7 +263,7 @@ func TestRGWEmptySSEHeader(t *testing.T) {
 
 	t.Run("empty-overwrite", func(t *testing.T) {
 		state := c.signed(t, ctx, http.MethodPut, versioned+"?versioning", []byte(`<VersioningConfiguration xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Status>Enabled</Status></VersioningConfiguration>`), nil)
-		harness.RGWBackendRequire(t, state, http.StatusOK)
+		harness.S3Require(t, state, http.StatusOK)
 		seed := []byte("seed bytes")
 		seeded := c.put(t, versioned+"/key", seed, nil)
 		if seeded.Code != http.StatusOK || seeded.VersionID == "" || seeded.VersionID == "null" {

@@ -48,16 +48,16 @@ const (
 type etCase struct {
 	ctx     context.Context
 	gateway *rgw.Gateway
-	client  harness.S3HTTPClient
+	client  harness.S3Client
 	whole   []byte
 	parts   [][]byte
 }
 
 // request sends one signed request with headers and returns its answer.
 // The body is read in full; a transport failure stops the test.
-func (c *etCase) request(t *testing.T, method, path string, payload []byte, headers http.Header) harness.RGWBackendResponse {
+func (c *etCase) request(t *testing.T, method, path string, payload []byte, headers http.Header) harness.S3Response {
 	t.Helper()
-	return harness.RGWBackendSigned(t, c.ctx, c.client, "s3", method, "/"+etBucket+path, payload, headers)
+	return harness.S3Do(t, c.ctx, c.client, "s3", method, "/"+etBucket+path, payload, headers)
 }
 
 // get sends one GET of the object with headers and records the answer
@@ -72,7 +72,7 @@ func (c *etCase) get(t *testing.T, kind, path string, headers http.Header, want 
 	for key, values := range headers {
 		request.Header[key] = slices.Clone(values)
 	}
-	harness.S3FeatureSign(request, c.client, nil, time.Now().UTC(), "s3")
+	harness.S3Sign(request, c.client, nil, time.Now().UTC(), "s3")
 	response, err := c.client.HTTP.Do(request)
 	if err != nil {
 		return observe(kind, want, 0, "", nil, err)
@@ -121,7 +121,7 @@ func (c *etCase) requireExact(t *testing.T, stage, path string, headers http.Hea
 func (c *etCase) requireHead(t *testing.T, stage, path, class string, headers http.Header) {
 	t.Helper()
 	head := c.request(t, http.MethodHead, path, nil, headers)
-	harness.RGWBackendRequire(t, head, http.StatusOK)
+	harness.S3Require(t, head, http.StatusOK)
 	got := head.Headers.Get("X-Amz-Storage-Class")
 	if got == "" {
 		got = "STANDARD"
@@ -139,7 +139,7 @@ func (c *etCase) requireHead(t *testing.T, stage, path, class string, headers ht
 func (c *etCase) upload(t *testing.T, path string, headers http.Header) {
 	t.Helper()
 	started := c.request(t, http.MethodPost, path+"?uploads", nil, headers)
-	harness.RGWBackendRequire(t, started, http.StatusOK)
+	harness.S3Require(t, started, http.StatusOK)
 	var start struct {
 		ID string `xml:"UploadId"`
 	}
@@ -154,7 +154,7 @@ func (c *etCase) upload(t *testing.T, path string, headers http.Header) {
 	complete.WriteString("<CompleteMultipartUpload>")
 	for i, part := range c.parts {
 		r := c.request(t, http.MethodPut, path+query+fmt.Sprintf("&partNumber=%d", i+1), part, headers)
-		harness.RGWBackendRequire(t, r, http.StatusOK)
+		harness.S3Require(t, r, http.StatusOK)
 		tag := r.Headers.Get("ETag")
 		if tag == "" {
 			t.Fatalf("%s: part %d missing ETag", path, i+1)
@@ -163,8 +163,8 @@ func (c *etCase) upload(t *testing.T, path string, headers http.Header) {
 	}
 	complete.WriteString("</CompleteMultipartUpload>")
 	done := c.request(t, http.MethodPost, path+query, []byte(complete.String()), headers)
-	harness.RGWBackendRequire(t, done, http.StatusOK)
-	result, err := harness.RGWClassifyResultBody(done.Body, "CompleteMultipartUploadResult")
+	harness.S3Require(t, done, http.StatusOK)
+	result, err := harness.S3ClassifyResultBody(done.Body, "CompleteMultipartUploadResult")
 	if err != nil || result.Error {
 		t.Fatalf("%s: completion result %+v: %v", path, result, err)
 	}
@@ -178,7 +178,7 @@ func (c *etCase) logStat(t *testing.T, stage, path string) {
 	var stat struct {
 		Attrs map[string]json.RawMessage `json:"attrs"`
 	}
-	raw := harness.RGWBackendAdmin(t, c.ctx, c.gateway, "object", "stat", "--bucket", etBucket, "--object", strings.TrimPrefix(path, "/"))
+	raw := harness.RGWAdmin(t, c.ctx, c.gateway, "object", "stat", "--bucket", etBucket, "--object", strings.TrimPrefix(path, "/"))
 	if err := json.Unmarshal(raw, &stat); err != nil {
 		t.Logf("RGW_ET %s %s stat unreadable: %v", stage, path, err)
 		return
@@ -205,7 +205,7 @@ func TestRGWEncryptedMultipartTransition(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	material, roots := harness.RGWTestCertificate(t)
+	material, roots := harness.TLSCertificate(t)
 	gateway, err := rgw.Start(ctx, cluster, rgw.Config{TLS: material})
 	if err != nil {
 		t.Fatal(err)
@@ -216,11 +216,11 @@ func TestRGWEncryptedMultipartTransition(t *testing.T) {
 	c := &etCase{
 		ctx:     ctx,
 		gateway: gateway,
-		client:  harness.RGWMultipartClient(t, ctx, gateway, roots),
+		client:  harness.RGWTLSClient(t, ctx, gateway, roots),
 		parts:   parts,
 		whole:   bytes.Join(parts, nil),
 	}
-	if err := harness.RGWOwnBuckets(t, harness.RGWBackendBucketCreator(t, ctx, c.client), func(created []string) {
+	if err := harness.S3OwnBuckets(t, harness.S3BucketCreator(t, ctx, c.client), func(created []string) {
 		clean, stop := context.WithTimeout(context.Background(), 30*time.Second)
 		defer stop()
 		for _, bucket := range created {
@@ -247,10 +247,10 @@ func TestRGWEncryptedMultipartTransition(t *testing.T) {
 	// Both must report COLD and the encrypted control STANDARD, and the two
 	// controls must still read back exactly.
 	rule := []byte(`<LifecycleConfiguration><Rule><ID>move</ID><Prefix>move/</Prefix><Status>Enabled</Status><Transition><Days>1</Days><StorageClass>` + etColdClass + `</StorageClass></Transition></Rule></LifecycleConfiguration>`)
-	harness.RGWBackendRequire(t, c.request(t, http.MethodPut, "?lifecycle", rule, nil), http.StatusOK)
+	harness.S3Require(t, c.request(t, http.MethodPut, "?lifecycle", rule, nil), http.StatusOK)
 	// Age the objects beyond a full two-second debug day before the pass.
 	time.Sleep(4 * time.Second)
-	harness.RGWBackendAdmin(t, ctx, gateway, "lc", "process", "--bucket", etBucket)
+	harness.RGWAdmin(t, ctx, gateway, "lc", "process", "--bucket", etBucket)
 	c.requireHead(t, "after", etSubject, etColdClass, sse)
 	c.requireHead(t, "after", etPlainControl, etColdClass, http.Header{})
 	c.requireHead(t, "after", etKeptControl, "STANDARD", sse)

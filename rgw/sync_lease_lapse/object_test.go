@@ -16,7 +16,7 @@ func missingObject(status int, got, want []byte, err error) (bool, error) {
 	if status == http.StatusOK && bytes.Equal(got, want) {
 		return false, nil
 	}
-	if status == http.StatusNotFound && harness.RGWBackendErrorCode(got) == "NoSuchKey" {
+	if status == http.StatusNotFound && harness.S3ErrorCode(got) == "NoSuchKey" {
 		return true, nil
 	}
 	return false, fmt.Errorf("unexpected GET response (HTTP %d, %d bytes)", status, len(got))

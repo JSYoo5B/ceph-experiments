@@ -10,20 +10,20 @@ func TestClassifyCopyResult(t *testing.T) {
 	const ns = `xmlns="http://s3.amazonaws.com/doc/2006-03-01/"`
 	for _, tc := range []struct {
 		body string
-		want harness.RGWResultBody
+		want harness.S3ResultBody
 	}{
-		{`<?xml version="1.0" encoding="UTF-8"?><CopyObjectResult ` + ns + `><ETag>"e"</ETag></CopyObjectResult>`, harness.RGWResultBody{}},
-		{`<CopyObjectResult><ETag>"e"</ETag></CopyObjectResult>`, harness.RGWResultBody{}},
-		{`<Error><Code>InternalError</Code><Message>plain</Message></Error>`, harness.RGWResultBody{Error: true, Code: "InternalError", Message: "plain"}},
-		{`<?xml version="1.0" encoding="UTF-8"?>` + "\n" + `<Error ` + ns + `><Code>SlowDown</Code><Message>namespaced</Message></Error>`, harness.RGWResultBody{Error: true, Code: "SlowDown", Message: "namespaced"}},
+		{`<?xml version="1.0" encoding="UTF-8"?><CopyObjectResult ` + ns + `><ETag>"e"</ETag></CopyObjectResult>`, harness.S3ResultBody{}},
+		{`<CopyObjectResult><ETag>"e"</ETag></CopyObjectResult>`, harness.S3ResultBody{}},
+		{`<Error><Code>InternalError</Code><Message>plain</Message></Error>`, harness.S3ResultBody{Error: true, Code: "InternalError", Message: "plain"}},
+		{`<?xml version="1.0" encoding="UTF-8"?>` + "\n" + `<Error ` + ns + `><Code>SlowDown</Code><Message>namespaced</Message></Error>`, harness.S3ResultBody{Error: true, Code: "SlowDown", Message: "namespaced"}},
 	} {
-		got, err := harness.RGWClassifyResultBody([]byte(tc.body), "CopyObjectResult")
+		got, err := harness.S3ClassifyResultBody([]byte(tc.body), "CopyObjectResult")
 		if err != nil || got != tc.want {
 			t.Errorf("RGWClassifyResultBody(%q) = %+v, %v; want %+v", tc.body, got, err, tc.want)
 		}
 	}
 	for _, body := range []string{"", "<", `<CompleteMultipartUploadResult/>`, `<CopyObjectResult/><Error/>`, `<CopyObjectResult>`} {
-		if got, err := harness.RGWClassifyResultBody([]byte(body), "CopyObjectResult"); err == nil {
+		if got, err := harness.S3ClassifyResultBody([]byte(body), "CopyObjectResult"); err == nil {
 			t.Errorf("RGWClassifyResultBody(%q) = %+v, want an error", body, got)
 		}
 	}

@@ -34,12 +34,12 @@ type condObject struct {
 
 type condCase struct {
 	ctx    context.Context
-	client harness.S3HTTPClient
+	client harness.S3Client
 }
 
-func (c condCase) signed(t *testing.T, method, path string, payload []byte, headers http.Header) harness.RGWBackendResponse {
+func (c condCase) signed(t *testing.T, method, path string, payload []byte, headers http.Header) harness.S3Response {
 	t.Helper()
-	return harness.RGWBackendSigned(t, c.ctx, c.client, "s3", method, path, payload, headers)
+	return harness.S3Do(t, c.ctx, c.client, "s3", method, path, payload, headers)
 }
 
 func (c condCase) get(t *testing.T, path string) condObject {
@@ -54,10 +54,10 @@ func (c condCase) get(t *testing.T, path string) condObject {
 			t.Fatalf("condition not established: fresh GET %s returned ETag %q, not a quoted strong validator", path, etag)
 		}
 		return condObject{Data: r.Body, ETag: etag, VersionID: r.Headers.Get("X-Amz-Version-Id")}
-	case r.Code == http.StatusNotFound && harness.RGWBackendErrorCode(r.Body) == "NoSuchKey":
+	case r.Code == http.StatusNotFound && harness.S3ErrorCode(r.Body) == "NoSuchKey":
 		return condObject{}
 	default:
-		t.Fatalf("fresh GET %s: status=%d code=%s", path, r.Code, harness.RGWBackendErrorCode(r.Body))
+		t.Fatalf("fresh GET %s: status=%d code=%s", path, r.Code, harness.S3ErrorCode(r.Body))
 		return condObject{}
 	}
 }
@@ -72,7 +72,7 @@ type condVersion struct {
 func (c condCase) versions(t *testing.T, bucket, key string) (versions, markers []condVersion) {
 	t.Helper()
 	r := c.signed(t, http.MethodGet, bucket+"?versions&prefix="+url.QueryEscape(key), nil, nil)
-	harness.RGWBackendRequire(t, r, http.StatusOK)
+	harness.S3Require(t, r, http.StatusOK)
 	var listing struct {
 		IsTruncated bool          `xml:"IsTruncated"`
 		Versions    []condVersion `xml:"Version"`
@@ -92,7 +92,7 @@ func (c condCase) put(t *testing.T, path string, data []byte, header, value stri
 		h.Set(header, value)
 	}
 	r := c.signed(t, http.MethodPut, path, data, h)
-	return condResult{Code: r.Code, ErrCode: harness.RGWBackendErrorCode(r.Body)}
+	return condResult{Code: r.Code, ErrCode: harness.S3ErrorCode(r.Body)}
 }
 
 // multipart uploads data as the single part of a new upload and sends the
@@ -101,7 +101,7 @@ func (c condCase) put(t *testing.T, path string, data []byte, header, value stri
 func (c condCase) multipart(t *testing.T, path string, data []byte, header, value string) condResult {
 	t.Helper()
 	started := c.signed(t, http.MethodPost, path+"?uploads", nil, nil)
-	harness.RGWBackendRequire(t, started, http.StatusOK)
+	harness.S3Require(t, started, http.StatusOK)
 	var upload struct {
 		ID string `xml:"UploadId"`
 	}
@@ -116,18 +116,18 @@ func (c condCase) multipart(t *testing.T, path string, data []byte, header, valu
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		abort := harness.RGWBackendSigned(t, ctx, c.client, "s3", http.MethodDelete, path+"?uploadId="+id, nil, nil)
-		harness.RGWBackendRequire(t, abort, http.StatusNoContent)
+		abort := harness.S3Do(t, ctx, c.client, "s3", http.MethodDelete, path+"?uploadId="+id, nil, nil)
+		harness.S3Require(t, abort, http.StatusNoContent)
 	}()
 	part := c.signed(t, http.MethodPut, path+"?partNumber=1&uploadId="+id, data, nil)
-	harness.RGWBackendRequire(t, part, http.StatusOK)
+	harness.S3Require(t, part, http.StatusOK)
 	completion := fmt.Sprintf("<CompleteMultipartUpload><Part><PartNumber>1</PartNumber><ETag>%s</ETag></Part></CompleteMultipartUpload>", part.Headers.Get("ETag"))
 	h := http.Header{}
 	if header != "" {
 		h.Set(header, value)
 	}
 	done := c.signed(t, http.MethodPost, path+"?uploadId="+id, []byte(completion), h)
-	result := condResult{Code: done.Code, ErrCode: harness.RGWBackendErrorCode(done.Body)}
+	result := condResult{Code: done.Code, ErrCode: harness.S3ErrorCode(done.Body)}
 	if done.Code == http.StatusOK {
 		// Multipart completion can carry an error in a 200 response.
 		var reply struct {
@@ -146,7 +146,7 @@ func (c condCase) multipart(t *testing.T, path string, data []byte, header, valu
 func (c condCase) requireNoPendingUploads(t *testing.T, bucket string) {
 	t.Helper()
 	r := c.signed(t, http.MethodGet, bucket+"?uploads", nil, nil)
-	harness.RGWBackendRequire(t, r, http.StatusOK)
+	harness.S3Require(t, r, http.StatusOK)
 	var pending struct {
 		XMLName     xml.Name `xml:"ListMultipartUploadsResult"`
 		IsTruncated bool
@@ -206,7 +206,7 @@ func condSequence(t *testing.T, c condCase, write condWriter, path string, initi
 
 	lastTag := current.ETag
 	deleted := c.signed(t, http.MethodDelete, path, nil, nil)
-	harness.RGWBackendRequire(t, deleted, http.StatusNoContent)
+	harness.S3Require(t, deleted, http.StatusNoContent)
 	marker := deleted.Headers.Get("X-Amz-Delete-Marker")
 	t.Logf("RGW_COND step=delete status=%d delete_marker=%q version=%q", deleted.Code, marker, deleted.Headers.Get("X-Amz-Version-Id"))
 	if suspended && (marker != "true" || deleted.Headers.Get("X-Amz-Version-Id") != "null") {
@@ -261,7 +261,7 @@ func TestRGWSuspendedConditionalWrites(t *testing.T) {
 			t.Run(w.name, func(t *testing.T) {
 				path := bucket + "/" + w.name
 				initial := []byte(path + " v1")
-				harness.RGWBackendRequire(t, c.signed(t, http.MethodPut, path, initial, nil), http.StatusOK)
+				harness.S3Require(t, c.signed(t, http.MethodPut, path, initial, nil), http.StatusOK)
 				condFreshKey(t, c, w.write, bucket+"/fresh-"+w.name)
 				condSequence(t, c, w.write, path, initial, false, nil)
 				c.requireNoPendingUploads(t, bucket)
@@ -281,7 +281,7 @@ func TestRGWSuspendedConditionalWrites(t *testing.T) {
 		for _, w := range writers {
 			path := bucket + "/" + w.name
 			r := c.signed(t, http.MethodPut, path, []byte(path+" v1"), nil)
-			harness.RGWBackendRequire(t, r, http.StatusOK)
+			harness.S3Require(t, r, http.StatusOK)
 			if firstIDs[w.name] = r.Headers.Get("X-Amz-Version-Id"); firstIDs[w.name] == "" || firstIDs[w.name] == "null" {
 				t.Fatalf("condition not established: %s written while versioning was enabled has version %q", path, firstIDs[w.name])
 			}

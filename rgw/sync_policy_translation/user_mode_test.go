@@ -52,8 +52,8 @@ func runUserMode(t *testing.T, ctx context.Context, f *syncFixture, image, netwo
 		s3Request(t, ctx, f.b, http.MethodGet, input+path+"?acl", nil, nil, http.StatusOK)
 	}
 	requireDirectRead(readable)
-	refusal := harness.RGWBackendSigned(t, ctx, f.b, "s3", http.MethodGet, input+denied, nil, nil)
-	if code := harness.RGWBackendErrorCode(refusal.Body); refusal.Code == http.StatusForbidden && code != "AccessDenied" {
+	refusal := harness.S3Do(t, ctx, f.b, "s3", http.MethodGet, input+denied, nil, nil)
+	if code := harness.S3ErrorCode(refusal.Body); refusal.Code == http.StatusForbidden && code != "AccessDenied" {
 		t.Fatalf("the source refused the pipe's user with %s, want AccessDenied", code)
 	}
 	o := userModeObservation{directRead: refusal.Code}

@@ -21,12 +21,12 @@ import (
 
 type expCase struct {
 	ctx    context.Context
-	client harness.S3HTTPClient
+	client harness.S3Client
 }
 
-func (c expCase) signed(t *testing.T, ctx context.Context, method, path string, payload []byte, headers http.Header) harness.RGWBackendResponse {
+func (c expCase) signed(t *testing.T, ctx context.Context, method, path string, payload []byte, headers http.Header) harness.S3Response {
 	t.Helper()
-	return harness.RGWBackendSigned(t, ctx, c.client, "s3", method, path, payload, headers)
+	return harness.S3Do(t, ctx, c.client, "s3", method, path, payload, headers)
 }
 
 // expVersion is one version written by the test.
@@ -41,13 +41,13 @@ type expVersion struct {
 func (c expCase) putVersion(t *testing.T, path string, data []byte) expVersion {
 	t.Helper()
 	r := c.signed(t, c.ctx, http.MethodPut, path, data, nil)
-	harness.RGWBackendRequire(t, r, http.StatusOK)
+	harness.S3Require(t, r, http.StatusOK)
 	id := r.Headers.Get("X-Amz-Version-Id")
 	if id == "" || id == "null" {
 		t.Fatalf("condition not established: %s written on a versioned bucket has version %q", path, id)
 	}
 	head := c.signed(t, c.ctx, http.MethodHead, path+"?versionId="+url.QueryEscape(id), nil, nil)
-	harness.RGWBackendRequire(t, head, http.StatusOK)
+	harness.S3Require(t, head, http.StatusOK)
 	mtime, err := http.ParseTime(head.Headers.Get("Last-Modified"))
 	if err != nil {
 		t.Fatalf("Last-Modified of %s version %s: %v", path, id, err)
@@ -90,10 +90,10 @@ func (c expCase) lifecycle(t *testing.T, bucket string, rules ...expRule) {
 	body.WriteString("</LifecycleConfiguration>")
 	digest := md5.Sum([]byte(body.String()))
 	headers := http.Header{"Content-Md5": {base64.StdEncoding.EncodeToString(digest[:])}}
-	harness.RGWBackendRequire(t, c.signed(t, c.ctx, http.MethodPut, bucket+"?lifecycle", []byte(body.String()), headers), http.StatusOK)
+	harness.S3Require(t, c.signed(t, c.ctx, http.MethodPut, bucket+"?lifecycle", []byte(body.String()), headers), http.StatusOK)
 
 	r := c.signed(t, c.ctx, http.MethodGet, bucket+"?lifecycle", nil, nil)
-	harness.RGWBackendRequire(t, r, http.StatusOK)
+	harness.S3Require(t, r, http.StatusOK)
 	var readBack struct {
 		Rules []struct {
 			ID         string `xml:"ID"`
@@ -147,8 +147,8 @@ func (c expCase) query(t *testing.T, name, path string, explicit bool, v expVers
 	}
 	get := c.signed(t, c.ctx, http.MethodGet, target, nil, nil)
 	head := c.signed(t, c.ctx, http.MethodHead, target, nil, nil)
-	harness.RGWBackendRequire(t, get, http.StatusOK)
-	harness.RGWBackendRequire(t, head, http.StatusOK)
+	harness.S3Require(t, get, http.StatusOK)
+	harness.S3Require(t, head, http.StatusOK)
 	values, present := get.Headers["X-Amz-Expiration"]
 	r := expRequest{Name: name, Path: target, Version: v, Header: strings.Join(values, ","), Present: present, VersionID: get.Headers.Get("X-Amz-Version-Id")}
 	headValues, headPresent := head.Headers["X-Amz-Expiration"]

@@ -38,7 +38,7 @@ func startFscryptCluster(t *testing.T, ctx context.Context, image string) *fscry
 
 	// The kernel client decodes only AES Cephx keys and tickets; Tentacle
 	// 20.2.4 and later default to aes256k.
-	cluster, admin := harness.NewSingleImageCluster(t, harness.CEPHFSRun, image, ceph.WithAuthConfig(ceph.AuthConfig{KeyType: ceph.CipherAES}))
+	cluster, admin := harness.NewSingleImageCluster(t, harness.CephFSRun, image, ceph.WithAuthConfig(ceph.AuthConfig{KeyType: ceph.CipherAES}))
 	fs := cephfs.Filesystems(cluster)[0]
 	if err := fs.WaitReady(ctx); err != nil {
 		t.Fatal(err)
@@ -308,7 +308,7 @@ func (f *fscryptClient) mount(t *testing.T, ctx context.Context, admission fscry
 		}()
 	}
 	f.mounted = true
-	seen, err := harness.Observe(ctx, 2*time.Minute, 30*time.Second, 500*time.Millisecond, func(probeCtx context.Context) ([][]string, bool, error) {
+	seen, err := harness.Poll(ctx, 2*time.Minute, 30*time.Second, 500*time.Millisecond, func(probeCtx context.Context) ([][]string, bool, error) {
 		if f.fuse != nil {
 			select {
 			case <-f.fuse.done:
@@ -358,7 +358,7 @@ func (f *fscryptClient) umount(t *testing.T, ctx context.Context) {
 // sessionsGone waits, bounded, until the MDS has no session of f's identity.
 func (f *fscryptClient) sessionsGone(t *testing.T, ctx context.Context) {
 	t.Helper()
-	seen, err := harness.Observe(ctx, 2*time.Minute, 30*time.Second, time.Second, func(probeCtx context.Context) ([]cephfssession.Session, bool, error) {
+	seen, err := harness.Poll(ctx, 2*time.Minute, 30*time.Second, time.Second, func(probeCtx context.Context) ([]cephfssession.Session, bool, error) {
 		sessions, err := cephfssession.List(probeCtx, f.c.fs)
 		var own []cephfssession.Session
 		for _, session := range sessions {

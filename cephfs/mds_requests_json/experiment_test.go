@@ -134,7 +134,7 @@ func TestCephFSConcurrentMDSRequestsJSON(t *testing.T) {
 	image := experiment.Image(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Minute)
 	defer cancel()
-	cluster, client := harness.NewSingleImageCluster(t, harness.CEPHFSRun, image, harness.FunctionalOSDConfig(t))
+	cluster, client := harness.NewSingleImageCluster(t, harness.CephFSRun, image, harness.FunctionalOSDConfig(t))
 	fs := cephfs.Filesystems(cluster)[0]
 	if err := fs.WaitReady(ctx); err != nil {
 		t.Fatal(err)

@@ -24,7 +24,7 @@ const ssecBucket = "/tc-ssec-completion"
 
 type ssecCase struct {
 	ctx    context.Context
-	client harness.S3HTTPClient
+	client harness.S3Client
 	// uploads and objects record every upload ID and completed key right
 	// after creation, so the cleanup aborts or deletes exactly what the test
 	// owns.
@@ -32,9 +32,9 @@ type ssecCase struct {
 	objects map[string]bool
 }
 
-func (c *ssecCase) signed(t *testing.T, ctx context.Context, method, path string, payload []byte, headers http.Header) harness.RGWBackendResponse {
+func (c *ssecCase) signed(t *testing.T, ctx context.Context, method, path string, payload []byte, headers http.Header) harness.S3Response {
 	t.Helper()
-	return harness.RGWBackendSigned(t, ctx, c.client, "s3", method, path, payload, headers)
+	return harness.S3Do(t, ctx, c.client, "s3", method, path, payload, headers)
 }
 
 // ssecUpload is one multipart upload of the case with a single part.
@@ -61,7 +61,7 @@ func (c *ssecCase) start(t *testing.T, key string, data []byte, initHeaders, par
 		init.Set("X-Amz-Checksum-Algorithm", "SHA256")
 	}
 	started := c.signed(t, c.ctx, http.MethodPost, path+"?uploads", nil, init)
-	harness.RGWBackendRequire(t, started, http.StatusOK)
+	harness.S3Require(t, started, http.StatusOK)
 	var result struct {
 		ID string `xml:"UploadId"`
 	}
@@ -87,7 +87,7 @@ func (c *ssecCase) start(t *testing.T, key string, data []byte, initHeaders, par
 		part.Set("X-Amz-Checksum-Sha256", u.partSHA256)
 	}
 	uploaded := c.signed(t, c.ctx, http.MethodPut, path+"?partNumber=1&uploadId="+url.QueryEscape(u.id), data, part)
-	harness.RGWBackendRequire(t, uploaded, http.StatusOK)
+	harness.S3Require(t, uploaded, http.StatusOK)
 	u.partETag = uploaded.Headers.Get("ETag")
 	if u.partETag == "" {
 		t.Fatal("missing part ETag")
@@ -100,7 +100,7 @@ func (c *ssecCase) start(t *testing.T, key string, data []byte, initHeaders, par
 	// completion rule applies: the initiation echoes it, and ListParts
 	// reports it for the upload or as the part's checksum.
 	listed := c.signed(t, c.ctx, http.MethodGet, path+"?uploadId="+url.QueryEscape(u.id), nil, nil)
-	harness.RGWBackendRequire(t, listed, http.StatusOK)
+	harness.S3Require(t, listed, http.StatusOK)
 	var parts struct {
 		ChecksumAlgorithm string `xml:"ChecksumAlgorithm"`
 		Parts             []struct {
@@ -146,14 +146,14 @@ func (c *ssecCase) complete(t *testing.T, u ssecUpload, headers http.Header) sse
 	case unclassified != nil:
 		c.objects[u.key] = true
 		aborted := c.signed(t, c.ctx, http.MethodDelete, path+"?uploadId="+url.QueryEscape(u.id), nil, nil)
-		harness.RGWBackendRequire(t, aborted, http.StatusNoContent, http.StatusNotFound)
+		harness.S3Require(t, aborted, http.StatusNoContent, http.StatusNotFound)
 		delete(c.uploads, u.id)
 	case result.completed():
 		delete(c.uploads, u.id)
 		c.objects[u.key] = true
 	default:
 		aborted := c.signed(t, c.ctx, http.MethodDelete, path+"?uploadId="+url.QueryEscape(u.id), nil, nil)
-		harness.RGWBackendRequire(t, aborted, http.StatusNoContent)
+		harness.S3Require(t, aborted, http.StatusNoContent)
 		delete(c.uploads, u.id)
 	}
 	t.Logf("RGW_SSEC upload=%s complete status=%d embedded-error=%t code=%s message=%q etag=%s checksum-sha256=%q",
@@ -166,10 +166,10 @@ func (c *ssecCase) complete(t *testing.T, u ssecUpload, headers http.Header) sse
 
 // requireBytes reads key with a fresh request and headers and requires
 // exactly data.
-func (c *ssecCase) requireBytes(t *testing.T, key string, headers http.Header, data []byte) harness.RGWBackendResponse {
+func (c *ssecCase) requireBytes(t *testing.T, key string, headers http.Header, data []byte) harness.S3Response {
 	t.Helper()
 	r := c.signed(t, c.ctx, http.MethodGet, ssecBucket+"/"+key, nil, headers)
-	harness.RGWBackendRequire(t, r, http.StatusOK)
+	harness.S3Require(t, r, http.StatusOK)
 	if !bytes.Equal(r.Body, data) {
 		t.Fatalf("GET %s: %d bytes that differ from the %d uploaded", key, len(r.Body), len(data))
 	}
@@ -182,7 +182,7 @@ func (c *ssecCase) requireBytes(t *testing.T, key string, headers http.Header, d
 func (c *ssecCase) requireEncryptedAtRest(t *testing.T, key string, k harness.SSECKey, data []byte) {
 	t.Helper()
 	plain := c.signed(t, c.ctx, http.MethodGet, ssecBucket+"/"+key, nil, nil)
-	t.Logf("RGW_SSEC object=%s get-without-key status=%d code=%s", key, plain.Code, harness.RGWBackendErrorCode(plain.Body))
+	t.Logf("RGW_SSEC object=%s get-without-key status=%d code=%s", key, plain.Code, harness.S3ErrorCode(plain.Body))
 	if plain.Code != http.StatusBadRequest {
 		t.Fatalf("GET %s without the customer key answered %d, want 400: the object is not stored with SSE-C", key, plain.Code)
 	}
@@ -227,7 +227,7 @@ func (c *ssecCase) cleanup(t *testing.T, buckets []string) {
 		}
 	}
 	if r := c.signed(t, ctx, http.MethodDelete, ssecBucket, nil, nil); r.Code != http.StatusNoContent {
-		t.Errorf("RGW_SSEC cleanup failed: delete bucket: %d %s", r.Code, harness.RGWBackendErrorCode(r.Body))
+		t.Errorf("RGW_SSEC cleanup failed: delete bucket: %d %s", r.Code, harness.S3ErrorCode(r.Body))
 		failed = true
 	}
 	t.Logf("RGW_SSEC cleanup buckets=%d uploads=%d objects=%d failed=%t", len(buckets), len(c.uploads), len(c.objects), failed)
@@ -276,7 +276,7 @@ func TestRGWSSECMultipartCompletion(t *testing.T) {
 	cluster, _ := harness.NewSingleImageCluster(t, ceph.Run, image, ceph.WithClusterConfig(ceph.ClusterConfig{}.WithOSDCount(1)))
 	// SSE-C requires a secure transport (rgw_crypt_require_ssl stays at its
 	// default), so every request goes over verified HTTPS.
-	material, roots := harness.RGWTestCertificate(t)
+	material, roots := harness.TLSCertificate(t)
 	gateway, err := rgw.Start(ctx, cluster, rgw.Config{TLS: material})
 	if err != nil {
 		t.Fatal(err)
@@ -288,8 +288,8 @@ func TestRGWSSECMultipartCompletion(t *testing.T) {
 	t.Logf("RGW_SSEC daemons=%s", strings.Join(strings.Fields(string(versions)), " "))
 	t.Logf("RGW_SSEC gateway=%s", strings.TrimSpace(harness.ExecOutput(t, ctx, gateway, "radosgw", "--version")))
 	c := &ssecCase{ctx: ctx, uploads: map[string]string{}, objects: map[string]bool{},
-		client: harness.RGWMultipartClient(t, ctx, gateway, roots)}
-	if err := harness.RGWOwnBuckets(t, harness.RGWBackendBucketCreator(t, ctx, c.client), func(created []string) { c.cleanup(t, created) }, ssecBucket); err != nil {
+		client: harness.RGWTLSClient(t, ctx, gateway, roots)}
+	if err := harness.S3OwnBuckets(t, harness.S3BucketCreator(t, ctx, c.client), func(created []string) { c.cleanup(t, created) }, ssecBucket); err != nil {
 		t.Fatal(err)
 	}
 

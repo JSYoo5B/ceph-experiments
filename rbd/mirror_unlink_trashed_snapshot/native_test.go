@@ -54,27 +54,27 @@ func TestRBDMirrorUnlinkFromTrashedSnapshot(t *testing.T) {
 	harness.ExecOutput(t, ctx, destinationClient, "ceph", "config", "set", "client", "debug_rbd_mirror", "10")
 	harness.ExecOutput(t, ctx, sourceClient, "ceph", "config", "set", "client.rbd-mirror-peer", "debug_rbd", "15")
 	forward := harness.RBDMirrorLink(t, ctx, source, destination, image, unlinkPool, "source", "destination")
-	harness.RBDScenarioWaitTransmitPeer(t, ctx, forward.SourceRBD, unlinkPool, "destination")
+	harness.RBDMirrorWaitTransmitPeer(t, ctx, forward.SourceRBD, unlinkPool, "destination")
 	peer := unlinkSourcePeer(t, ctx, forward)
 
 	// Control: an ordinary write and mirror snapshot replicate.
 	harness.ExecOutput(t, ctx, sourceClient, "rbd", "create", unlinkImage, "--size", strconv.Itoa(unlinkImageSize>>20)+"M", "--image-feature", "layering,exclusive-lock")
-	first := harness.RBDMultiClusterPayload(unlinkImageSize, 11)
+	first := harness.RBDMirrorPayload(unlinkImageSize, 11)
 	unlinkWrite(t, ctx, sourceClient, first)
-	harness.RBDScenarioCommand(t, ctx, forward.SourceRBD, "mirror", "image", "enable", unlinkImage, "snapshot")
-	harness.RBDScenarioWaitBytes(t, ctx, destinationClient, unlinkImage, first)
+	harness.RBDMirrorCommand(t, ctx, forward.SourceRBD, "mirror", "image", "enable", unlinkImage, "snapshot")
+	harness.RBDMirrorWaitBytes(t, ctx, destinationClient, unlinkImage, first)
 
 	// S1: the next mirror snapshot, copied by the receiver, which keeps its
 	// peer linked to it as the start of the next sync.
-	second := harness.RBDMultiClusterPayload(unlinkImageSize, 12)
+	second := harness.RBDMirrorPayload(unlinkImageSize, 12)
 	unlinkWrite(t, ctx, sourceClient, second)
 	before := unlinkListing(t, ctx, sourceClient, unlinkImage)
-	harness.RBDScenarioCommand(t, ctx, forward.SourceRBD, "mirror", "image", "snapshot", unlinkImage)
+	harness.RBDMirrorCommand(t, ctx, forward.SourceRBD, "mirror", "image", "snapshot", unlinkImage)
 	s1 := unlinkNewMirrorSnapshot(t, ctx, sourceClient, before)
 	t.Logf("S1 is primary mirror snapshot %d %s", s1.ID, s1.Name)
-	harness.RBDScenarioWaitBytes(t, ctx, destinationClient, unlinkImage, second)
-	synced, err := harness.Observe(ctx, 2*time.Minute, 20*time.Second, 2*time.Second, func(probeCtx context.Context) (string, bool, error) {
-		code, out, err := harness.RBDMultiClusterExec(probeCtx, destinationClient, "rbd", "snap", "ls", "--all", "--format", "json", unlinkImage)
+	harness.RBDMirrorWaitBytes(t, ctx, destinationClient, unlinkImage, second)
+	synced, err := harness.Poll(ctx, 2*time.Minute, 20*time.Second, 2*time.Second, func(probeCtx context.Context) (string, bool, error) {
+		code, out, err := harness.RBDMirrorExec(probeCtx, destinationClient, "rbd", "snap", "ls", "--all", "--format", "json", unlinkImage)
 		if err != nil || code != 0 {
 			return string(out), false, nil
 		}
@@ -108,12 +108,12 @@ func TestRBDMirrorUnlinkFromTrashedSnapshot(t *testing.T) {
 
 	// When: the next mirror snapshot, whose copy ends with the unlink from
 	// S1.
-	third := harness.RBDMultiClusterPayload(unlinkImageSize, 13)
+	third := harness.RBDMirrorPayload(unlinkImageSize, 13)
 	unlinkWrite(t, ctx, sourceClient, third)
-	harness.RBDScenarioCommand(t, ctx, forward.SourceRBD, "mirror", "image", "snapshot", unlinkImage)
+	harness.RBDMirrorCommand(t, ctx, forward.SourceRBD, "mirror", "image", "snapshot", unlinkImage)
 
 	daemon := forward.Daemons()[0]
-	judged, err := harness.Observe(ctx, 4*time.Minute, 30*time.Second, 2*time.Second, func(probeCtx context.Context) (unlinkOutcome, bool, error) {
+	judged, err := harness.Poll(ctx, 4*time.Minute, 30*time.Second, 2*time.Second, func(probeCtx context.Context) (unlinkOutcome, bool, error) {
 		log, err := unlinkReceiverLog(probeCtx, daemon)
 		if err != nil {
 			return unlinkOutcome{}, false, nil
@@ -138,11 +138,11 @@ func TestRBDMirrorUnlinkFromTrashedSnapshot(t *testing.T) {
 
 	// A later write and mirror snapshot replicate; on a reproducing image
 	// only after the stopped replayer is started again.
-	fourth := harness.RBDMultiClusterPayload(unlinkImageSize, 14)
+	fourth := harness.RBDMirrorPayload(unlinkImageSize, 14)
 	unlinkWrite(t, ctx, sourceClient, fourth)
-	harness.RBDScenarioCommand(t, ctx, forward.SourceRBD, "mirror", "image", "snapshot", unlinkImage)
+	harness.RBDMirrorCommand(t, ctx, forward.SourceRBD, "mirror", "image", "snapshot", unlinkImage)
 	started := time.Now()
-	harness.RBDScenarioWaitBytes(t, ctx, destinationClient, unlinkImage, fourth)
+	harness.RBDMirrorWaitBytes(t, ctx, destinationClient, unlinkImage, fourth)
 	t.Logf("a later write replicated %s after its snapshot: sha256=%x", time.Since(started).Round(time.Second), sha256.Sum256(fourth))
 	logCtx, cancelLog := context.WithTimeout(ctx, 30*time.Second)
 	finalLog, err := unlinkReceiverLog(logCtx, daemon)
@@ -166,7 +166,7 @@ func unlinkSourcePeer(t *testing.T, ctx context.Context, link *rbdmirror.Contain
 			SiteName string `json:"site_name"`
 		} `json:"peers"`
 	}
-	out := harness.RBDScenarioCommand(t, ctx, link.SourceRBD, "mirror", "pool", "info", unlinkPool, "--format", "json")
+	out := harness.RBDMirrorCommand(t, ctx, link.SourceRBD, "mirror", "pool", "info", unlinkPool, "--format", "json")
 	if err := json.Unmarshal(out, &info); err != nil {
 		t.Fatal(err)
 	}
@@ -181,13 +181,13 @@ func unlinkSourcePeer(t *testing.T, ctx context.Context, link *rbdmirror.Contain
 
 func unlinkWrite(t *testing.T, ctx context.Context, client testcontainers.Container, data []byte) {
 	t.Helper()
-	harness.RBDMultiClusterWriteRange(t, ctx, client, unlinkImage, unlinkImageSize, 0, data)
+	harness.RBDMirrorWriteRange(t, ctx, client, unlinkImage, unlinkImageSize, 0, data)
 	harness.ExecOutput(t, ctx, client, "rm", "-f", "/tmp/rbd-fixture-write.diff")
 }
 
 func unlinkListing(t *testing.T, ctx context.Context, client testcontainers.Container, image string) []byte {
 	t.Helper()
-	code, out, err := harness.RBDMultiClusterExec(ctx, client, "rbd", "snap", "ls", "--all", "--format", "json", image)
+	code, out, err := harness.RBDMirrorExec(ctx, client, "rbd", "snap", "ls", "--all", "--format", "json", image)
 	if err != nil || code != 0 {
 		t.Fatalf("snap ls %s: exit %d, %v: %s", image, code, err, out)
 	}

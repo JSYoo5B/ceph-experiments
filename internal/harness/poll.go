@@ -6,14 +6,14 @@ import (
 	"time"
 )
 
-// Observation records the last completed probe and the cost of polling.
-type Observation[T any] struct {
+// Polled holds the last completed probe and the cost of polling.
+type Polled[T any] struct {
 	Value    T
 	Attempts int
 	Elapsed  time.Duration
 }
 
-// Observe polls a read-only probe until it reports the condition reached,
+// Poll repeats a read-only probe until it reports the condition reached,
 // returns an error, or the phase of bound ends. Probes run one after another,
 // interval apart, each with its own context of probeBound inside the phase,
 // so that one slow probe cannot outlast the phase. A probe that returns after
@@ -22,13 +22,13 @@ type Observation[T any] struct {
 //
 // The probe returns ready false for a condition that is not reached yet and
 // an error only for a failure that more waiting cannot fix, including its
-// own deadline; observe returns that error at once. It must not mutate
+// own deadline; Poll returns that error at once. It must not mutate
 // anything or call t.Fatal, and it must return once its context ends.
-func Observe[T any](ctx context.Context, bound, probeBound, interval time.Duration, probe func(context.Context) (T, bool, error)) (Observation[T], error) {
+func Poll[T any](ctx context.Context, bound, probeBound, interval time.Duration, probe func(context.Context) (T, bool, error)) (Polled[T], error) {
 	started := time.Now()
 	phase, cancel := context.WithTimeout(ctx, bound)
 	defer cancel()
-	var seen Observation[T]
+	var seen Polled[T]
 	for {
 		probeCtx, cancelProbe := context.WithTimeout(phase, probeBound)
 		value, ready, err := probe(probeCtx)

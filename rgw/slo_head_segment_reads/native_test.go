@@ -61,11 +61,11 @@ type sloCase struct {
 	http    *http.Client
 	storage string
 	token   string
-	s3      harness.S3HTTPClient
+	s3      harness.S3Client
 }
 
 // swift sends one Swift request for path below the storage URL.
-func (c *sloCase) swift(t *testing.T, method, path string, payload []byte, headers http.Header) harness.RGWBackendResponse {
+func (c *sloCase) swift(t *testing.T, method, path string, payload []byte, headers http.Header) harness.S3Response {
 	t.Helper()
 	request, err := http.NewRequestWithContext(c.ctx, method, c.storage+path, bytes.NewReader(payload))
 	if err != nil {
@@ -75,18 +75,18 @@ func (c *sloCase) swift(t *testing.T, method, path string, payload []byte, heade
 		request.Header[key] = slices.Clone(values)
 	}
 	request.Header.Set("X-Auth-Token", c.token)
-	return harness.RGWBackendDo(t, c.http, request)
+	return harness.HTTPDo(t, c.http, request)
 }
 
-func (c *sloCase) signed(t *testing.T, method, path string, payload []byte) harness.RGWBackendResponse {
+func (c *sloCase) signed(t *testing.T, method, path string, payload []byte) harness.S3Response {
 	t.Helper()
-	return harness.RGWBackendSigned(t, c.ctx, c.s3, "s3", method, path, payload, nil)
+	return harness.S3Do(t, c.ctx, c.s3, "s3", method, path, payload, nil)
 }
 
 // marker returns the prefix of the objects of bucket in the data pool.
 func (c *sloCase) marker(t *testing.T, bucket string) string {
 	t.Helper()
-	marker, err := parseBucketMarker(harness.RGWBackendAdmin(t, c.ctx, c.gateway, "bucket", "stats", "--bucket", bucket))
+	marker, err := parseBucketMarker(harness.RGWAdmin(t, c.ctx, c.gateway, "bucket", "stats", "--bucket", bucket))
 	if err != nil {
 		t.Fatalf("bucket %s: %v", bucket, err)
 	}
@@ -95,7 +95,7 @@ func (c *sloCase) marker(t *testing.T, bucket string) string {
 
 // requireHead requires the answer of a plain HEAD: 200, the payload's length
 // and no body.
-func requireHead(t *testing.T, r harness.RGWBackendResponse) {
+func requireHead(t *testing.T, r harness.S3Response) {
 	t.Helper()
 	if length := r.Headers.Get("Content-Length"); r.Code != http.StatusOK || length != strconv.Itoa(sloPayloadSize) || len(r.Body) != 0 {
 		t.Fatalf("condition not established: %s answered %d with Content-Length %q and %d body bytes, want 200, %d and none", r.Operation, r.Code, length, len(r.Body), sloPayloadSize)
@@ -103,7 +103,7 @@ func requireHead(t *testing.T, r harness.RGWBackendResponse) {
 }
 
 // requireGet requires the answer of a full GET: 200 and exactly payload.
-func requireGet(t *testing.T, r harness.RGWBackendResponse, payload []byte) {
+func requireGet(t *testing.T, r harness.S3Response, payload []byte) {
 	t.Helper()
 	if r.Code != http.StatusOK || !bytes.Equal(r.Body, payload) {
 		t.Fatalf("condition not established: %s answered %d with %d bytes, want 200 and the %d bytes of the payload", r.Operation, r.Code, len(r.Body), len(payload))
@@ -141,20 +141,20 @@ func TestRGWSLOHeadSegmentReads(t *testing.T) {
 		t.Fatal(err)
 	}
 	swiftKey := cryptorand.Text()
-	harness.RGWBackendAdmin(t, ctx, gateway, "subuser", "create", "--uid", sloUser, "--subuser", sloUser+":swift", "--access", "full", "--key-type", "swift", "--secret-key", swiftKey)
+	harness.RGWAdmin(t, ctx, gateway, "subuser", "create", "--uid", sloUser, "--subuser", sloUser+":swift", "--access", "full", "--key-type", "swift", "--secret-key", swiftKey)
 	c := &sloCase{ctx: ctx, gateway: gateway, http: &http.Client{
 		Timeout:       2 * time.Minute,
 		Transport:     &http.Transport{DisableKeepAlives: true},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}}
-	c.s3 = harness.S3HTTPClient{Endpoint: endpoint, AccessKey: access, SecretKey: secret, Region: gateway.Region, HTTP: c.http}
+	c.s3 = harness.S3Client{Endpoint: endpoint, AccessKey: access, SecretKey: secret, Region: gateway.Region, HTTP: c.http}
 	login, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint+"/auth/1.0", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	login.Header.Set("X-Auth-User", sloUser+":swift")
 	login.Header.Set("X-Auth-Key", swiftKey)
-	auth := harness.RGWBackendDo(t, c.http, login)
+	auth := harness.HTTPDo(t, c.http, login)
 	storage, err := url.Parse(auth.Headers.Get("X-Storage-Url"))
 	c.token = auth.Headers.Get("X-Auth-Token")
 	if auth.Code/100 != 2 || err != nil || storage.Path == "" || c.token == "" {
@@ -168,7 +168,7 @@ func TestRGWSLOHeadSegmentReads(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, bucket := range []string{sloBucket, sloSegmentBucket, dloBucket, dloSegmentBucket, s3Bucket} {
-		harness.RGWBackendRequire(t, c.swift(t, http.MethodPut, "/"+bucket, nil, nil), http.StatusCreated)
+		harness.S3Require(t, c.swift(t, http.MethodPut, "/"+bucket, nil, nil), http.StatusCreated)
 	}
 	type manifestEntry struct {
 		Path string `json:"path"`
@@ -180,7 +180,7 @@ func TestRGWSLOHeadSegmentReads(t *testing.T) {
 		name, data := fmt.Sprintf("%s%04d", segmentNamePrefix, i), payload[i*sloSegmentSize:(i+1)*sloSegmentSize]
 		for _, bucket := range []string{sloSegmentBucket, dloSegmentBucket} {
 			stored := c.swift(t, http.MethodPut, "/"+bucket+"/"+name, data, nil)
-			harness.RGWBackendRequire(t, stored, http.StatusCreated)
+			harness.S3Require(t, stored, http.StatusCreated)
 			if bucket == sloSegmentBucket {
 				manifest = append(manifest, manifestEntry{Path: "/" + bucket + "/" + name, ETag: strings.Trim(stored.Headers.Get("ETag"), `"`), Size: len(data)})
 			}
@@ -190,9 +190,9 @@ func TestRGWSLOHeadSegmentReads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	harness.RGWBackendRequire(t, c.swift(t, http.MethodPut, "/"+sloBucket+"/"+sloObject+"?multipart-manifest=put", document, nil), http.StatusCreated)
-	harness.RGWBackendRequire(t, c.swift(t, http.MethodPut, "/"+dloBucket+"/"+dloObject, nil, http.Header{"X-Object-Manifest": {dloSegmentBucket + "/" + segmentNamePrefix}}), http.StatusCreated)
-	harness.RGWBackendRequire(t, c.signed(t, http.MethodPut, "/"+s3Bucket+"/"+singleObject, payload), http.StatusOK)
+	harness.S3Require(t, c.swift(t, http.MethodPut, "/"+sloBucket+"/"+sloObject+"?multipart-manifest=put", document, nil), http.StatusCreated)
+	harness.S3Require(t, c.swift(t, http.MethodPut, "/"+dloBucket+"/"+dloObject, nil, http.Header{"X-Object-Manifest": {dloSegmentBucket + "/" + segmentNamePrefix}}), http.StatusCreated)
+	harness.S3Require(t, c.signed(t, http.MethodPut, "/"+s3Bucket+"/"+singleObject, payload), http.StatusOK)
 	c.multipart(t, "/"+s3Bucket+"/"+multipartObject, payload[:sloFirstPart], payload[sloFirstPart:])
 
 	// Every layout is read back, and the large objects are what they are
@@ -331,15 +331,15 @@ func TestRGWSLOHeadSegmentReads(t *testing.T) {
 	// the object.
 	for _, control := range []struct {
 		name, head string
-		request    func() harness.RGWBackendResponse
+		request    func() harness.S3Response
 	}{
-		{"head-single-put", s3Marker + singleObject, func() harness.RGWBackendResponse {
+		{"head-single-put", s3Marker + singleObject, func() harness.S3Response {
 			return c.signed(t, http.MethodHead, "/"+s3Bucket+"/"+singleObject, nil)
 		}},
-		{"head-multipart", s3Marker + multipartObject, func() harness.RGWBackendResponse {
+		{"head-multipart", s3Marker + multipartObject, func() harness.S3Response {
 			return c.signed(t, http.MethodHead, "/"+s3Bucket+"/"+multipartObject, nil)
 		}},
-		{"head-dynamic-large-object", dloMarker + dloObject, func() harness.RGWBackendResponse { return c.swift(t, http.MethodHead, dloPath, nil, nil) }},
+		{"head-dynamic-large-object", dloMarker + dloObject, func() harness.S3Response { return c.swift(t, http.MethodHead, dloPath, nil, nil) }},
 	} {
 		got := window(control.name, func() { requireHead(t, control.request()) })
 		if err := requireMetadataOnly(got.Ops, control.head); err != nil {
@@ -366,8 +366,8 @@ func TestRGWSLOHeadSegmentReads(t *testing.T) {
 // multipart stores parts as one completed S3 multipart upload at path.
 func (c *sloCase) multipart(t *testing.T, path string, parts ...[]byte) {
 	t.Helper()
-	started := harness.RGWBackendSigned(t, c.ctx, c.s3, "s3", http.MethodPost, path+"?uploads", nil, nil)
-	harness.RGWBackendRequire(t, started, http.StatusOK)
+	started := harness.S3Do(t, c.ctx, c.s3, "s3", http.MethodPost, path+"?uploads", nil, nil)
+	harness.S3Require(t, started, http.StatusOK)
 	var initiated struct {
 		ID string `xml:"UploadId"`
 	}
@@ -378,13 +378,13 @@ func (c *sloCase) multipart(t *testing.T, path string, parts ...[]byte) {
 	complete.WriteString("<CompleteMultipartUpload>")
 	for i, part := range parts {
 		r := c.signed(t, http.MethodPut, fmt.Sprintf("%s?partNumber=%d&uploadId=%s", path, i+1, url.QueryEscape(initiated.ID)), part)
-		harness.RGWBackendRequire(t, r, http.StatusOK)
+		harness.S3Require(t, r, http.StatusOK)
 		fmt.Fprintf(&complete, "<Part><PartNumber>%d</PartNumber><ETag>%s</ETag></Part>", i+1, r.Headers.Get("ETag"))
 	}
 	complete.WriteString("</CompleteMultipartUpload>")
 	done := c.signed(t, http.MethodPost, path+"?uploadId="+url.QueryEscape(initiated.ID), []byte(complete.String()))
-	harness.RGWBackendRequire(t, done, http.StatusOK)
-	if classified, err := harness.RGWClassifyResultBody(done.Body, "CompleteMultipartUploadResult"); err != nil || classified.Error {
+	harness.S3Require(t, done, http.StatusOK)
+	if classified, err := harness.S3ClassifyResultBody(done.Body, "CompleteMultipartUploadResult"); err != nil || classified.Error {
 		t.Fatalf("complete %s: %+v %v", path, classified, err)
 	}
 }

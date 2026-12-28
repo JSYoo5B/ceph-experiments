@@ -34,7 +34,7 @@ type lockCase struct {
 	t       *testing.T
 	ctx     context.Context
 	fixture *multisite.Fixture
-	clients map[string]harness.S3HTTPClient
+	clients map[string]harness.S3Client
 	// made lists the buckets whose creation zone a answered with 200, in
 	// order; the cleanup deletes exactly these.
 	made []string
@@ -59,7 +59,7 @@ func (c *lockCase) do(ctx context.Context, zone, method, path string, payload []
 	for key, values := range headers {
 		request.Header[key] = values
 	}
-	harness.S3FeatureSign(request, client, payload, time.Now().UTC(), "s3")
+	harness.S3Sign(request, client, payload, time.Now().UTC(), "s3")
 	response, err := client.HTTP.Do(request)
 	if err != nil {
 		return 0, nil, err
@@ -74,7 +74,7 @@ func (c *lockCase) must(zone, method, path string, payload []byte, headers http.
 	c.t.Helper()
 	status, body, err := c.do(c.ctx, zone, method, path, payload, headers)
 	if err != nil || status != want {
-		c.t.Fatalf("zone %s %s %s: status=%d code=%q error=%v, want %d", zone, method, path, status, harness.RGWBackendErrorCode(body), err, want)
+		c.t.Fatalf("zone %s %s %s: status=%d code=%q error=%v, want %d", zone, method, path, status, harness.S3ErrorCode(body), err, want)
 	}
 	return body
 }
@@ -121,7 +121,7 @@ func (c *lockCase) checkpoint(step, marker string) {
 	if err != nil {
 		c.t.Fatalf("another fault: %s: zone b's sync did not become ready: %v", step, err)
 	}
-	seen, err := harness.Observe(c.ctx, 3*time.Minute, 20*time.Second, time.Second, func(probe context.Context) (int, bool, error) {
+	seen, err := harness.Poll(c.ctx, 3*time.Minute, 20*time.Second, time.Second, func(probe context.Context) (int, bool, error) {
 		code, _, err := c.do(probe, "b", http.MethodHead, "/"+marker, nil, nil)
 		if err != nil {
 			return 0, false, nil
@@ -150,7 +150,7 @@ func (c *lockCase) propagate(step, marker string, want lockConfig) string {
 		c.t.Fatal(verdict)
 	}
 	c.checkpoint(step, marker)
-	seen, _ := harness.Observe(c.ctx, lockArrivalBound, 20*time.Second, 2*time.Second, func(probe context.Context) (lockRead, bool, error) {
+	seen, _ := harness.Poll(c.ctx, lockArrivalBound, 20*time.Second, 2*time.Second, func(probe context.Context) (lockRead, bool, error) {
 		read := c.read(probe, "b", lockBucket)
 		return read, read.has(want), nil
 	})
@@ -191,7 +191,7 @@ func (c *lockCase) cleanup() {
 				return
 			}
 		}
-		c.t.Errorf("RGW_LOCK cleanup failed: delete %s: status=%d code=%q error=%v", path, status, harness.RGWBackendErrorCode(body), err)
+		c.t.Errorf("RGW_LOCK cleanup failed: delete %s: status=%d code=%q error=%v", path, status, harness.S3ErrorCode(body), err)
 		failed = true
 	}
 	for _, bucket := range buckets {
@@ -230,7 +230,7 @@ func TestMultiClusterRGWBucketObjectLockSync(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unavailable prerequisite: the realm did not start: %v", err)
 	}
-	c := &lockCase{t: t, ctx: ctx, fixture: fixture, clients: map[string]harness.S3HTTPClient{}}
+	c := &lockCase{t: t, ctx: ctx, fixture: fixture, clients: map[string]harness.S3Client{}}
 	zones := fixture.Zones()
 	if len(zones) != 2 || zones[0].Name != "a" || zones[1].Name != "b" {
 		t.Fatalf("zones %+v", zones)
@@ -240,7 +240,7 @@ func TestMultiClusterRGWBucketObjectLockSync(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		c.clients[zone.Name] = harness.S3HTTPClient{Endpoint: endpoint, AccessKey: zone.Gateway.AccessKey, SecretKey: zone.Gateway.SecretKey, Region: zone.Gateway.Region, HTTP: &http.Client{Timeout: 20 * time.Second}}
+		c.clients[zone.Name] = harness.S3Client{Endpoint: endpoint, AccessKey: zone.Gateway.AccessKey, SecretKey: zone.Gateway.SecretKey, Region: zone.Gateway.Region, HTTP: &http.Client{Timeout: 20 * time.Second}}
 		t.Logf("RGW_LOCK zone=%s id=%s gateway=%s", zone.Name, zone.ID, strings.TrimSpace(harness.ExecOutput(t, ctx, zone.Gateway, "radosgw", "--version")))
 	}
 
@@ -258,7 +258,7 @@ func TestMultiClusterRGWBucketObjectLockSync(t *testing.T) {
 	}
 	canary := []byte("written to zone a before any object lock configuration\n")
 	for _, bucket := range []string{lockBucket, plainBucket} {
-		seen, err := harness.Observe(ctx, 3*time.Minute, 20*time.Second, time.Second, func(probe context.Context) (int, bool, error) {
+		seen, err := harness.Poll(ctx, 3*time.Minute, 20*time.Second, time.Second, func(probe context.Context) (int, bool, error) {
 			code, _, err := c.do(probe, "b", http.MethodHead, "/"+bucket, nil, nil)
 			return code, err == nil && code == http.StatusOK, nil
 		})
@@ -267,7 +267,7 @@ func TestMultiClusterRGWBucketObjectLockSync(t *testing.T) {
 		}
 	}
 	c.must("a", http.MethodPut, "/"+plainBucket+"/"+lockCanaryKey, canary, nil, http.StatusOK)
-	arrived, err := harness.Observe(ctx, 6*time.Minute, 20*time.Second, 2*time.Second, func(probe context.Context) (int, bool, error) {
+	arrived, err := harness.Poll(ctx, 6*time.Minute, 20*time.Second, 2*time.Second, func(probe context.Context) (int, bool, error) {
 		code, body, err := c.do(probe, "b", http.MethodGet, "/"+plainBucket+"/"+lockCanaryKey, nil, nil)
 		return code, err == nil && code == http.StatusOK && bytes.Equal(body, canary), nil
 	})

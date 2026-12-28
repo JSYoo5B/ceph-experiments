@@ -159,7 +159,7 @@ func TestCephFSReclaimOpenOnClosingSession(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Minute)
 	defer cancel()
 	t.Logf("CEPHFS_RECLAIM_CLOSING_OPEN image=%s", image)
-	cluster, client := harness.NewSingleImageCluster(t, harness.CEPHFSRun, image, harness.FunctionalOSDConfig(t))
+	cluster, client := harness.NewSingleImageCluster(t, harness.CephFSRun, image, harness.FunctionalOSDConfig(t))
 	fs := cephfs.Filesystems(cluster)[0]
 	if err := fs.WaitReady(ctx); err != nil {
 		t.Fatal(err)

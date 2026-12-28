@@ -6,11 +6,14 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
-	ceph "github.com/JSYoo5B/ceph-testcontainers-go/ceph"
+	"github.com/JSYoo5B/ceph-testcontainers-go/ceph"
+	"github.com/JSYoo5B/ceph-testcontainers-go/cephfs"
 	"github.com/moby/moby/api/pkg/stdcopy"
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/wait"
@@ -97,4 +100,23 @@ func execContainer(ctx context.Context, ctr testcontainers.Container, combined b
 		out.Write(stderr.Bytes())
 	}
 	return code, out.String(), nil
+}
+
+// CephFSRun adapts cephfs.Run to ClusterRun, preserving partial clusters for cleanup.
+func CephFSRun(ctx context.Context, image string, opts ...testcontainers.ContainerCustomizer) (*ceph.Container, error) {
+	c, err := cephfs.Run(ctx, image, opts...)
+	if c == nil {
+		return nil, err
+	}
+	return c.Container, err
+}
+
+// FunctionalOSDConfig skips the startup benchmark on disposable OSDs.
+func FunctionalOSDConfig(t *testing.T) testcontainers.ContainerCustomizer {
+	t.Helper()
+	config := filepath.Join(t.TempDir(), "functional-osd.conf")
+	if err := os.WriteFile(config, []byte("[osd]\nosd_mclock_skip_benchmark = true\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return ceph.WithConfigFile(config)
 }

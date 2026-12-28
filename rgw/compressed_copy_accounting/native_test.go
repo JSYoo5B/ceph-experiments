@@ -26,17 +26,17 @@ const (
 type ccCase struct {
 	ctx     context.Context
 	gateway *rgw.Gateway
-	client  harness.S3HTTPClient
+	client  harness.S3Client
 }
 
-func (c *ccCase) signed(t *testing.T, ctx context.Context, method, path string, payload []byte, headers http.Header) harness.RGWBackendResponse {
+func (c *ccCase) signed(t *testing.T, ctx context.Context, method, path string, payload []byte, headers http.Header) harness.S3Response {
 	t.Helper()
-	return harness.RGWBackendSigned(t, ctx, c.client, "s3", method, path, payload, headers)
+	return harness.S3Do(t, ctx, c.client, "s3", method, path, payload, headers)
 }
 
 func (c *ccCase) admin(t *testing.T, args ...string) []byte {
 	t.Helper()
-	return harness.RGWBackendAdmin(t, c.ctx, c.gateway, args...)
+	return harness.RGWAdmin(t, c.ctx, c.gateway, args...)
 }
 
 type ccBlock struct {
@@ -149,7 +149,7 @@ func (c *ccCase) observe(t *testing.T, bucket string) ccObservation {
 	}
 
 	listed := c.signed(t, c.ctx, http.MethodGet, "/"+bucket, nil, nil)
-	harness.RGWBackendRequire(t, listed, http.StatusOK)
+	harness.S3Require(t, listed, http.StatusOK)
 	var listing struct {
 		Contents []struct {
 			Key  string `xml:"Key"`
@@ -162,7 +162,7 @@ func (c *ccCase) observe(t *testing.T, bucket string) ccObservation {
 	o.ListedSize = listing.Contents[0].Size
 
 	got := c.signed(t, c.ctx, http.MethodGet, "/"+bucket+"/"+ccObject, nil, nil)
-	harness.RGWBackendRequire(t, got, http.StatusOK)
+	harness.S3Require(t, got, http.StatusOK)
 	o.Data = got.Body
 	t.Logf("RGW_CC observe %s", o)
 	return o
@@ -179,9 +179,9 @@ func (c *ccCase) copyObject(t *testing.T, source, bucket string, headers http.He
 	}
 	h.Set("X-Amz-Copy-Source", source)
 	r := c.signed(t, c.ctx, http.MethodPut, "/"+bucket+"/"+ccObject, nil, h)
-	t.Logf("RGW_CC copy source=%s dest=%s/%s storage-class=%q status=%d code=%s", source, bucket, ccObject, h.Get("X-Amz-Storage-Class"), r.Code, harness.RGWBackendErrorCode(r.Body))
-	harness.RGWBackendRequire(t, r, http.StatusOK)
-	classified, err := harness.RGWClassifyResultBody(r.Body, "CopyObjectResult")
+	t.Logf("RGW_CC copy source=%s dest=%s/%s storage-class=%q status=%d code=%s", source, bucket, ccObject, h.Get("X-Amz-Storage-Class"), r.Code, harness.S3ErrorCode(r.Body))
+	harness.S3Require(t, r, http.StatusOK)
+	classified, err := harness.S3ClassifyResultBody(r.Body, "CopyObjectResult")
 	if err != nil {
 		t.Fatalf("copy to %s answered 200 with an unclassified body: %v", bucket, err)
 	}
@@ -208,7 +208,7 @@ func (c *ccCase) cleanup(t *testing.T, buckets []string) {
 			failed = true
 		}
 		if r := c.signed(t, ctx, http.MethodDelete, "/"+bucket, nil, nil); r.Code != http.StatusNoContent {
-			t.Errorf("RGW_CC cleanup failed: delete bucket %s: %d %s", bucket, r.Code, harness.RGWBackendErrorCode(r.Body))
+			t.Errorf("RGW_CC cleanup failed: delete bucket %s: %d %s", bucket, r.Code, harness.S3ErrorCode(r.Body))
 			failed = true
 		}
 	}
@@ -233,7 +233,7 @@ func TestRGWCompressedCopyAccounting(t *testing.T) {
 	}
 	t.Logf("RGW_CC daemons=%s", strings.Join(strings.Fields(string(versions)), " "))
 	t.Logf("RGW_CC gateway=%s", strings.TrimSpace(harness.ExecOutput(t, ctx, gateway, "radosgw", "--version")))
-	c := &ccCase{ctx: ctx, gateway: gateway, client: harness.S3HTTPClient{AccessKey: gateway.AccessKey, SecretKey: gateway.SecretKey, Region: gateway.Region, HTTP: &http.Client{Timeout: 30 * time.Second}}}
+	c := &ccCase{ctx: ctx, gateway: gateway, client: harness.S3Client{AccessKey: gateway.AccessKey, SecretKey: gateway.SecretKey, Region: gateway.Region, HTTP: &http.Client{Timeout: 30 * time.Second}}}
 	c.client.Endpoint = harness.RGWColdPlacement(t, ctx, cluster, gateway, ccColdPool, "zlib")
 
 	// One object per bucket, so no other object can mask a counter.
@@ -245,7 +245,7 @@ func TestRGWCompressedCopyAccounting(t *testing.T) {
 		plainControl  = "tc-cc-copy-plain-control"
 		storageHeader = "X-Amz-Storage-Class"
 	)
-	if err := harness.RGWOwnBuckets(t, harness.RGWBackendBucketCreator(t, ctx, c.client), func(created []string) { c.cleanup(t, created) },
+	if err := harness.S3OwnBuckets(t, harness.S3BucketCreator(t, ctx, c.client), func(created []string) { c.cleanup(t, created) },
 		source, plainSource, uncompressed, compressed, plainControl); err != nil {
 		t.Fatal(err)
 	}
@@ -256,8 +256,8 @@ func TestRGWCompressedCopyAccounting(t *testing.T) {
 	}
 	data := payload.Bytes()
 
-	harness.RGWBackendRequire(t, c.signed(t, ctx, http.MethodPut, "/"+source+"/"+ccObject, data, nil), http.StatusOK)
-	harness.RGWBackendRequire(t, c.signed(t, ctx, http.MethodPut, "/"+plainSource+"/"+ccObject, data, http.Header{storageHeader: {ccColdClass}}), http.StatusOK)
+	harness.S3Require(t, c.signed(t, ctx, http.MethodPut, "/"+source+"/"+ccObject, data, nil), http.StatusOK)
+	harness.S3Require(t, c.signed(t, ctx, http.MethodPut, "/"+plainSource+"/"+ccObject, data, http.Header{storageHeader: {ccColdClass}}), http.StatusOK)
 
 	src, plain := c.observe(t, source), c.observe(t, plainSource)
 	c.copyObject(t, source+"/"+ccObject, uncompressed, http.Header{storageHeader: {ccColdClass}})

@@ -18,7 +18,7 @@ import (
 // tags resolve by priority.
 func runPriority(t *testing.T, ctx context.Context, f *syncFixture, image, network string) {
 	const input, output, other = "/tc-sync-input", "/tc-sync-output", "/tc-sync-other"
-	request := func(c harness.S3HTTPClient, method, path string, data []byte, headers http.Header, want int) {
+	request := func(c harness.S3Client, method, path string, data []byte, headers http.Header, want int) {
 		t.Helper()
 		s3Request(t, ctx, c, method, path, data, headers, want)
 	}
@@ -49,7 +49,7 @@ func runPriority(t *testing.T, ctx context.Context, f *syncFixture, image, netwo
 		t.Fatal(err)
 	}
 	WaitRGWTranslationPolicyReady(t, ctx, selected)
-	putTagged := func(c harness.S3HTTPClient, path, color string, payload []byte) {
+	putTagged := func(c harness.S3Client, path, color string, payload []byte) {
 		var headers http.Header
 		if color != "" {
 			headers = http.Header{"X-Amz-Tagging": []string{"color=" + color}}

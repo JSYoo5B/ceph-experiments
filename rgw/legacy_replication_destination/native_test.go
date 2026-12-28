@@ -44,13 +44,13 @@ func TestLegacyReplicationDestination(t *testing.T) {
 	if err := writer.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
-	clientFor := func(g *rgw.Gateway) harness.S3HTTPClient {
+	clientFor := func(g *rgw.Gateway) harness.S3Client {
 		t.Helper()
 		endpoint, err := g.S3Endpoint(ctx)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return harness.S3HTTPClient{Endpoint: endpoint, AccessKey: writer.AccessKey, SecretKey: writer.SecretKey, Region: writer.Region, HTTP: &http.Client{Timeout: 30 * time.Second}}
+		return harness.S3Client{Endpoint: endpoint, AccessKey: writer.AccessKey, SecretKey: writer.SecretKey, Region: writer.Region, HTTP: &http.Client{Timeout: 30 * time.Second}}
 	}
 	original := clientFor(writer)
 	version := strings.TrimSpace(harness.ExecOutput(t, ctx, writer, "radosgw", "--version"))
@@ -60,15 +60,15 @@ func TestLegacyReplicationDestination(t *testing.T) {
 	const legacy = "tc-replication-legacy"
 	const fresh = "tc-replication-fresh"
 	const policy = "<ReplicationConfiguration><Role>arn:aws:iam:::role/replica</Role><Rule><ID>copy</ID><Priority>1</Priority><Filter><Prefix></Prefix></Filter><Status>Enabled</Status><Destination><Bucket>" + arn + "</Bucket></Destination><DeleteMarkerReplication><Status>Disabled</Status></DeleteMarkerReplication></Rule></ReplicationConfiguration>"
-	put := func(client harness.S3HTTPClient, path, body string) {
+	put := func(client harness.S3Client, path, body string) {
 		t.Helper()
 		data := []byte(body)
 		sum := md5.Sum(data)
 		hdr := http.Header{"Content-Md5": {base64.StdEncoding.EncodeToString(sum[:])}}
-		r := harness.RGWBackendSigned(t, ctx, client, "s3", "PUT", path, data, hdr)
-		harness.RGWBackendRequire(t, r, 200)
+		r := harness.S3Do(t, ctx, client, "s3", "PUT", path, data, hdr)
+		harness.S3Require(t, r, 200)
 	}
-	if err := harness.RGWOwnBuckets(t, harness.RGWBackendBucketCreator(t, ctx, original), func(created []string) {
+	if err := harness.S3OwnBuckets(t, harness.S3BucketCreator(t, ctx, original), func(created []string) {
 		cleanup, stop := context.WithTimeout(context.Background(), 45*time.Second)
 		defer stop()
 		for _, bucket := range created {
@@ -130,8 +130,8 @@ func TestLegacyReplicationDestination(t *testing.T) {
 	stored(reader, fresh, freshStored)
 	read := func(bucket string) string {
 		t.Helper()
-		r := harness.RGWBackendSigned(t, ctx, client, "s3", "GET", "/"+bucket+"?replication", nil, nil)
-		harness.RGWBackendRequire(t, r, 200)
+		r := harness.S3Do(t, ctx, client, "s3", "GET", "/"+bucket+"?replication", nil, nil)
+		harness.S3Require(t, r, 200)
 		var cfg struct {
 			XMLName xml.Name `xml:"ReplicationConfiguration"`
 			Rules   []struct {

@@ -58,8 +58,8 @@ type RGWExternalKMS struct {
 	Cluster        *ceph.Container
 	Vault          *RGWKMSVault
 	Gateways       []*rgw.Gateway
-	Clients        []harness.S3HTTPClient
-	Trusted        harness.S3HTTPClient
+	Clients        []harness.S3Client
+	Trusted        harness.S3Client
 	User           *rgw.User
 	KMSToken       string
 	Bucket         string
@@ -138,10 +138,10 @@ func NewRGWExternalKMS(t *testing.T, ctx context.Context, image string) *RGWExte
 	// What differs per gateway is the content of the files at those paths: the
 	// second one trusts an unrelated CA for the KMS leg, and the SUT-facing
 	// certificate is the same for both.
-	material, sutRoots := harness.RGWTestCertificate(t)
-	unrelatedCA := harness.NewRGWTestAuthority(t).PEM
+	material, sutRoots := harness.TLSCertificate(t)
+	unrelatedCA := harness.NewTLSAuthority(t).PEM
 	gateways := make([]*rgw.Gateway, 2)
-	clients := make([]harness.S3HTTPClient, 2)
+	clients := make([]harness.S3Client, 2)
 	for i, name := range []string{"kms-trusted", "kms-wrong-ca"} {
 		trust := vault.CA
 		if i == 1 {
@@ -162,7 +162,7 @@ func NewRGWExternalKMS(t *testing.T, ctx context.Context, image string) *RGWExte
 		}
 		transport := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: sutRoots, MinVersion: tls.VersionTLS12}, DisableKeepAlives: true}
 		t.Cleanup(transport.CloseIdleConnections)
-		clients[i] = harness.S3HTTPClient{Endpoint: endpoint, Region: gateways[i].Region, HTTP: &http.Client{Transport: transport, Timeout: 60 * time.Second}}
+		clients[i] = harness.S3Client{Endpoint: endpoint, Region: gateways[i].Region, HTTP: &http.Client{Transport: transport, Timeout: 60 * time.Second}}
 	}
 	user, err := gateways[0].CreateUser(ctx, rgw.UserConfig{ID: "tc-kms-owner"})
 	if err != nil {
@@ -179,15 +179,15 @@ func NewRGWExternalKMS(t *testing.T, ctx context.Context, image string) *RGWExte
 
 	const bucket = "/tc-kms"
 	payload := bytes.Repeat([]byte("external-kms-known-bytes\n"), 8192)
-	harness.RGWBackendRequire(t, harness.RGWBackendSigned(t, ctx, trusted, "s3", http.MethodPut, bucket, nil, nil), http.StatusOK)
+	harness.S3Require(t, harness.S3Do(t, ctx, trusted, "s3", http.MethodPut, bucket, nil, nil), http.StatusOK)
 	selected := http.Header{"X-Amz-Server-Side-Encryption": {"aws:kms"}, "X-Amz-Server-Side-Encryption-Aws-Kms-Key-Id": {"allowed"}}
-	put := harness.RGWBackendSigned(t, ctx, trusted, "s3", http.MethodPut, bucket+"/encrypted", payload, selected)
-	harness.RGWBackendRequire(t, put, http.StatusOK)
+	put := harness.S3Do(t, ctx, trusted, "s3", http.MethodPut, bucket+"/encrypted", payload, selected)
+	harness.S3Require(t, put, http.StatusOK)
 	if put.Headers.Get("X-Amz-Server-Side-Encryption") != "aws:kms" || put.Headers.Get("X-Amz-Server-Side-Encryption-Aws-Kms-Key-Id") != "allowed" {
 		t.Fatal("SSE-KMS response lacks the selected mode and key")
 	}
 	plain := []byte("object without server-side encryption")
-	harness.RGWBackendRequire(t, harness.RGWBackendSigned(t, ctx, trusted, "s3", http.MethodPut, bucket+"/plain", plain, nil), http.StatusOK)
+	harness.S3Require(t, harness.S3Do(t, ctx, trusted, "s3", http.MethodPut, bucket+"/plain", plain, nil), http.StatusOK)
 	k := &RGWExternalKMS{Ctx: ctx, Cluster: cluster, Vault: vault, Gateways: gateways, Clients: clients, Trusted: trusted,
 		User: user, KMSToken: kmsToken, Bucket: bucket, Payload: payload, Plain: plain}
 	k.Object = k.Identity(t, trusted)
@@ -195,10 +195,10 @@ func NewRGWExternalKMS(t *testing.T, ctx context.Context, image string) *RGWExte
 }
 
 // Identity reads the listing identity of the encrypted object through client.
-func (k *RGWExternalKMS) Identity(t *testing.T, client harness.S3HTTPClient) RGWBackendListedObject {
+func (k *RGWExternalKMS) Identity(t *testing.T, client harness.S3Client) RGWBackendListedObject {
 	t.Helper()
-	response := harness.RGWBackendSigned(t, k.Ctx, client, "s3", http.MethodGet, k.Bucket+"?list-type=2&prefix=encrypted", nil, nil)
-	harness.RGWBackendRequire(t, response, http.StatusOK)
+	response := harness.S3Do(t, k.Ctx, client, "s3", http.MethodGet, k.Bucket+"?list-type=2&prefix=encrypted", nil, nil)
+	harness.S3Require(t, response, http.StatusOK)
 	var listing struct {
 		Contents []RGWBackendListedObject `xml:"Contents"`
 	}
@@ -210,10 +210,10 @@ func (k *RGWExternalKMS) Identity(t *testing.T, client harness.S3HTTPClient) RGW
 
 // ReadExact requires client to read the encrypted object's exact bytes as
 // SSE-KMS, with an unchanged listing identity.
-func (k *RGWExternalKMS) ReadExact(t *testing.T, client harness.S3HTTPClient, step string) {
+func (k *RGWExternalKMS) ReadExact(t *testing.T, client harness.S3Client, step string) {
 	t.Helper()
-	read := harness.RGWBackendSigned(t, k.Ctx, client, "s3", http.MethodGet, k.Bucket+"/encrypted", nil, nil)
-	harness.RGWBackendRequire(t, read, http.StatusOK)
+	read := harness.S3Do(t, k.Ctx, client, "s3", http.MethodGet, k.Bucket+"/encrypted", nil, nil)
+	harness.S3Require(t, read, http.StatusOK)
 	if !bytes.Equal(read.Body, k.Payload) || read.Headers.Get("X-Amz-Server-Side-Encryption") != "aws:kms" {
 		t.Fatalf("%s: SSE-KMS read changed bytes or mode", step)
 	}
@@ -224,10 +224,10 @@ func (k *RGWExternalKMS) ReadExact(t *testing.T, client harness.S3HTTPClient, st
 
 // ReadPlain requires client to serve what needs no key: the plain object and
 // the listing of the encrypted one.
-func (k *RGWExternalKMS) ReadPlain(t *testing.T, client harness.S3HTTPClient, step string) {
+func (k *RGWExternalKMS) ReadPlain(t *testing.T, client harness.S3Client, step string) {
 	t.Helper()
-	read := harness.RGWBackendSigned(t, k.Ctx, client, "s3", http.MethodGet, k.Bucket+"/plain", nil, nil)
-	harness.RGWBackendRequire(t, read, http.StatusOK)
+	read := harness.S3Do(t, k.Ctx, client, "s3", http.MethodGet, k.Bucket+"/plain", nil, nil)
+	harness.S3Require(t, read, http.StatusOK)
 	if !bytes.Equal(read.Body, k.Plain) || k.Identity(t, client) != k.Object {
 		t.Fatalf("%s: KMS-independent request failed", step)
 	}
@@ -238,9 +238,9 @@ func (k *RGWExternalKMS) Close(t *testing.T) {
 	t.Helper()
 	ctx, trusted, bucket, user := k.Ctx, k.Trusted, k.Bucket, k.User
 	for _, key := range []string{"encrypted", "plain"} {
-		harness.RGWBackendRequire(t, harness.RGWBackendSigned(t, ctx, trusted, "s3", http.MethodDelete, bucket+"/"+key, nil, nil), http.StatusNoContent)
+		harness.S3Require(t, harness.S3Do(t, ctx, trusted, "s3", http.MethodDelete, bucket+"/"+key, nil, nil), http.StatusNoContent)
 	}
-	harness.RGWBackendRequire(t, harness.RGWBackendSigned(t, ctx, trusted, "s3", http.MethodDelete, bucket, nil, nil), http.StatusNoContent)
+	harness.S3Require(t, harness.S3Do(t, ctx, trusted, "s3", http.MethodDelete, bucket, nil, nil), http.StatusNoContent)
 	if err := user.Remove(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -312,7 +312,7 @@ func (vault *RGWKMSVault) Call(t *testing.T, ctx context.Context, method, path s
 
 // Do resolves the mapped port on every call: when its bridge endpoint is
 // reattached, Docker can publish the port on another host port.
-func (vault *RGWKMSVault) Do(t *testing.T, ctx context.Context, method, path string, data any) harness.RGWBackendResponse {
+func (vault *RGWKMSVault) Do(t *testing.T, ctx context.Context, method, path string, data any) harness.S3Response {
 	t.Helper()
 	endpoint, err := vault.Container.PortEndpoint(ctx, "8200/tcp", "https")
 	if err != nil {
@@ -331,7 +331,7 @@ func (vault *RGWKMSVault) Do(t *testing.T, ctx context.Context, method, path str
 	}
 	request.Header.Set("X-Vault-Token", vault.rootToken)
 	request.Header.Set("Content-Type", "application/json")
-	return harness.RGWBackendDo(t, vault.http, request)
+	return harness.HTTPDo(t, vault.http, request)
 }
 
 // Token issues a non-renewable token that has only policy.

@@ -20,8 +20,8 @@ import (
 	"github.com/JSYoo5B/ceph-testcontainers-go/rgw"
 )
 
-// RGWTestAuthority is a private CA that issues gateway certificates.
-type RGWTestAuthority struct {
+// TLSAuthority is a private CA that issues gateway certificates.
+type TLSAuthority struct {
 	key         *ecdsa.PrivateKey
 	certificate *x509.Certificate
 	// PEM is the CA certificate, Roots the pool that trusts only it.
@@ -29,14 +29,14 @@ type RGWTestAuthority struct {
 	Roots *x509.CertPool
 }
 
-func NewRGWTestAuthority(t *testing.T) *RGWTestAuthority {
+func NewTLSAuthority(t *testing.T) *TLSAuthority {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
 	now := time.Now()
-	template := &x509.Certificate{SerialNumber: RGWTestSerial(t), Subject: pkix.Name{CommonName: "Testcontainers fixture CA"}, NotBefore: now.Add(-time.Minute), NotAfter: now.Add(time.Hour), IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign | x509.KeyUsageDigitalSignature}
+	template := &x509.Certificate{SerialNumber: tlsSerial(t), Subject: pkix.Name{CommonName: "Testcontainers fixture CA"}, NotBefore: now.Add(-time.Minute), NotAfter: now.Add(time.Hour), IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign | x509.KeyUsageDigitalSignature}
 	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
 	if err != nil {
 		t.Fatal(err)
@@ -45,29 +45,29 @@ func NewRGWTestAuthority(t *testing.T) *RGWTestAuthority {
 	if err != nil {
 		t.Fatal(err)
 	}
-	authority := &RGWTestAuthority{key: key, certificate: certificate, PEM: pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), Roots: x509.NewCertPool()}
+	authority := &TLSAuthority{key: key, certificate: certificate, PEM: pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), Roots: x509.NewCertPool()}
 	authority.Roots.AddCert(certificate)
 	return authority
 }
 
-// RGWTestCertificate returns a gateway certificate of a new CA and the pool
+// TLSCertificate returns a gateway certificate of a new CA and the pool
 // that trusts that CA only.
-func RGWTestCertificate(t *testing.T) (*rgw.TLSConfig, *x509.CertPool) {
+func TLSCertificate(t *testing.T) (*rgw.TLSConfig, *x509.CertPool) {
 	t.Helper()
-	authority := NewRGWTestAuthority(t)
+	authority := NewTLSAuthority(t)
 	return authority.Issue(t), authority.Roots
 }
 
 // Issue returns a new leaf certificate for localhost, 127.0.0.1 and ::1 with
 // its own key, followed by the CA certificate in the chain.
-func (a *RGWTestAuthority) Issue(t *testing.T) *rgw.TLSConfig {
+func (a *TLSAuthority) Issue(t *testing.T) *rgw.TLSConfig {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
 	now := time.Now()
-	leaf := &x509.Certificate{SerialNumber: RGWTestSerial(t), Subject: pkix.Name{CommonName: "localhost"}, DNSNames: []string{"localhost"}, IPAddresses: []net.IP{net.ParseIP("127.0.0.1"), net.ParseIP("::1")}, NotBefore: now.Add(-time.Minute), NotAfter: now.Add(time.Hour), BasicConstraintsValid: true, KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
+	leaf := &x509.Certificate{SerialNumber: tlsSerial(t), Subject: pkix.Name{CommonName: "localhost"}, DNSNames: []string{"localhost"}, IPAddresses: []net.IP{net.ParseIP("127.0.0.1"), net.ParseIP("::1")}, NotBefore: now.Add(-time.Minute), NotAfter: now.Add(time.Hour), BasicConstraintsValid: true, KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
 	der, err := x509.CreateCertificate(rand.Reader, leaf, a.certificate, &key.PublicKey, a.key)
 	if err != nil {
 		t.Fatal(err)
@@ -80,7 +80,7 @@ func (a *RGWTestAuthority) Issue(t *testing.T) *rgw.TLSConfig {
 	return &rgw.TLSConfig{CertificatePEM: chain, PrivateKeyPEM: pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: private})}
 }
 
-func RGWTestSerial(t *testing.T) *big.Int {
+func tlsSerial(t *testing.T) *big.Int {
 	t.Helper()
 	serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 62))
 	if err != nil {
@@ -89,9 +89,9 @@ func RGWTestSerial(t *testing.T) *big.Int {
 	return serial
 }
 
-// RGWMultipartClient verifies the gateway against the fixture CA, including
+// RGWTLSClient verifies the gateway against the fixture CA, including
 // after a placement change has restarted the gateway on a new host port.
-func RGWMultipartClient(t *testing.T, ctx context.Context, g *rgw.Gateway, roots *x509.CertPool) S3HTTPClient {
+func RGWTLSClient(t *testing.T, ctx context.Context, g *rgw.Gateway, roots *x509.CertPool) S3Client {
 	t.Helper()
 	endpoint, err := g.S3SecureEndpoint(ctx)
 	if err != nil {
@@ -99,7 +99,7 @@ func RGWMultipartClient(t *testing.T, ctx context.Context, g *rgw.Gateway, roots
 	}
 	transport := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}, DisableKeepAlives: true}
 	t.Cleanup(transport.CloseIdleConnections)
-	return S3HTTPClient{Endpoint: endpoint, AccessKey: g.AccessKey, SecretKey: g.SecretKey, Region: g.Region, HTTP: &http.Client{Transport: transport, Timeout: 30 * time.Second}}
+	return S3Client{Endpoint: endpoint, AccessKey: g.AccessKey, SecretKey: g.SecretKey, Region: g.Region, HTTP: &http.Client{Transport: transport, Timeout: 30 * time.Second}}
 }
 
 // SSECKey is a customer key of the test. Only its headers leave the test;

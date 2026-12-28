@@ -29,7 +29,7 @@ const (
 type redirectCase struct {
 	t       *testing.T
 	ctx     context.Context
-	clients map[string]harness.S3HTTPClient
+	clients map[string]harness.S3Client
 }
 
 // do sends one signed S3 request to the gateway of a zonegroup and returns
@@ -40,7 +40,7 @@ func (c *redirectCase) do(ctx context.Context, group, method, uri string, payloa
 	if err != nil {
 		return nil, nil, err
 	}
-	harness.S3FeatureSign(request, client, payload, time.Now().UTC(), "s3")
+	harness.S3Sign(request, client, payload, time.Now().UTC(), "s3")
 	response, err := client.HTTP.Do(request)
 	if err != nil {
 		return nil, nil, err
@@ -59,7 +59,7 @@ func (c *redirectCase) must(group, method, uri string, payload []byte, want int)
 		if response != nil {
 			status = response.StatusCode
 		}
-		c.t.Fatalf("condition not established: zonegroup %s %s %s: status=%d code=%q error=%v, want %d", group, method, uri, status, harness.RGWBackendErrorCode(body), err, want)
+		c.t.Fatalf("condition not established: zonegroup %s %s %s: status=%d code=%q error=%v, want %d", group, method, uri, status, harness.S3ErrorCode(body), err, want)
 	}
 	return body
 }
@@ -93,7 +93,7 @@ func TestMultiClusterRGWZonegroupRedirectEndpoint(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unavailable prerequisite: the realm did not start: %v", err)
 	}
-	c := &redirectCase{t: t, ctx: ctx, clients: map[string]harness.S3HTTPClient{}}
+	c := &redirectCase{t: t, ctx: ctx, clients: map[string]harness.S3Client{}}
 	zones := fixture.Zones()
 	if len(zones) != 2 || zones[0].Name != firstZone || zones[0].Zonegroup != firstGroup || zones[1].Name != secondZone || zones[1].Zonegroup != secondGroup {
 		t.Fatalf("unavailable prerequisite: zones %+v", zones)
@@ -107,7 +107,7 @@ func TestMultiClusterRGWZonegroupRedirectEndpoint(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		c.clients[zone.Zonegroup] = harness.S3HTTPClient{Endpoint: endpoint, AccessKey: zone.Gateway.AccessKey, SecretKey: zone.Gateway.SecretKey, Region: zone.Gateway.Region, HTTP: &http.Client{
+		c.clients[zone.Zonegroup] = harness.S3Client{Endpoint: endpoint, AccessKey: zone.Gateway.AccessKey, SecretKey: zone.Gateway.SecretKey, Region: zone.Gateway.Region, HTTP: &http.Client{
 			Timeout:       20 * time.Second,
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		}}
@@ -132,12 +132,12 @@ func TestMultiClusterRGWZonegroupRedirectEndpoint(t *testing.T) {
 	// The user is created in the master zonegroup and reaches the other one
 	// through metadata sync: both gateways must accept its key.
 	for _, group := range []site{us, eu} {
-		seen, err := harness.Observe(ctx, 5*time.Minute, 20*time.Second, time.Second, func(probe context.Context) (string, bool, error) {
+		seen, err := harness.Poll(ctx, 5*time.Minute, 20*time.Second, time.Second, func(probe context.Context) (string, bool, error) {
 			response, body, err := c.do(probe, group.Name, http.MethodGet, "/", nil)
 			if err != nil {
 				return err.Error(), false, nil
 			}
-			return harness.RGWBackendErrorCode(body), response.StatusCode == http.StatusOK, nil
+			return harness.S3ErrorCode(body), response.StatusCode == http.StatusOK, nil
 		})
 		t.Logf("RGW_REDIRECT user zonegroup=%s reads=%d after=%s", group.Name, seen.Attempts, seen.Elapsed.Round(time.Millisecond))
 		if err != nil {
@@ -164,10 +164,10 @@ func TestMultiClusterRGWZonegroupRedirectEndpoint(t *testing.T) {
 	// zonegroup as its location. GET ?location is not redirected.
 	for _, b := range buckets {
 		for _, group := range []site{b.owner, b.receiver} {
-			seen, err := harness.Observe(ctx, 5*time.Minute, 20*time.Second, time.Second, func(probe context.Context) (string, bool, error) {
+			seen, err := harness.Poll(ctx, 5*time.Minute, 20*time.Second, time.Second, func(probe context.Context) (string, bool, error) {
 				response, body, err := c.do(probe, group.Name, http.MethodGet, "/"+b.bucket+"?location", nil)
 				if err != nil || response.StatusCode != http.StatusOK {
-					return harness.RGWBackendErrorCode(body), false, nil
+					return harness.S3ErrorCode(body), false, nil
 				}
 				location, err := parseLocationConstraint(body)
 				return location, err == nil && location == b.owner.APIName, nil
@@ -181,7 +181,7 @@ func TestMultiClusterRGWZonegroupRedirectEndpoint(t *testing.T) {
 	// Control: a bucket that does not exist is not redirected.
 	for _, group := range []site{us, eu} {
 		response, body, err := c.do(ctx, group.Name, http.MethodGet, "/"+absentBucket+"/"+redirectKey, nil)
-		if err != nil || response.StatusCode != http.StatusNotFound || harness.RGWBackendErrorCode(body) != "NoSuchBucket" || len(response.Header.Values("Location")) != 0 {
+		if err != nil || response.StatusCode != http.StatusNotFound || harness.S3ErrorCode(body) != "NoSuchBucket" || len(response.Header.Values("Location")) != 0 {
 			t.Fatalf("control not established: the zonegroup %s does not answer 404 NoSuchBucket without a Location for a bucket that does not exist: %v %v", group.Name, response, err)
 		}
 	}

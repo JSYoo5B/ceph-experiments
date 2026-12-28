@@ -15,7 +15,7 @@ import (
 const noSuchKey = "<Error><Code>NoSuchKey</Code></Error>"
 
 // replicaServer gives the answers in order and repeats the last one.
-func replicaServer(t *testing.T, answers ...http.HandlerFunc) harness.S3HTTPClient {
+func replicaServer(t *testing.T, answers ...http.HandlerFunc) harness.S3Client {
 	t.Helper()
 	next := make(chan http.HandlerFunc, len(answers))
 	for _, answer := range answers {
@@ -31,7 +31,7 @@ func replicaServer(t *testing.T, answers ...http.HandlerFunc) harness.S3HTTPClie
 		}
 	}))
 	t.Cleanup(server.Close)
-	return harness.S3HTTPClient{Endpoint: server.URL, Region: "test", HTTP: &http.Client{Timeout: 200 * time.Millisecond}}
+	return harness.S3Client{Endpoint: server.URL, Region: "test", HTTP: &http.Client{Timeout: 200 * time.Millisecond}}
 }
 
 func answer(status int, body string) http.HandlerFunc {
