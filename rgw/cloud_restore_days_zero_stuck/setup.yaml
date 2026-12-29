@@ -1,0 +1,11 @@
+timeout: 12m
+cluster:
+  osds: 1
+  ceph_options:
+    client.admin:
+      # A day of a lifecycle rule lasts five seconds, and a pass starts as often.
+      rgw_lc_debug_interval: 5
+      # The gateway looks for objects to restore every five seconds, not every 15 minutes.
+      rgw_restore_processor_period: 5
+# An HTTP listener and an S3 user, without further settings.
+gateway: {}
