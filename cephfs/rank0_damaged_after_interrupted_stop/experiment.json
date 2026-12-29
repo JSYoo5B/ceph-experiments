@@ -1,0 +1,18 @@
+{
+  "title": "Crash at the end of fs down",
+  "timeout": "20m",
+  "defects": [
+    {
+      "refs": [{"tracker": 72983}],
+      "versions": {
+        "19.2.6": "affected",
+        "19.2.7": "fixed",
+        "20.2.0": "affected",
+        "20.2.1": "fixed"
+      },
+      "unavailable": {
+        "before": "Quincy and Reef have no option mds_kill_shutdown_at, and Squid has the defect from 19.2.0, the first release with it."
+      }
+    }
+  ]
+}
