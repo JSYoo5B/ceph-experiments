@@ -1,0 +1,17 @@
+{
+  "title": "Health mute with a duration in an unknown unit",
+  "timeout": "15m",
+  "defects": [
+    {
+      "refs": [{"tracker": 58003}],
+      "versions": {
+        "17.2.7": "affected",
+        "17.2.8": "fixed",
+        "18.2.0": "fixed"
+      },
+      "unavailable": {
+        "before": "The command arrived with the defect in Octopus 15.2.0 (src/mon/HealthMonitor.cc). No earlier release has the command, and Quincy has both from 17.2.0."
+      }
+    }
+  ]
+}

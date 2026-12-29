@@ -19,6 +19,7 @@ Each decides which versions have a defect.
 | [`cephfs/snapshot_readdir_eviction`](cephfs/snapshot_readdir_eviction/) | Snapshot directory consistency across client cache eviction | 82652 |
 | [`cephfs/statfs_mixed_quota`](cephfs/statfs_mixed_quota/) | statfs below a byte quota and a nearer file quota | 73487 |
 | [`mgr/pg_merge_primary_override`](mgr/pg_merge_primary_override/) | A primary override on the merge target can stall a PG merge | 76731 |
+| [`mon/health_mute_bad_ttl_abort`](mon/health_mute_bad_ttl_abort/) | Health mute with a duration in an unknown unit | 58003 |
 | [`mon/log_ack_peon`](mon/log_ack_peon/) | Cluster log acknowledgements through a peon | 81604, 81511, 70380 |
 | [`rbd/group_image_namespace`](rbd/group_image_namespace/) | Namespace selection in RBD group membership commands | 69324 |
 | [`rbd/group_snap_default_quiesce`](rbd/group_snap_default_quiesce/) | Default quiesce policy for RBD group snapshots | 70632 |
