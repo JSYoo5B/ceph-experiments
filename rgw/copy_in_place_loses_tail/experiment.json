@@ -1,0 +1,15 @@
+{
+  "title": "A copy of a large object onto itself",
+  "timeout": "15m",
+  "defects": [
+    {
+      "refs": [{"tracker": 70746}],
+      "versions": {
+        "18.2.8": "before",
+        "19.2.1": "affected",
+        "19.2.2": "fixed",
+        "20.2.0": "fixed"
+      }
+    }
+  ]
+}
