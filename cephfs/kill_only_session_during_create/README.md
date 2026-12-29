@@ -1,0 +1,46 @@
+# End of the only session during a create
+
+## Defect
+
+When an MDS answers a request it updates its average load, for which it counts the
+sessions. The affected versions leave out sessions that are being killed. If the
+only session is killed while one of its requests waits for the journal, the count
+is zero and the MDS aborts (Ceph Tracker 70770).
+
+`SessionMap::hit_session` in
+[v19.2.8 SessionMap.cc](https://github.com/ceph/ceph/blob/v19.2.8/src/mds/SessionMap.cc)
+counts the sessions in some states and asserts that there is one.
+[v19.2.9](https://github.com/ceph/ceph/blob/v19.2.9/src/mds/SessionMap.cc) also
+counts those in the state `killing`.
+
+Quincy has no correction. Reef is corrected in 18.2.8 and Squid in 19.2.9, and
+Tentacle has the correction from 20.2.0. [experiment.json](experiment.json) lists
+the comparison set.
+
+## Procedure
+
+```sh
+./experiment run cephfs/kill_only_session_during_create
+```
+
+One cluster with one OSD, and one filesystem with one MDS. A program mounts the
+filesystem and kills the session of this client with `ceph tell mds session kill`.
+For a create it pauses the OSDs, so that the journal of the MDS stands still, and
+waits until the MDS has the create in its journal queue. The first create of a
+session gets no early answer. The program resumes the OSDs 5 seconds after the
+client is on the blocklist.
+
+1. As controls, the MDS must go on after the end of the session of an idle client,
+   and after the same steps with a create while another client has a session.
+2. The trigger is the end of the only session during a create.
+3. The test reads the state and the log of the MDS.
+
+## Result
+
+- `REPRODUCED`: the MDS ended with the failed assertion `sessions != 0`.
+- `NOT_REPRODUCED`: the MDS runs.
+- An MDS that ended for another reason fails the run.
+
+## Not covered
+
+A session that ends because the client does not answer any more.
