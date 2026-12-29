@@ -1,0 +1,9 @@
+timeout: 10m
+cluster:
+  # One for each of the two data shards and the coding shard of the erasure coded
+  # pools, which the test creates. The test also puts them on one CRUSH host.
+  osds: 3
+  ceph_options:
+    osd:
+      # Skip the benchmark that each new OSD runs at its start.
+      osd_mclock_skip_benchmark: true
