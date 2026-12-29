@@ -1,0 +1,5 @@
+timeout: 10m
+cluster:
+  osds: 1
+# An HTTP listener and an S3 user. The test adds the users with other rights.
+gateway: {}
