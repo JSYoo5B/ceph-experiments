@@ -14,7 +14,6 @@ import (
 
 const (
 	ccColdClass = "COLD"
-	ccColdPool  = "tc-copy.cold.data"
 	ccObject    = "obj"
 
 	// One object per bucket, so no other object can mask a counter.
@@ -31,7 +30,6 @@ func TestRGWCompressedCopyAccounting(t *testing.T) {
 	// Given a STANDARD class that compresses with zlib, a COLD class that does
 	// not, and the same compressible payload stored in each.
 	lab := harness.Start(t)
-	lab.AddColdPlacement(ccColdPool, "zlib")
 	lab.OwnBuckets(compressedSource, plainSource, uncompressedCopy, compressedCopy, plainCopy)
 	data := compressiblePayload()
 	putObject(t, lab, compressedSource, "", data)

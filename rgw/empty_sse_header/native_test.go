@@ -51,8 +51,11 @@ func TestRGWEmptySSEHeader(t *testing.T) {
 func newSSECase(t *testing.T, lab *harness.Lab) *sseCase {
 	t.Helper()
 	c := &sseCase{ctx: lab.Ctx, client: lab.S3, objects: map[string]bool{}}
-	if err := harness.S3OwnBuckets(t, harness.S3BucketCreator(t, lab.Ctx, lab.S3), func(created []string) { c.cleanup(t, created) }, bucket, versioned); err != nil {
-		t.Fatal(err)
+	var created []string
+	t.Cleanup(func() { c.cleanup(t, created) })
+	for _, path := range []string{bucket, versioned} {
+		harness.S3Require(t, c.signed(t, lab.Ctx, http.MethodPut, path, nil, nil), http.StatusOK)
+		created = append(created, path)
 	}
 	c.requireNoDefaultEncryption(t, bucket)
 	c.requireNoDefaultEncryption(t, versioned)

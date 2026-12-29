@@ -1,4 +1,7 @@
 timeout: 20m
+# The test starts Vault and then two HTTPS gateways with the options below. They
+# differ only in the CA that they trust for Vault: kms-trusted has the right one,
+# and kms-wrong-ca, the control, an unrelated one.
 cluster:
   osds: 1
   replicas: 1
@@ -31,7 +34,5 @@ cluster:
 
       # A Vault request on a connection whose peer vanished waits until libcurl's
       # low-speed limit aborts it, 5 minutes by default. Bound it so that the cut of
-      # the KMS network fails within the timeout of the S3 client.
+      # the KMS network fails within s3Timeout of the test.
       rgw_curl_low_speed_time: 5
-s3_client:
-  timeout: 60s

@@ -73,7 +73,7 @@ type blockdiffCase struct {
 
 func newBlockdiffCase(t *testing.T, lab *harness.Lab) *blockdiffCase {
 	t.Helper()
-	c := &blockdiffCase{lab: lab, source: site{lab.Sites[0], lab}, destination: site{lab.Sites[1], lab}}
+	c := &blockdiffCase{lab: lab, source: site{lab.On("source"), lab}, destination: site{lab.On("destination"), lab}}
 	if n := len(c.source.FS.MDSs()); n != 1 {
 		t.Fatalf("the source filesystem has %d MDS daemons, want one", n)
 	}

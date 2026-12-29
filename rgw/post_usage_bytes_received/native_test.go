@@ -3,6 +3,8 @@ package post_usage_bytes_received_test
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"math/rand/v2"
@@ -192,11 +194,22 @@ func (u uploader) scope(day string) string {
 
 // sign returns the SigV4 signature of text on day.
 func (u uploader) sign(day, text string) string {
-	key := harness.S3HMAC([]byte("AWS4"+u.s3.SecretKey), day)
+	key := hmacSHA256([]byte("AWS4"+u.s3.SecretKey), day)
 	for _, part := range []string{u.s3.Region, "s3", "aws4_request"} {
-		key = harness.S3HMAC(key, part)
+		key = hmacSHA256(key, part)
 	}
-	return hex.EncodeToString(harness.S3HMAC(key, text))
+	return hex.EncodeToString(hmacSHA256(key, text))
+}
+
+func hmacSHA256(key []byte, text string) []byte {
+	mac := hmac.New(sha256.New, key)
+	mac.Write([]byte(text))
+	return mac.Sum(nil)
+}
+
+func hashSHA256(text string) string {
+	sum := sha256.Sum256([]byte(text))
+	return hex.EncodeToString(sum[:])
 }
 
 // presignedPut returns the URL of a PUT of the upload key that carries its
@@ -215,8 +228,8 @@ func (u uploader) presignedPut(t *testing.T, now time.Time) string {
 		"X-Amz-Expires":       {strconv.Itoa(presignValidity)},
 		"X-Amz-SignedHeaders": {"host"},
 	}.Encode(), "+", "%20")
-	request := strings.Join([]string{http.MethodPut, harness.S3CanonicalURI(path), query, "host:" + endpoint.Host + "\n", "host", "UNSIGNED-PAYLOAD"}, "\n")
-	text := "AWS4-HMAC-SHA256\n" + stamp + "\n" + u.scope(day) + "\n" + harness.S3Hash([]byte(request))
+	request := strings.Join([]string{http.MethodPut, path, query, "host:" + endpoint.Host + "\n", "host", "UNSIGNED-PAYLOAD"}, "\n")
+	text := "AWS4-HMAC-SHA256\n" + stamp + "\n" + u.scope(day) + "\n" + hashSHA256(request)
 	return u.s3.Endpoint + path + "?" + query + "&X-Amz-Signature=" + u.sign(day, text)
 }
 

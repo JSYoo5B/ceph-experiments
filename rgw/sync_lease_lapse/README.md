@@ -28,29 +28,30 @@ and testcontainers must use the same engine. The test pauses only the
 gateways it creates. It leaves connections open and changes no network
 rules.
 
-Two single-OSD clusters share a realm on a bridge network. Zone a is
-the metadata master and source. Zone b is the destination. Both gateways
-use the fixture's 30-second sync lease. The test waits for bucket metadata
-and seed objects in six buckets, enables sync logging on b and disables
-data notifications on a. A notification could independently schedule a
-bucket shard and mask a missed data log entry.
+Two single-OSD clusters share a realm on a bridge network. The zone `source`
+is the metadata master, and `destination` syncs from it. Both gateways use
+the fixture's 30-second sync lease. The test waits for bucket metadata and
+seed objects in six buckets, enables sync logging on the destination and
+disables data notifications on the source. A notification could
+independently schedule a bucket shard and mask a missed data log entry.
 
 ### Rounds
 
-Before each round, all 128 shards must poll again and the previous data
-log window must expire. The test pauses b, writes a new object to each
-bucket on a and compares a's data log markers before and after the writes.
-It checks the changed shards against b's stored markers and fetches the
-objects from b to compare their bytes. Gateway processes must stay the
-same through the observation.
+Before each round, all 128 shards must poll again and the previous data log
+window must expire. The test pauses the destination's gateway, writes a new
+object to each bucket on the source and compares the source's data log
+markers before and after the writes. It checks the changed shards against
+the destination's stored markers and fetches the objects from the
+destination to compare their bytes. Gateway processes must stay the same
+through the observation.
 
-1. **Idle control.** Keep b paused for 36 seconds with a available. The
-   changed shards must lose their leases before reading and catch up
-   within two minutes.
-2. **Short control.** Pause a and resume b. Once at least 100 shards
-   have reads in flight, wait eight seconds and resume a. At least one
-   changed shard must wait through the interval. None may lose its lease.
-   Require catch-up within two minutes.
+1. **Idle control.** Keep the destination paused for 36 seconds with the
+   source available. The changed shards must lose their leases before
+   reading and catch up within two minutes.
+2. **Short control.** Pause the source and resume the destination. Once at
+   least 100 shards have reads in flight, wait eight seconds and resume the
+   source. At least one changed shard must wait through the interval. None
+   may lose its lease. Require catch-up within two minutes.
 3. **Lease lapse.** Repeat the second round with a 36-second wait.
    At the coroutine manager's I/O window, outstanding reads can delay
    lease renewal. Require evidence of a lost lease inside a batch. A
@@ -61,12 +62,12 @@ same through the observation.
 
 ## Result
 
-- **NOT_REPRODUCED** requires all bytes and changed markers to match
-  within three minutes of a resuming, without a gateway restart.
-- **REPRODUCED** requires missing objects (`NoSuchKey`) and persistent
-  lag after three minutes. Every lagging shard must have lost its lease
-  inside a batch and read from the newest source marker without starting
-  that entry. Check the sync error list, restart only b's gateway, and
+- **NOT_REPRODUCED** requires all bytes and changed markers to match within
+  three minutes of the source resuming, without a gateway restart.
+- **REPRODUCED** requires missing objects (`NoSuchKey`) and persistent lag
+  after three minutes. Every lagging shard must have lost its lease inside a
+  batch and read from the newest source marker without starting that entry.
+  Check the sync error list, restart only the destination's gateway, and
   require the bytes and markers to converge within five minutes.
 - A failed condition, control, observation or recovery fails the test.
   A changed log format can prevent a decision even if replication works.

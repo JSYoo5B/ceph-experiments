@@ -24,11 +24,11 @@ func TestJudgeGatewayTellsAStoppedContainerFromAResumedOne(t *testing.T) {
 		{name: "not paused after a pause", wantPaused: true, got: running, err: "is paused=false (running), want paused=true"},
 		// An engine rejects the unpause of a container that exited and
 		// reports it as neither running nor paused.
-		{name: "exited before a resume", got: exited, err: "condition not established: the gateway container of zone b is not running (exited, exit code 137)"},
-		{name: "exited before a pause", wantPaused: true, got: exited, err: "condition not established: the gateway container of zone b is not running (exited, exit code 137)"},
+		{name: "exited before a resume", got: exited, err: "condition not established: the gateway container of zone destination is not running (exited, exit code 137)"},
+		{name: "exited before a pause", wantPaused: true, got: exited, err: "condition not established: the gateway container of zone destination is not running (exited, exit code 137)"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			owed, err := judgeGateway("b", tc.wantPaused, tc.got)
+			owed, err := judgeGateway("destination", tc.wantPaused, tc.got)
 			if owed != tc.owed {
 				t.Errorf("owed %t, want %t", owed, tc.owed)
 			}

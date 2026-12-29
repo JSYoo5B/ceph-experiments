@@ -1,5 +1,8 @@
 timeout: 12m
 cluster:
+  # The gateway of this release stores the legacy policy. The test adds the
+  # gateway under test.
+  image: quay.io/ceph/ceph:v19.2.5
   osds: 1
 # An HTTP listener and an S3 user, without further settings.
 gateway: {}

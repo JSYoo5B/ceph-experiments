@@ -6,12 +6,15 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"os/exec"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/JSYoo5B/ceph-experiments/internal/harness"
+	"github.com/JSYoo5B/ceph-testcontainers-go/ceph"
+	"github.com/JSYoo5B/ceph-testcontainers-go/fault"
 	rbdmirror "github.com/JSYoo5B/ceph-testcontainers-go/rbd/mirror"
 	"github.com/testcontainers/testcontainers-go"
 )
@@ -21,6 +24,12 @@ const (
 	mirrored       = checkpointPool + "/resumed"
 	// Each snapshot carries 64 objects through the rate limit.
 	checkpointImageSize = 16 << 20
+	// copyRate lets the receiver copy one object of 256 KiB in about a second
+	// and an image in more than a minute, so that the kill meets an incomplete
+	// copy.
+	copyRate = 2 * fault.MegabitPerSecond
+	// replicaTimeout bounds the wait for a snapshot to replicate.
+	replicaTimeout = 4 * time.Minute
 	// checkpointKillAt is the progress the destination must report before
 	// the receiver is killed: far enough into the copy for a positive
 	// checkpoint, far from its end.
@@ -55,7 +64,7 @@ func TestRBDMirrorResumedCopyRecopiesCheckpointObject(t *testing.T) {
 	if bytes.Equal(resumed.final, resumed.after) {
 		t.Logf("RBD %s holds the resumed snapshot's bytes: sha256=%x", mirrored, sha256.Sum256(resumed.after))
 		c.sourceRBD(t, "mirror", "image", "demote", mirrored)
-		c.mirror.RequireFailback(lab, mirrored, resumed.after)
+		requireFailback(t, lab.Ctx, c.mirror, mirrored, resumed.after)
 	}
 	lab.Report(judgeResumedCopy(resumed.checkpoint, resumed.final, resumed.before, resumed.after))
 }
@@ -70,18 +79,18 @@ type checkpointCase struct {
 
 func newCheckpointCase(t *testing.T, lab *harness.Lab) *checkpointCase {
 	t.Helper()
-	mirror := lab.StartRBDMirror(checkpointPool, true)
-	return &checkpointCase{lab: lab, mirror: mirror, receiver: mirror.Forward.Daemons()[0]}
+	return &checkpointCase{lab: lab, mirror: lab.RBDMirror, receiver: lab.RBDMirror.Forward.Daemons()[0]}
 }
 
 // replicateImage creates the primary and waits until the destination has
 // exactly its bytes, at full speed.
 func (c *checkpointCase) replicateImage(t *testing.T) {
 	t.Helper()
-	c.synced = harness.RBDMirrorPayload(checkpointImageSize, 51)
-	c.lab.ImportRBDImage(c.mirror.Source, mirrored, c.synced, "--object-size", "256K", "--image-feature", "layering,exclusive-lock")
+	c.synced = harness.RBDPayload(checkpointImageSize, 51)
+	c.lab.ExecIn(c.mirror.Source.Client, "rbd", "create", mirrored, "--size", "16M", "--object-size", "256K", "--image-feature", "layering,exclusive-lock")
+	harness.RBDWriteRange(t, c.lab.Ctx, c.mirror.Source.Client, mirrored, checkpointImageSize, 0, c.synced)
 	c.sourceRBD(t, "mirror", "image", "enable", mirrored, "snapshot")
-	harness.RBDMirrorWaitBytes(t, c.lab.Ctx, c.mirror.Destination.Client, mirrored, c.synced)
+	waitBytes(t, c.lab.Ctx, c.mirror.Destination.Client, mirrored, c.synced)
 }
 
 // resumedCopy is a copy that was completed after a restart: the checkpoint at
@@ -122,15 +131,15 @@ func (c *checkpointCase) interruptAndResumeCopy(t *testing.T) resumedCopy {
 func (c *checkpointCase) attempt(t *testing.T, attempt int) (resumedCopy, error) {
 	t.Helper()
 	ctx, destination := c.lab.Ctx, c.mirror.Destination.Client
-	got := resumedCopy{before: c.synced, after: harness.RBDMirrorPayload(checkpointImageSize, 70+attempt)}
-	slowLink := harness.RBDMirrorLimitCopy(t, ctx, c.mirror.Source.Cluster, c.receiver)
+	got := resumedCopy{before: c.synced, after: harness.RBDPayload(checkpointImageSize, 70+attempt)}
+	slowLink := c.limitCopy(t)
 	primaryID := c.rewriteAndSnapshot(t, got.after)
 
 	// The kill follows a persisted checkpoint of at least checkpointKillAt
 	// objects whose object the destination has not received yet.
 	window := checkpointAwaitWindow(t, ctx, destination, mirrored, primaryID, got.before, got.after)
 	t.Logf("attempt %d: killing the receiver at %s", attempt, window)
-	harness.RBDMirrorKillReceiver(t, ctx, c.receiver)
+	c.killReceiver(t)
 
 	// With the receiver down, the persisted checkpoint and the destination's
 	// objects are read without a race.
@@ -157,13 +166,78 @@ func (c *checkpointCase) attempt(t *testing.T, attempt int) (resumedCopy, error)
 	return got, missedWindow
 }
 
+// limitCopy limits the source OSD's traffic to the receiver to copyRate until
+// the lease is restored. The netem helper runs in the disposable OSD's network
+// namespace.
+func (c *checkpointCase) limitCopy(t *testing.T) *fault.NetworkProfileLease {
+	t.Helper()
+	ctx, source := c.lab.Ctx, c.mirror.Source.Cluster
+	facts, err := ceph.FactsOf(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	osds, err := source.OSDs(ctx)
+	if err != nil || len(osds) != 1 || facts.UsesHostNetwork {
+		t.Fatalf("expected one bridge OSD: %d OSDs, %v", len(osds), err)
+	}
+	inspect, err := c.receiver.Inspect(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	endpoint := inspect.NetworkSettings.Networks[facts.NetworkName]
+	if endpoint == nil || !endpoint.IPAddress.IsValid() {
+		t.Fatalf("daemon %s has no endpoint on %s", c.receiver.DaemonName, facts.NetworkName)
+	}
+	// Only the source OSD's packets to the forward receiver are limited; the
+	// source client and the reverse receiver keep their full-speed paths.
+	limit := fault.NetworkProfile{HelperImage: fault.NetemHelperImage, Plane: ceph.PublicNetworkPlane, Peer: endpoint.IPAddress, Rate: copyRate}
+	lease, err := fault.ApplyNetworkProfile(ctx, source, osds[0].Container, limit)
+	if lease != nil {
+		t.Cleanup(func() {
+			cleanup, cancel := context.WithTimeout(context.Background(), time.Minute)
+			defer cancel()
+			if err := lease.Restore(cleanup); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return lease
+}
+
+// killReceiver interrupts the copy without a graceful shutdown.
+func (c *checkpointCase) killReceiver(t *testing.T) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(c.lab.Ctx, 30*time.Second)
+	defer cancel()
+	if output, err := exec.CommandContext(ctx, "docker", "kill", "--signal=KILL", c.receiver.GetContainerID()).CombinedOutput(); err != nil {
+		t.Fatalf("kill receiver: %v %s", err, output)
+	}
+	for {
+		state, err := c.receiver.State(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !state.Running {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatalf("killed container %s still running: %v", c.receiver.GetContainerID(), ctx.Err())
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+}
+
 // rewriteAndSnapshot replaces every object of the primary, takes a mirror
 // snapshot and returns its ID.
 func (c *checkpointCase) rewriteAndSnapshot(t *testing.T, data []byte) uint64 {
 	t.Helper()
 	source := c.mirror.Source.Client
-	harness.RBDMirrorWriteRange(t, c.lab.Ctx, source, mirrored, checkpointImageSize, 0, data)
-	harness.RBDMirrorVerifyBytes(t, c.lab.Ctx, source, mirrored, data)
+	harness.RBDWriteRange(t, c.lab.Ctx, source, mirrored, checkpointImageSize, 0, data)
+	requireBytes(t, c.lab.Ctx, source, mirrored, data)
 	c.sourceRBD(t, "mirror", "image", "snapshot", mirrored)
 	return checkpointNewestPrimary(t, c.lab.Ctx, source, mirrored)
 }
@@ -171,7 +245,9 @@ func (c *checkpointCase) rewriteAndSnapshot(t *testing.T, data []byte) uint64 {
 // sourceRBD runs rbd on the source with the identity of the link.
 func (c *checkpointCase) sourceRBD(t *testing.T, args ...string) {
 	t.Helper()
-	harness.RBDMirrorCommand(t, c.lab.Ctx, c.mirror.Forward.SourceRBD, args...)
+	if _, err := c.mirror.Forward.SourceRBD(c.lab.Ctx, args...); err != nil {
+		t.Fatal(err)
+	}
 }
 
 type mirrorSnapshot struct {
@@ -191,7 +267,7 @@ func (s mirrorSnapshot) complete() bool {
 }
 
 func mirrorSnapshots(ctx context.Context, client testcontainers.Container, image string) ([]mirrorSnapshot, string, error) {
-	code, out, err := harness.RBDMirrorExec(ctx, client, "rbd", "snap", "ls", "--all", "--format", "json", image)
+	code, out, err := harness.ExecCombined(ctx, client, "rbd", "snap", "ls", "--all", "--format", "json", image)
 	if err != nil || code != 0 {
 		return nil, string(out), fmt.Errorf("snap ls %s: exit %d, %v: %s", image, code, err, out)
 	}
@@ -264,7 +340,7 @@ func checkpointAwaitWindow(t *testing.T, parent context.Context, client testcont
 		if checkpoint < checkpointKillAt {
 			continue
 		}
-		data, err := harness.RBDMirrorExport(ctx, client, image)
+		data, err := harness.RBDExport(ctx, client, image)
 		if err != nil {
 			last = err.Error()
 			continue
@@ -309,7 +385,7 @@ func checkpointRead(t *testing.T, ctx context.Context, client testcontainers.Con
 	t.Helper()
 	var read []byte
 	observed, err := harness.Poll(ctx, 2*time.Minute, time.Minute, 2*time.Second, func(probeCtx context.Context) (string, bool, error) {
-		data, err := harness.RBDMirrorExport(probeCtx, client, image)
+		data, err := harness.RBDExport(probeCtx, client, image)
 		if err != nil {
 			return err.Error(), false, nil
 		}
@@ -320,4 +396,24 @@ func checkpointRead(t *testing.T, ctx context.Context, client testcontainers.Con
 		t.Fatalf("export %s: %v; last %s", image, err, observed.Value)
 	}
 	return read
+}
+
+func requireBytes(t *testing.T, ctx context.Context, client testcontainers.Container, image string, want []byte) {
+	t.Helper()
+	data, err := harness.RBDExport(ctx, client, image)
+	if err != nil || !bytes.Equal(data, want) {
+		t.Fatalf("verify %s: %d bytes, expected %d matching bytes, error %v", image, len(data), len(want), err)
+	}
+}
+
+// waitBytes waits until image has exactly the content want.
+func waitBytes(t *testing.T, ctx context.Context, client testcontainers.Container, image string, want []byte) {
+	t.Helper()
+	observed, err := harness.Poll(ctx, replicaTimeout, time.Minute, 2*time.Second, func(probe context.Context) (string, bool, error) {
+		data, err := harness.RBDExport(probe, client, image)
+		return fmt.Sprintf("%d bytes, %v", len(data), err), err == nil && bytes.Equal(data, want), nil
+	})
+	if err != nil {
+		t.Fatalf("wait for exact replica of %s: %v, last %s", image, err, observed.Value)
+	}
 }

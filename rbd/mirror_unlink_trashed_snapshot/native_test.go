@@ -1,9 +1,11 @@
 package mirror_unlink_trashed_snapshot_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"io"
 	"slices"
 	"strconv"
@@ -21,6 +23,8 @@ const (
 	unlinkImage     = unlinkPool + "/" + unlinkImageName
 	unlinkClone     = unlinkPool + "/holder"
 	unlinkImageSize = 4 << 20
+	// replicaTimeout bounds the wait for a snapshot to replicate.
+	replicaTimeout = 4 * time.Minute
 )
 
 // TestRBDMirrorUnlinkFromTrashedSnapshot reports whether the receiver of a
@@ -59,16 +63,18 @@ type unlinkCase struct {
 	peer     string
 }
 
-// newUnlinkCase starts the mirror with the log levels that the judgement needs.
+// newUnlinkCase sets the log levels that the judgement needs. The receiver is
+// already running and gets them from the monitors. It must have them before S1
+// is unlinked, or the log lacks the lines and the test fails.
+//
 // The receiver names the snapshot it unlinks from, and the unlink request of
 // the remote image, which runs in the receiver on its connection to the source
 // as the bootstrap peer client, names the snapshot and its state.
 func newUnlinkCase(t *testing.T, lab *harness.Lab) *unlinkCase {
 	t.Helper()
-	source, destination := lab.Sites[0], lab.Sites[1]
-	lab.ExecIn(destination.Client, "ceph", "config", "set", "client", "debug_rbd_mirror", "10")
-	lab.ExecIn(source.Client, "ceph", "config", "set", "client.rbd-mirror-peer", "debug_rbd", "15")
-	mirror := lab.StartRBDMirror(unlinkPool, false)
+	mirror := lab.RBDMirror
+	lab.ExecIn(mirror.Destination.Client, "ceph", "config", "set", "client", "debug_rbd_mirror", "10")
+	lab.ExecIn(mirror.Source.Client, "ceph", "config", "set", "client.rbd-mirror-peer", "debug_rbd", "15")
 	return &unlinkCase{lab: lab, mirror: mirror, receiver: mirror.Forward.Daemons()[0],
 		peer: unlinkSourcePeer(t, lab.Ctx, mirror.Forward)}
 }
@@ -96,7 +102,7 @@ func (c *unlinkCase) syncSnapshot(t *testing.T) unlinkSnapshot {
 	t.Logf("S1 is primary mirror snapshot %d %s", s1.ID, s1.Name)
 	c.waitReplica(t, second)
 	synced, err := harness.Poll(ctx, 2*time.Minute, 20*time.Second, 2*time.Second, func(probeCtx context.Context) (string, bool, error) {
-		code, out, err := harness.RBDMirrorExec(probeCtx, c.mirror.Destination.Client, "rbd", "snap", "ls", "--all", "--format", "json", unlinkImage)
+		code, out, err := harness.ExecCombined(probeCtx, c.mirror.Destination.Client, "rbd", "snap", "ls", "--all", "--format", "json", unlinkImage)
 		if err != nil || code != 0 {
 			return string(out), false, nil
 		}
@@ -196,8 +202,8 @@ func (c *unlinkCase) finalLog(t *testing.T) string {
 
 func (c *unlinkCase) write(t *testing.T, seed int) []byte {
 	t.Helper()
-	data := harness.RBDMirrorPayload(unlinkImageSize, seed)
-	harness.RBDMirrorWriteRange(t, c.lab.Ctx, c.mirror.Source.Client, unlinkImage, unlinkImageSize, 0, data)
+	data := harness.RBDPayload(unlinkImageSize, seed)
+	harness.RBDWriteRange(t, c.lab.Ctx, c.mirror.Source.Client, unlinkImage, unlinkImageSize, 0, data)
 	return data
 }
 
@@ -206,15 +212,24 @@ func (c *unlinkCase) snapshot(t *testing.T) {
 	c.sourceRBD(t, "mirror", "image", "snapshot", unlinkImage)
 }
 
+// waitReplica waits until the destination has exactly the bytes want.
 func (c *unlinkCase) waitReplica(t *testing.T, want []byte) {
 	t.Helper()
-	harness.RBDMirrorWaitBytes(t, c.lab.Ctx, c.mirror.Destination.Client, unlinkImage, want)
+	observed, err := harness.Poll(c.lab.Ctx, replicaTimeout, time.Minute, 2*time.Second, func(probe context.Context) (string, bool, error) {
+		data, err := harness.RBDExport(probe, c.mirror.Destination.Client, unlinkImage)
+		return fmt.Sprintf("%d bytes, %v", len(data), err), err == nil && bytes.Equal(data, want), nil
+	})
+	if err != nil {
+		t.Fatalf("wait for exact replica of %s: %v, last %s", unlinkImage, err, observed.Value)
+	}
 }
 
 // sourceRBD runs rbd on the source with the identity of the link.
 func (c *unlinkCase) sourceRBD(t *testing.T, args ...string) {
 	t.Helper()
-	harness.RBDMirrorCommand(t, c.lab.Ctx, c.mirror.Forward.SourceRBD, args...)
+	if _, err := c.mirror.Forward.SourceRBD(c.lab.Ctx, args...); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func unlinkSourcePeer(t *testing.T, ctx context.Context, link *rbdmirror.Container) string {
@@ -225,7 +240,10 @@ func unlinkSourcePeer(t *testing.T, ctx context.Context, link *rbdmirror.Contain
 			SiteName string `json:"site_name"`
 		} `json:"peers"`
 	}
-	out := harness.RBDMirrorCommand(t, ctx, link.SourceRBD, "mirror", "pool", "info", unlinkPool, "--format", "json")
+	out, err := link.SourceRBD(ctx, "mirror", "pool", "info", unlinkPool, "--format", "json")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := json.Unmarshal(out, &info); err != nil {
 		t.Fatal(err)
 	}
@@ -240,7 +258,7 @@ func unlinkSourcePeer(t *testing.T, ctx context.Context, link *rbdmirror.Contain
 
 func unlinkListing(t *testing.T, ctx context.Context, client testcontainers.Container, image string) []byte {
 	t.Helper()
-	code, out, err := harness.RBDMirrorExec(ctx, client, "rbd", "snap", "ls", "--all", "--format", "json", image)
+	code, out, err := harness.ExecCombined(ctx, client, "rbd", "snap", "ls", "--all", "--format", "json", image)
 	if err != nil || code != 0 {
 		t.Fatalf("snap ls %s: exit %d, %v: %s", image, code, err, out)
 	}

@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"os/exec"
 	"testing"
 	"time"
 
 	"github.com/JSYoo5B/ceph-experiments/internal/harness"
+	"github.com/JSYoo5B/ceph-testcontainers-go/ceph"
 	"github.com/JSYoo5B/ceph-testcontainers-go/fault"
 	rbdmirror "github.com/JSYoo5B/ceph-testcontainers-go/rbd/mirror"
 	"github.com/testcontainers/testcontainers-go"
@@ -19,6 +21,12 @@ const (
 	// second one is removed while the receiver is down.
 	resumed, removed = demotePool + "/resumed", demotePool + "/removed"
 	demoteImageSize  = 16 << 20
+	// copyRate lets the receiver copy one object of 256 KiB in about a second
+	// and an image in more than a minute, so that the kill meets an incomplete
+	// copy.
+	copyRate = 2 * fault.MegabitPerSecond
+	// replicaTimeout bounds the wait for a snapshot to replicate.
+	replicaTimeout = 4 * time.Minute
 )
 
 var demoteImages = []string{resumed, removed}
@@ -41,7 +49,8 @@ func TestRBDMirrorDemotionResumesAfterReceiverRestart(t *testing.T) {
 	// receiver starts again at full speed.
 	c.demotePrimaries(t)
 	c.waitIncompleteCopies(t)
-	stopped := c.killReceiver(t)
+	c.killReceiver(t)
+	stopped := c.readStoppedCopy(t)
 	c.removePrimary(t, removed)
 	c.restartReceiver(t, slowLink)
 
@@ -51,7 +60,7 @@ func TestRBDMirrorDemotionResumesAfterReceiverRestart(t *testing.T) {
 	// correct copy the failover works.
 	got := c.observe(t, stopped)
 	if got.exact {
-		c.mirror.RequireFailback(lab, resumed, c.after[resumed])
+		requireFailback(t, lab.Ctx, c.mirror, resumed, c.after[resumed])
 	}
 	if got.data != nil {
 		lab.Defect("resumed-bytes").Report(judgeDemotionBytes(stopped.checkpoint, got.data, c.before[resumed], c.after[resumed]))
@@ -70,8 +79,7 @@ type demoteCase struct {
 
 func newDemoteCase(t *testing.T, lab *harness.Lab) *demoteCase {
 	t.Helper()
-	mirror := lab.StartRBDMirror(demotePool, true)
-	return &demoteCase{lab: lab, mirror: mirror, receiver: mirror.Forward.Daemons()[0],
+	return &demoteCase{lab: lab, mirror: lab.RBDMirror, receiver: lab.RBDMirror.Forward.Daemons()[0],
 		before: map[string][]byte{}, after: map[string][]byte{}}
 }
 
@@ -80,20 +88,55 @@ func newDemoteCase(t *testing.T, lab *harness.Lab) *demoteCase {
 func (c *demoteCase) replicateImages(t *testing.T) {
 	t.Helper()
 	for index, image := range demoteImages {
-		c.before[image] = harness.RBDMirrorPayload(demoteImageSize, 51+index)
-		c.lab.ImportRBDImage(c.mirror.Source, image, c.before[image], "--object-size", "256K", "--image-feature", "layering,exclusive-lock")
+		c.before[image] = harness.RBDPayload(demoteImageSize, 51+index)
+		c.lab.ExecIn(c.mirror.Source.Client, "rbd", "create", image, "--size", "16M", "--object-size", "256K", "--image-feature", "layering,exclusive-lock")
+		harness.RBDWriteRange(t, c.lab.Ctx, c.mirror.Source.Client, image, demoteImageSize, 0, c.before[image])
 		c.sourceRBD(t, "mirror", "image", "enable", image, "snapshot")
 	}
 	for _, image := range demoteImages {
-		harness.RBDMirrorWaitBytes(t, c.lab.Ctx, c.mirror.Destination.Client, image, c.before[image])
+		waitBytes(t, c.lab.Ctx, c.mirror.Destination.Client, image, c.before[image])
 	}
 }
 
-// limitCopy slows the path from the source OSD to the receiver down until the
-// lease is restored.
+// limitCopy limits the source OSD's traffic to the receiver to copyRate until
+// the lease is restored. The netem helper runs in the disposable OSD's network
+// namespace.
 func (c *demoteCase) limitCopy(t *testing.T) *fault.NetworkProfileLease {
 	t.Helper()
-	return harness.RBDMirrorLimitCopy(t, c.lab.Ctx, c.mirror.Source.Cluster, c.receiver)
+	ctx, source := c.lab.Ctx, c.mirror.Source.Cluster
+	facts, err := ceph.FactsOf(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	osds, err := source.OSDs(ctx)
+	if err != nil || len(osds) != 1 || facts.UsesHostNetwork {
+		t.Fatalf("expected one bridge OSD: %d OSDs, %v", len(osds), err)
+	}
+	inspect, err := c.receiver.Inspect(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	endpoint := inspect.NetworkSettings.Networks[facts.NetworkName]
+	if endpoint == nil || !endpoint.IPAddress.IsValid() {
+		t.Fatalf("daemon %s has no endpoint on %s", c.receiver.DaemonName, facts.NetworkName)
+	}
+	// Only the source OSD's packets to the forward receiver are limited; the
+	// source client and the reverse receiver keep their full-speed paths.
+	limit := fault.NetworkProfile{HelperImage: fault.NetemHelperImage, Plane: ceph.PublicNetworkPlane, Peer: endpoint.IPAddress, Rate: copyRate}
+	lease, err := fault.ApplyNetworkProfile(ctx, source, osds[0].Container, limit)
+	if lease != nil {
+		t.Cleanup(func() {
+			cleanup, cancel := context.WithTimeout(context.Background(), time.Minute)
+			defer cancel()
+			if err := lease.Restore(cleanup); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return lease
 }
 
 // rewriteImages replaces every object of the primaries. No mirror snapshot
@@ -102,8 +145,8 @@ func (c *demoteCase) rewriteImages(t *testing.T) {
 	t.Helper()
 	source := c.mirror.Source.Client
 	for index, image := range demoteImages {
-		c.after[image] = harness.RBDMirrorPayload(demoteImageSize, 71+index)
-		harness.RBDMirrorWriteRange(t, c.lab.Ctx, source, image, demoteImageSize, 0, c.after[image])
+		c.after[image] = harness.RBDPayload(demoteImageSize, 71+index)
+		harness.RBDWriteRange(t, c.lab.Ctx, source, image, demoteImageSize, 0, c.after[image])
 	}
 }
 
@@ -113,7 +156,7 @@ func (c *demoteCase) demotePrimaries(t *testing.T) {
 		c.sourceRBD(t, "mirror", "image", "demote", image)
 	}
 	for _, image := range demoteImages {
-		harness.RBDMirrorVerifyBytes(t, c.lab.Ctx, c.mirror.Source.Client, image, c.after[image])
+		requireBytes(t, c.lab.Ctx, c.mirror.Source.Client, image, c.after[image])
 	}
 }
 
@@ -139,6 +182,30 @@ func (c *demoteCase) waitIncompleteCopies(t *testing.T) {
 	}
 }
 
+// killReceiver interrupts the copy without a graceful shutdown.
+func (c *demoteCase) killReceiver(t *testing.T) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(c.lab.Ctx, 30*time.Second)
+	defer cancel()
+	if output, err := exec.CommandContext(ctx, "docker", "kill", "--signal=KILL", c.receiver.GetContainerID()).CombinedOutput(); err != nil {
+		t.Fatalf("kill receiver: %v %s", err, output)
+	}
+	for {
+		state, err := c.receiver.State(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !state.Running {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatalf("killed container %s still running: %v", c.receiver.GetContainerID(), ctx.Err())
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+}
+
 // stoppedCopy is the copy of the resumed image while the receiver is down.
 type stoppedCopy struct {
 	snapshot   rbdMirrorSnapshot
@@ -147,11 +214,10 @@ type stoppedCopy struct {
 	interrupted bool
 }
 
-// killReceiver stops the receiver abruptly and requires that both copies are
-// still incomplete.
-func (c *demoteCase) killReceiver(t *testing.T) stoppedCopy {
+// readStoppedCopy requires that both copies are still incomplete after the kill
+// and reads that of the resumed image.
+func (c *demoteCase) readStoppedCopy(t *testing.T) stoppedCopy {
 	t.Helper()
-	harness.RBDMirrorKillReceiver(t, c.lab.Ctx, c.receiver)
 	demotion := map[string]rbdMirrorSnapshot{}
 	for _, image := range demoteImages {
 		snaps, raw, err := rbdMirrorSnapshots(c.lab.Ctx, c.mirror.Destination.Client, image)
@@ -161,7 +227,7 @@ func (c *demoteCase) killReceiver(t *testing.T) stoppedCopy {
 		demotion[image] = snaps[len(snaps)-1]
 		t.Logf("after the stop %s holds demotion copy %d at %s", image, demotion[image].ID, raw)
 	}
-	atKill, err := harness.RBDMirrorExport(c.lab.Ctx, c.mirror.Destination.Client, resumed)
+	atKill, err := harness.RBDExport(c.lab.Ctx, c.mirror.Destination.Client, resumed)
 	if err != nil || len(atKill) != len(c.before[resumed]) {
 		t.Fatalf("read interrupted demotion head: %d bytes, %v", len(atKill), err)
 	}
@@ -244,7 +310,7 @@ func (c *demoteCase) observeCompletion(t *testing.T, stopped rbdMirrorSnapshot) 
 func (c *demoteCase) observeRemoval(t *testing.T) bool {
 	t.Helper()
 	images, gone, err := observeDemotionState(c.lab.Ctx, 5*time.Minute, 20*time.Second, 2*time.Second, func(probeCtx context.Context) (string, bool, error) {
-		code, out, err := harness.RBDMirrorExec(probeCtx, c.mirror.Destination.Client, "rbd", "ls", "--format", "json", demotePool)
+		code, out, err := harness.ExecCombined(probeCtx, c.mirror.Destination.Client, "rbd", "ls", "--format", "json", demotePool)
 		if err != nil || code != 0 {
 			return string(out), false, fmt.Errorf("list destination images: exit %d, %v: %s", code, err, out)
 		}
@@ -262,7 +328,7 @@ func (c *demoteCase) observeRemoval(t *testing.T) bool {
 func (c *demoteCase) observeBytes(t *testing.T) ([]byte, bool) {
 	t.Helper()
 	data, exact, err := observeDemotionState(c.lab.Ctx, 4*time.Minute, time.Minute, 2*time.Second, func(probeCtx context.Context) ([]byte, bool, error) {
-		data, err := harness.RBDMirrorExport(probeCtx, c.mirror.Destination.Client, resumed)
+		data, err := harness.RBDExport(probeCtx, c.mirror.Destination.Client, resumed)
 		return data, err == nil && bytes.Equal(data, c.after[resumed]), err
 	})
 	if err != nil {
@@ -274,11 +340,13 @@ func (c *demoteCase) observeBytes(t *testing.T) ([]byte, bool) {
 // sourceRBD runs rbd on the source with the identity of the link.
 func (c *demoteCase) sourceRBD(t *testing.T, args ...string) {
 	t.Helper()
-	harness.RBDMirrorCommand(t, c.lab.Ctx, c.mirror.Forward.SourceRBD, args...)
+	if _, err := c.mirror.Forward.SourceRBD(c.lab.Ctx, args...); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func rbdMirrorSnapshots(ctx context.Context, client testcontainers.Container, image string) ([]rbdMirrorSnapshot, string, error) {
-	code, out, err := harness.RBDMirrorExec(ctx, client, "rbd", "snap", "ls", "--all", "--format", "json", image)
+	code, out, err := harness.ExecCombined(ctx, client, "rbd", "snap", "ls", "--all", "--format", "json", image)
 	if err != nil || code != 0 {
 		return nil, string(out), fmt.Errorf("snap ls %s: exit %d, %v: %s", image, code, err, out)
 	}
@@ -287,4 +355,24 @@ func rbdMirrorSnapshots(ctx context.Context, client testcontainers.Container, im
 		return nil, string(out), fmt.Errorf("snap ls %s: %w: %s", image, err, out)
 	}
 	return snaps, string(out), nil
+}
+
+func requireBytes(t *testing.T, ctx context.Context, client testcontainers.Container, image string, want []byte) {
+	t.Helper()
+	data, err := harness.RBDExport(ctx, client, image)
+	if err != nil || !bytes.Equal(data, want) {
+		t.Fatalf("verify %s: %d bytes, expected %d matching bytes, error %v", image, len(data), len(want), err)
+	}
+}
+
+// waitBytes waits until image has exactly the content want.
+func waitBytes(t *testing.T, ctx context.Context, client testcontainers.Container, image string, want []byte) {
+	t.Helper()
+	observed, err := harness.Poll(ctx, replicaTimeout, time.Minute, 2*time.Second, func(probe context.Context) (string, bool, error) {
+		data, err := harness.RBDExport(probe, client, image)
+		return fmt.Sprintf("%d bytes, %v", len(data), err), err == nil && bytes.Equal(data, want), nil
+	})
+	if err != nil {
+		t.Fatalf("wait for exact replica of %s: %v, last %s", image, err, observed.Value)
+	}
 }

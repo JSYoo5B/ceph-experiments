@@ -15,7 +15,6 @@ import (
 const (
 	mpPlacement = "default-placement"
 	mpColdClass = "COLD"
-	mpColdPool  = "tc-mp.cold.data"
 	mpObject    = "obj"
 	// The first part is the smallest valid non-final part, 5 MiB; the
 	// second is short. Each part's bytes are distinguishable.
@@ -32,7 +31,6 @@ func TestRGWMultipartPartStorageClass(t *testing.T) {
 	// Given a COLD class on its own pool and the same two-part object in COLD
 	// and in STANDARD. Both read back as a whole.
 	lab := harness.Start(t)
-	lab.AddColdPlacement(mpColdPool, "")
 	lab.OwnBuckets(coldBucket, standardBucket)
 	parts := distinctParts()
 	upload(t, lab, coldBucket, mpColdClass, parts)

@@ -9,3 +9,6 @@ cluster:
       rgw_lc_debug_interval: 2
 gateway:
   tls: true
+  # The transition must copy the data to another pool, so COLD has its own.
+  storage_classes:
+    COLD: {pool: lc.cold}

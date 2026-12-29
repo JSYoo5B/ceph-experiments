@@ -68,7 +68,7 @@ func TestJudgeLapseRequiresTheRecovery(t *testing.T) {
 		"no restart":          {lapseOutcome{Seen: stalled}, "was not restarted"},
 		"still behind":        {lapseOutcome{Seen: stalled, Recovery: &lapseRecovery{Seen: stalled}}, "restart did not restore replication"},
 		"contradictory":       {lapseOutcome{Seen: stalled, Recovery: &lapseRecovery{Seen: stalled, CaughtUp: true}}, "restart did not restore replication"},
-		"unnecessary restart": {lapseOutcome{CaughtUp: true, Recovery: &lapseRecovery{CaughtUp: true}}, "although zone b had caught up"},
+		"unnecessary restart": {lapseOutcome{CaughtUp: true, Recovery: &lapseRecovery{CaughtUp: true}}, "although the destination had caught up"},
 	} {
 		tc.outcome.Round, tc.outcome.Traces = round, skipped
 		if symptoms, err := judgeLapse(tc.outcome); err == nil || !strings.Contains(err.Error(), tc.want) {

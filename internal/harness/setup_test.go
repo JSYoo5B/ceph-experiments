@@ -12,12 +12,16 @@ import (
 )
 
 func TestLoadSetupValidates(t *testing.T) {
-	const smallest = "timeout: 5m\ncluster:\n  osds: 1\n"
+	const (
+		smallest = "timeout: 5m\ncluster:\n  osds: 1\n"
+		two      = "timeout: 5m\nclusters:\n  a: {osds: 1}\n  b: {osds: 1}\n"
+		pools    = "timeout: 5m\nclusters:\n  a: &site\n    osds: 1\n    pools: [{name: p, application: rbd}]\n  b: *site\n  c: {osds: 1}\n"
+	)
 	for name, tc := range map[string]struct{ yaml, want string }{
 		"smallest": {smallest, ""},
 		"everything": {`timeout: 5m
-clusters: 2
 cluster:
+  image: quay.io/ceph/ceph:v19.2.5
   mons: 3
   osds: 3
   replicas: 3
@@ -36,6 +40,9 @@ cluster:
 gateway:
   tls: true
   no_user: true
+  storage_classes:
+    STANDARD: {compression: zlib}
+    COLD: {pool: cold}
 s3_client:
   timeout: 2m
   new_connections: true
@@ -56,7 +63,29 @@ s3_client:
 		"number as timeout":          {"timeout: 5\ncluster:\n  osds: 1\n", "missing unit"},
 		"text as number":             {"timeout: 5m\ncluster:\n  osds: one\n", "cannot unmarshal"},
 		"no OSD":                     {"timeout: 5m\ncluster: {}\n", "needs an OSD"},
-		"negative clusters":          {smallest + "clusters: -1\n", "negative"},
+		"no cluster":                 {"timeout: 5m\n", "either cluster or clusters"},
+		"cluster and clusters":       {two + "cluster: {osds: 1}\n", "either cluster or clusters"},
+		"one named cluster":          {"timeout: 5m\nclusters:\n  a: {osds: 1}\n", "several"},
+		"named cluster without OSD":  {"timeout: 5m\nclusters:\n  a: {osds: 1}\n  b: {mons: 1}\n", "cluster b: a cluster needs an OSD"},
+		"gateway of two clusters":    {two + "gateway: {}\n", "gateway needs cluster"},
+		"unknown key of a cluster":   {"timeout: 5m\nclusters:\n  a: {osds: 1}\n  b: {osd: 1}\n", "not found"},
+		"class without pool":         {smallest + "gateway: {storage_classes: {COLD: {compression: zlib}}}\n", "names its pool"},
+		"STANDARD with pool":         {smallest + "gateway: {storage_classes: {STANDARD: {pool: p}}}\n", "names its pool"},
+		"classes share a pool":       {smallest + "gateway: {storage_classes: {A: {pool: p}, B: {pool: p}}}\n", "repeated"},
+		"unknown compression":        {smallest + "gateway: {storage_classes: {STANDARD: {compression: zip}}}\n", "unknown compression"},
+		"two zones":                  {two + "multisite: {zonegroups: {us: [b, a]}}\n", ""},
+		"two zonegroups":             {two + "multisite: {master: us, zonegroups: {us: [a], eu: [b]}}\n", ""},
+		"zonegroups without master":  {two + "multisite: {zonegroups: {us: [a], eu: [b]}}\n", "master"},
+		"unknown master":             {two + "multisite: {master: ap, zonegroups: {us: [a], eu: [b]}}\n", "master"},
+		"master of one zonegroup":    {two + "multisite: {master: us, zonegroups: {us: [a, b]}}\n", "master"},
+		"zone without cluster":       {two + "multisite: {zonegroups: {us: [a, c]}}\n", "no cluster"},
+		"repeated zone":              {two + "multisite: {zonegroups: {us: [a, a]}}\n", "repeated"},
+		"cluster without zone":       {two + "multisite: {zonegroups: {us: [a]}}\n", "every cluster"},
+		"multisite of one cluster":   {smallest + "multisite: {zonegroups: {us: [a]}}\n", "no cluster"},
+		"mirror":                     {pools + "rbd_mirror: {pool: p, from: a, to: b, two_way: true}\n", ""},
+		"mirror to itself":           {pools + "rbd_mirror: {pool: p, from: a, to: a}\n", "same cluster"},
+		"mirror to no cluster":       {pools + "rbd_mirror: {pool: p, from: a, to: d}\n", "no cluster"},
+		"mirror without pool":        {pools + "rbd_mirror: {pool: p, from: a, to: c}\n", "no RBD pool"},
 		"too many replicas":          {smallest + "  replicas: 2\n  min_size: 1\n", "do not fit"},
 		"replicas alone":             {smallest + "  replicas: 1\n", "go together"},
 		"unknown key type":           {smallest + "  cephx_key_type: des\n", "unknown cephx_key_type"},

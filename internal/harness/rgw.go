@@ -2,10 +2,11 @@ package harness
 
 import (
 	"context"
-	"crypto/x509"
 	"encoding/json"
 	"encoding/xml"
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -26,46 +27,61 @@ func RGWAdmin(t *testing.T, ctx context.Context, gateway *rgw.Gateway, args ...s
 	return result
 }
 
-// OwnBuckets creates buckets with Lab.S3 and purges the created ones with all
-// their versions before the cluster shuts down. A bucket is a name or /name.
+// OwnBuckets creates buckets with Lab.S3 and purges each created one with all
+// its versions before the cluster shuts down. A bucket is a name or /name.
 func (l *Lab) OwnBuckets(buckets ...string) {
 	l.T.Helper()
-	purge := func(created []string) {
-		for _, bucket := range created {
+	for _, bucket := range buckets {
+		name := strings.TrimPrefix(bucket, "/")
+		S3Require(l.T, S3Do(l.T, l.Ctx, l.S3, "s3", http.MethodPut, "/"+name, nil, nil), http.StatusOK)
+		l.T.Cleanup(func() {
 			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-			_, err := l.Gateway.Admin(ctx, "bucket", "rm", "--bucket", strings.TrimPrefix(bucket, "/"), "--purge-objects")
-			cancel()
-			if err != nil {
-				l.T.Errorf("purge %s: %v", bucket, err)
+			defer cancel()
+			if _, err := l.Gateway.Admin(ctx, "bucket", "rm", "--bucket", name, "--purge-objects"); err != nil {
+				l.T.Errorf("purge %s: %v", name, err)
 			}
-		}
-	}
-	if err := S3OwnBuckets(l.T, S3BucketCreator(l.T, l.Ctx, l.S3), purge, buckets...); err != nil {
-		l.T.Fatal(err)
+		})
 	}
 }
 
-// AddColdPlacement adds the storage class COLD on a separate pool, restarts the
-// gateway and verifies both class mappings. It renews Lab.S3, because the
-// restarted gateway has a new endpoint.
-func (l *Lab) AddColdPlacement(pool, standardCompression string) {
+// startSetupGateway starts the gateway of setup.yaml with its storage classes.
+func (l *Lab) startSetupGateway(setup GatewaySetup) {
+	l.T.Helper()
+	var material *rgw.TLSConfig
+	if setup.TLS {
+		material, l.roots = TLSCertificate(l.T)
+	}
+	l.Gateway = l.StartGateway(rgw.Config{TLS: material, SkipUserCreation: setup.NoUser})
+	if len(setup.StorageClasses) > 0 {
+		l.addStorageClasses(setup.StorageClasses)
+	}
+	l.S3 = l.S3Client(l.Gateway)
+}
+
+// addStorageClasses changes the default placement, restarts the gateway, which
+// reads it at start, and requires that the zone has the classes.
+func (l *Lab) addStorageClasses(classes map[string]StorageClassSetup) {
 	l.T.Helper()
 	const placement = "default-placement"
 	t, ctx, gateway := l.T, l.Ctx, l.Gateway
-	admin := func(args ...string) []byte {
-		t.Helper()
-		return RGWAdmin(t, ctx, gateway, args...)
+	for _, name := range slices.Sorted(maps.Keys(classes)) {
+		class, verb := classes[name], "modify"
+		if class.Pool != "" {
+			verb = "add"
+			if _, err := l.Cluster.CreatePool(ctx, ceph.PoolConfig{Name: class.Pool, Application: "rgw"}); err != nil {
+				t.Fatal(err)
+			}
+			RGWAdmin(t, ctx, gateway, "zonegroup", "placement", "add", "--placement-id", placement, "--storage-class", name)
+		}
+		args := []string{"zone", "placement", verb, "--placement-id", placement, "--storage-class", name}
+		if class.Pool != "" {
+			args = append(args, "--data-pool", class.Pool)
+		}
+		if class.Compression != "" {
+			args = append(args, "--compression", class.Compression)
+		}
+		RGWAdmin(t, ctx, gateway, args...)
 	}
-	if _, err := l.Cluster.CreatePool(ctx, ceph.PoolConfig{Name: pool, Application: "rgw"}); err != nil {
-		t.Fatal(err)
-	}
-	// Admin runs in the gateway's own zone and zonegroup scope.
-	admin("zonegroup", "placement", "add", "--placement-id", placement, "--storage-class", "COLD")
-	admin("zone", "placement", "add", "--placement-id", placement, "--storage-class", "COLD", "--data-pool", pool)
-	if standardCompression != "" {
-		admin("zone", "placement", "modify", "--placement-id", placement, "--storage-class", "STANDARD", "--compression", standardCompression)
-	}
-
 	grace := 3 * time.Second
 	if err := gateway.Stop(ctx, &grace); err != nil {
 		t.Fatal(err)
@@ -73,10 +89,7 @@ func (l *Lab) AddColdPlacement(pool, standardCompression string) {
 	if err := gateway.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
-	l.S3 = l.S3Client(gateway)
-
-	var readBack struct {
-		Name       string `json:"name"`
+	var zone struct {
 		Placements []struct {
 			Key string `json:"key"`
 			Val struct {
@@ -87,30 +100,27 @@ func (l *Lab) AddColdPlacement(pool, standardCompression string) {
 			} `json:"val"`
 		} `json:"placement_pools"`
 	}
-	if err := json.Unmarshal(admin("zone", "get"), &readBack); err != nil {
+	if err := json.Unmarshal(RGWAdmin(t, ctx, gateway, "zone", "get"), &zone); err != nil {
 		t.Fatalf("zone get: %v", err)
 	}
-	for _, p := range readBack.Placements {
+	for _, p := range zone.Placements {
 		if p.Key != placement {
 			continue
 		}
-		standard, cold := p.Val.StorageClasses["STANDARD"], p.Val.StorageClasses["COLD"]
-		t.Logf("zone=%s placement=%s STANDARD=%+v COLD=%+v", readBack.Name, p.Key, standard, cold)
-		if standard.DataPool != "" && standard.DataPool != pool && standard.CompressionType == standardCompression && cold.DataPool == pool && cold.CompressionType == "" {
-			return
+		t.Logf("storage classes: %+v", p.Val.StorageClasses)
+		standard := p.Val.StorageClasses["STANDARD"]
+		if standard.DataPool == "" || standard.CompressionType != classes["STANDARD"].Compression {
+			t.Fatalf("STANDARD is %+v, want %+v", standard, classes["STANDARD"])
 		}
+		for name, want := range classes {
+			got := p.Val.StorageClasses[name]
+			if want.Pool != "" && (got.DataPool != want.Pool || got.DataPool == standard.DataPool || got.CompressionType != want.Compression) {
+				t.Fatalf("storage class %s is %+v, want %+v", name, got, want)
+			}
+		}
+		return
 	}
-	t.Fatalf("invalid placement for COLD pool %s and STANDARD compression %q", pool, standardCompression)
-}
-
-// TLSClient is S3Client for the HTTPS endpoint of a gateway that the experiment
-// started with a certificate of its own. It trusts only roots.
-func (l *Lab) TLSClient(g *rgw.Gateway, roots *x509.CertPool) S3Client {
-	l.T.Helper()
-	if roots == nil {
-		l.T.Fatal("no roots for the HTTPS endpoint")
-	}
-	return l.s3Client(g, roots)
+	t.Fatalf("the zone has no %s", placement)
 }
 
 // RGWSetVersioning changes versioning and checks the state returned by S3.

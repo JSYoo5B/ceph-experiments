@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -23,27 +24,57 @@ import (
 // fixture that Start creates.
 const SetupName = "setup.yaml"
 
-// Setup is a setup.yaml: what an experiment needs to run but a reader does not
-// need in order to understand the defect. Values that decide the result belong
-// in the test.
+// Setup is a setup.yaml: the clusters that an experiment needs and how they are
+// connected. Start creates exactly this. What the test does on it, and values
+// that decide the result, belong in the test. A condition that is part of the
+// topology is here, with a comment in the file that says what depends on it.
 type Setup struct {
 	// Timeout bounds the test without its cleanup. It is shorter than the
 	// timeout in experiment.json, which would skip the cleanup.
 	Timeout Duration `yaml:"timeout"`
-	// Clusters is the number of clusters, all like Cluster. The default is 1.
-	Clusters int          `yaml:"clusters"`
-	Cluster  ClusterSetup `yaml:"cluster"`
-	// Gateway starts an RGW gateway on the first cluster.
+	// Cluster is the cluster of an experiment that needs one. An experiment
+	// that needs several has Clusters by name instead.
+	Cluster  *ClusterSetup           `yaml:"cluster"`
+	Clusters map[string]ClusterSetup `yaml:"clusters"`
+	// Gateway starts an RGW gateway on Cluster.
 	Gateway *GatewaySetup `yaml:"gateway"`
+	// Multisite joins Clusters to an RGW realm.
+	Multisite *MultisiteSetup `yaml:"multisite"`
+	// RBDMirror replicates a pool between two of Clusters.
+	RBDMirror *RBDMirrorSetup `yaml:"rbd_mirror"`
 	// S3Client changes the HTTP client of Lab.S3Client.
 	S3Client S3ClientSetup `yaml:"s3_client"`
+}
+
+// MultisiteSetup describes one realm with a gateway per zone.
+type MultisiteSetup struct {
+	// Zonegroups lists the zones of each zonegroup, its master zone first. A
+	// zone has the name of the cluster that holds it.
+	Zonegroups map[string][]string `yaml:"zonegroups"`
+	// Master is the master zonegroup. Its master zone is the metadata master
+	// of the realm. Only a realm of several zonegroups names it.
+	Master string `yaml:"master"`
+}
+
+// RBDMirrorSetup describes snapshot mirroring of single images. Each receiving
+// cluster has one rbd-mirror daemon.
+type RBDMirrorSetup struct {
+	// Pool exists on both clusters.
+	Pool string `yaml:"pool"`
+	// From and To are the clusters that send and receive.
+	From string `yaml:"from"`
+	To   string `yaml:"to"`
+	// TwoWay adds the way back, which a failback needs.
+	TwoWay bool `yaml:"two_way"`
 }
 
 // ClusterSetup describes one cluster. What is left out has the default of
 // ceph-testcontainers-go.
 type ClusterSetup struct {
-	Mons int `yaml:"mons"`
-	OSDs int `yaml:"osds"`
+	// Image runs the cluster and its gateway instead of the image under test.
+	Image string `yaml:"image"`
+	Mons  int    `yaml:"mons"`
+	OSDs  int    `yaml:"osds"`
 	// Replicas and MinSize are the defaults of pools that name none.
 	Replicas int `yaml:"replicas"`
 	MinSize  int `yaml:"min_size"`
@@ -76,6 +107,15 @@ type GatewaySetup struct {
 	// NoUser leaves out the S3 user of the gateway, and with it the
 	// credentials of Lab.S3.
 	NoUser bool `yaml:"no_user"`
+	// StorageClasses changes the classes of the default placement.
+	StorageClasses map[string]StorageClassSetup `yaml:"storage_classes"`
+}
+
+// StorageClassSetup describes a storage class. STANDARD always exists, and
+// another class needs a pool of its own.
+type StorageClassSetup struct {
+	Pool        string `yaml:"pool"`
+	Compression string `yaml:"compression"`
 }
 
 // S3ClientSetup describes the HTTP client that sends S3 requests.
@@ -159,18 +199,115 @@ func refuseEmpty(node *yaml.Node) error {
 var setupName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]*$`)
 
 func (s Setup) validate() error {
-	c := s.Cluster
 	switch {
 	case s.Timeout == 0:
 		return errors.New("no timeout")
-	case s.Clusters < 0 || c.Mons < 0:
+	case (s.Cluster == nil) == (len(s.Clusters) == 0):
+		return errors.New("want either cluster or clusters")
+	case len(s.Clusters) == 1:
+		return errors.New("clusters names several clusters; a single one is cluster")
+	case s.Gateway != nil && s.Cluster == nil:
+		return errors.New("gateway needs cluster; multisite starts the gateways of several clusters")
+	case s.S3Client.NoTimeout && s.S3Client.Timeout != 0:
+		return errors.New("s3_client has a timeout and no_timeout")
+	}
+	if s.Cluster != nil {
+		if err := s.Cluster.validate(); err != nil {
+			return err
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(s.Clusters)) {
+		if !setupName.MatchString(name) {
+			return fmt.Errorf("cluster %q is malformed", name)
+		}
+		if err := s.Clusters[name].validate(); err != nil {
+			return fmt.Errorf("cluster %s: %w", name, err)
+		}
+	}
+	if s.Gateway != nil {
+		if err := s.Gateway.validate(); err != nil {
+			return err
+		}
+	}
+	if s.Multisite != nil {
+		if err := s.Multisite.validate(s.Clusters); err != nil {
+			return fmt.Errorf("multisite: %w", err)
+		}
+	}
+	if s.RBDMirror != nil {
+		if err := s.RBDMirror.validate(s.Clusters); err != nil {
+			return fmt.Errorf("rbd_mirror: %w", err)
+		}
+	}
+	return nil
+}
+
+func (g GatewaySetup) validate() error {
+	pools := map[string]bool{}
+	for _, name := range slices.Sorted(maps.Keys(g.StorageClasses)) {
+		class := g.StorageClasses[name]
+		switch {
+		case !setupName.MatchString(name):
+			return fmt.Errorf("storage class %q is malformed", name)
+		case (class.Pool == "") != (name == "STANDARD"):
+			return fmt.Errorf("storage class %s: every class except STANDARD names its pool", name)
+		case class.Pool != "" && (!setupName.MatchString(class.Pool) || pools[class.Pool]):
+			return fmt.Errorf("storage class %s: pool %q is malformed or repeated", name, class.Pool)
+		case !slices.Contains([]string{"", "zlib", "snappy", "zstd", "lz4"}, class.Compression):
+			return fmt.Errorf("storage class %s: unknown compression %q", name, class.Compression)
+		}
+		pools[class.Pool] = true
+	}
+	return nil
+}
+
+func (m MultisiteSetup) validate(clusters map[string]ClusterSetup) error {
+	seen := map[string]bool{}
+	for _, group := range slices.Sorted(maps.Keys(m.Zonegroups)) {
+		zones := m.Zonegroups[group]
+		if !setupName.MatchString(group) || len(zones) == 0 {
+			return fmt.Errorf("zonegroup %q is malformed or has no zone", group)
+		}
+		for _, zone := range zones {
+			if _, known := clusters[zone]; !known || seen[zone] {
+				return fmt.Errorf("zone %q is no cluster or repeated", zone)
+			}
+			seen[zone] = true
+		}
+	}
+	if len(seen) != len(clusters) {
+		return errors.New("want a zone on every cluster")
+	}
+	if _, known := m.Zonegroups[m.Master]; known != (len(m.Zonegroups) > 1) || !known && m.Master != "" {
+		return errors.New("a realm of several zonegroups, and no other, names one of them as master")
+	}
+	return nil
+}
+
+func (m RBDMirrorSetup) validate(clusters map[string]ClusterSetup) error {
+	if m.From == m.To {
+		return errors.New("from and to are the same cluster")
+	}
+	for _, name := range []string{m.From, m.To} {
+		cluster, known := clusters[name]
+		if !known {
+			return fmt.Errorf("%q is no cluster", name)
+		}
+		if !slices.ContainsFunc(cluster.Pools, func(p PoolSetup) bool { return p.Name == m.Pool && p.Application == "rbd" }) {
+			return fmt.Errorf("cluster %s has no RBD pool %q", name, m.Pool)
+		}
+	}
+	return nil
+}
+
+func (c ClusterSetup) validate() error {
+	switch {
+	case c.Mons < 0:
 		return errors.New("a count is negative")
 	case c.OSDs < 1:
 		return errors.New("a cluster needs an OSD")
 	case c.CephxKeyType != "" && c.CephxKeyType != string(ceph.CipherAES):
 		return fmt.Errorf("unknown cephx_key_type %q", c.CephxKeyType)
-	case s.S3Client.NoTimeout && s.S3Client.Timeout != 0:
-		return errors.New("s3_client has a timeout and no_timeout")
 	}
 	if err := validateReplicas(c.Replicas, c.MinSize, c.OSDs); err != nil {
 		return err

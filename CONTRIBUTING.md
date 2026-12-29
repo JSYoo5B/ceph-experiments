@@ -48,13 +48,14 @@ func TestMalformedScheduleRemoval(t *testing.T) {
 }
 ```
 
-- **Given**: `harness.Start` creates the fixture that `setup.yaml` describes,
-  from the image under test, and removes it when the test ends. If one component must stay on a fixed version, the manual names it and
-  says why. The preparation and the controls that must hold first follow in
+- **Given**: `harness.Start` creates the clusters and connections that
+  `setup.yaml` describes, from the image under test, and removes them when the
+  test ends. If one component must stay on a fixed version, the manual names it
+  and says why. The preparation and the controls that must hold first follow in
   short calls.
 - **When**: only the operation that causes the defect. Values that decide the
   result, such as sizes, offsets, flags and the order of steps, stay visible in
-  the code.
+  the code. The trigger is always code of the experiment, never a shared helper.
 - **Then**: one judgement, passed to `Report`.
 
 Long steps go into helpers named after what they establish, not into comments
@@ -87,12 +88,26 @@ compared.
 | `judge_test.go` | The judgement. A small one can stay in `native_test.go` |
 | `judge_cases_test.go` | The tests of the judgement without Docker |
 | `*.py` | Programs that run in a container, embedded with `go:embed`. A few lines can stay in the test |
-| `setup.yaml` | The fixture |
+| `setup.yaml` | The clusters and how they are connected |
 
 ### `setup.yaml`
 
-`setup.yaml` holds what the experiment needs to run but a reader does not need
-in order to understand the defect:
+`setup.yaml` is the topology: which clusters the experiment needs and how they
+are connected. Its reader should know what stands on each side before opening
+the test. `Start` creates exactly what it says and nothing else:
+
+```yaml
+timeout: 20m
+clusters:
+  source: {osds: 1}
+  destination: {osds: 1}
+# One zone per cluster. The source is the metadata master.
+multisite:
+  zonegroups:
+    us: [source, destination]
+```
+
+An experiment on one cluster has `cluster` instead of named `clusters`:
 
 ```yaml
 timeout: 15m
@@ -112,9 +127,20 @@ cluster:
 
 - `timeout` bounds the test without its cleanup and is shorter than the one in
   `experiment.json`.
-- `clusters` starts several equal clusters, `gateway` an RGW gateway, and
-  `s3_client` changes the S3 client. `internal/harness/setup.go` describes every
-  field.
+- `clusters` names each cluster after its role. The test refers to one as
+  `lab.On("source")`. Equal clusters can share a YAML anchor.
+- `multisite` joins the clusters to an RGW realm. A zone has the name of its
+  cluster, and `lab.Zone("source")` returns it with its gateway.
+- `rbd_mirror` mirrors a pool `from` one cluster `to` another, with `two_way`
+  also back. `lab.RBDMirror` has both sides.
+- `gateway` starts an RGW gateway on a single cluster, with its storage classes.
+- `s3_client` changes the S3 client. `internal/harness/setup.go` describes every
+  field. Add one when an experiment needs it, not in advance.
+- A value that decides the result belongs in the test. The exception is a
+  condition that is part of the topology, such as the compression of a storage
+  class. A comment in `setup.yaml` says what depends on it.
+- What the test itself starts, such as a mirror whose daemons are the subject,
+  is not in the file. A comment says so.
 - `ceph_options` holds the Ceph options of the clusters by section, with RGW
   options under `client.admin`. An option that is itself the trigger stays in
   the test.
@@ -185,13 +211,22 @@ history in it; results belong to `results.jsonl`.
 
 ## Shared helpers
 
-A helper that one experiment uses stays in its directory. When a second one
-needs it, move it to `internal/harness`, and remove one that nothing uses any
-more. `Lab` has the clusters, the client, the gateway and the calls that most
-experiments need.
+Write a helper in the experiment, also when another experiment has a similar
+one. A reader should find the given, when and then in one directory.
+
+Move a helper to `internal/harness` only if the flow of several tests would
+clearly be hard to follow without it, such as signing an S3 request or a
+multipart upload. That a second experiment could use it is not enough. Remove a
+helper that nothing uses any more.
+
+These never go there:
+
+- triggers, conditions, controls and other steps of a scenario
+- judgements about a Ceph component. If ceph-testcontainers-go lacks an
+  operation or an observation, improve it there.
 
 The `internal` packages of ceph-testcontainers-go cannot be imported: use its
-public API or port the part that is needed.
+public API or port the part that is needed into the experiment.
 
 ## References to Ceph
 

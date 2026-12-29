@@ -1,10 +1,13 @@
 timeout: 15m
-clusters: 2
-cluster:
-  osds: 1
-  replicas: 1
-  min_size: 1
-  pools:
-    - name: tc-rbd-unlink
-      application: rbd
-      pgs: 8
+clusters:
+  source: &site
+    osds: 1
+    replicas: 1
+    min_size: 1
+    pools:
+      - {name: tc-rbd-unlink, application: rbd, pgs: 8}
+  destination: *site
+rbd_mirror:
+  pool: tc-rbd-unlink
+  from: source
+  to: destination

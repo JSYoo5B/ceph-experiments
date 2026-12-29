@@ -22,13 +22,13 @@ Run the [boundary versions](experiment.json) from the repository root.
 ./experiment run rbd/mirror_unlink_trashed_snapshot
 ```
 
-Use Linux Docker with bridge networking and readable container logs.
-Two disposable single-OSD clusters, clients and one forward receiver
-use the selected Ceph image. The destination sets client
-`debug_rbd_mirror` to 10 and the source sets the mirror peer's
-`debug_rbd` to 15 before starting the link. These settings apply only
-to the disposable clusters. Cleanup removes the link and both sites.
-No traffic shaping is needed.
+Use Linux Docker with bridge networking and readable container logs. Two
+disposable single-OSD clusters, clients and one forward receiver use the
+selected Ceph image. The destination sets client `debug_rbd_mirror` to 10
+and the source sets the mirror peer's `debug_rbd` to 15. The link is already
+running then and gets both levels from the monitors, which must happen
+before S1 is unlinked. These settings apply only to the disposable clusters.
+Cleanup removes the link and both sites. No traffic shaping is needed.
 
 ### Trigger and controls
 

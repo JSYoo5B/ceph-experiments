@@ -62,7 +62,7 @@ func TestExecSeparatesStreams(t *testing.T) {
 			}
 		})
 	}
-	if _, got, err := RBDMirrorExec(t.Context(), execFake{stream: stream}, "rbd"); err != nil || string(got) != interleaved {
-		t.Errorf("RBDMirrorExec = %q, %v; want both streams interleaved", got, err)
+	if _, got, err := ExecCombined(t.Context(), execFake{stream: stream}, "rbd"); err != nil || string(got) != interleaved {
+		t.Errorf("ExecCombined = %q, %v; want both streams interleaved", got, err)
 	}
 }
