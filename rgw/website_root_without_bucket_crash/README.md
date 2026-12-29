@@ -14,7 +14,9 @@ has one. [v17.2.2](https://github.com/ceph/ceph/blob/v17.2.2/src/rgw/rgw_rest_s3
 returns `NoSuchBucket` in this case.
 
 Quincy is corrected in 17.2.2, and Reef has the check from its first release.
-[experiment.json](experiment.json) lists the comparison set.
+[experiment.json](experiment.json) lists the comparison set. It has 17.2.3 for
+Quincy, because the manager of 17.2.2 aborted in libcephsqlite before the
+experiment could begin.
 
 ## Procedure
 

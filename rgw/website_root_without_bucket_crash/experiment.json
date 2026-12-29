@@ -6,7 +6,7 @@
       "refs": [{"tracker": 56281}],
       "versions": {
         "17.2.1": "affected",
-        "17.2.2": "fixed",
+        "17.2.3": "fixed",
         "18.2.0": "fixed"
       },
       "unavailable": {
