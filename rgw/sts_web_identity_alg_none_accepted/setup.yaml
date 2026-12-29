@@ -1,0 +1,9 @@
+timeout: 10m
+cluster:
+  osds: 1
+  ceph_options:
+    client.admin:
+      # The STS API and the key that encrypts its session tokens.
+      rgw_s3_auth_use_sts: true
+      rgw_sts_key: abcdefghijklmnop
+gateway: {}
