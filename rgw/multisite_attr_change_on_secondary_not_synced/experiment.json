@@ -1,0 +1,18 @@
+{
+  "title": "Replication of changed attributes back to the first zone",
+  "timeout": "25m",
+  "defects": [
+    {
+      "refs": [{"tracker": 72950}],
+      "versions": {
+        "18.2.8": "affected",
+        "19.2.9": "affected",
+        "20.2.6": "affected",
+        "21.2.0": "fixed"
+      },
+      "unavailable": {
+        "before": "Reef has the defect from 18.2.0, and Quincy 17.2.8 does not replicate a change of the attributes in any direction (src/rgw/rgw_sal_rados.cc)."
+      }
+    }
+  ]
+}
