@@ -11,8 +11,8 @@ There are two kinds:
 | Defect | Which versions have this defect? It runs on a version from **before** the defect, an **affected** one and a **fixed** one. | `REPRODUCED` or `NOT_REPRODUCED`, compared with what the version must give |
 | Observation | How does this version behave? No version is wrong for behaving differently. | The observed behavior, compared with the recorded one |
 
-[EXPERIMENTS.md](EXPERIMENTS.md) lists them. This repository is a workbench, not
-a library. It has no releases and no stable API.
+`./experiment index` lists them. This repository is a workbench, not a library.
+It has no releases and no stable API.
 
 ## Layout
 

@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"errors"
-	"os"
 	"slices"
 	"testing"
 
@@ -106,22 +105,20 @@ func TestListSeparatesKinds(t *testing.T) {
 	}
 }
 
-// TestIndexIsCurrent requires EXPERIMENTS.md to match the manifests.
-func TestIndexIsCurrent(t *testing.T) {
-	const root = "../../"
-	cases, err := experiment.Open(root)
-	if err != nil {
+func TestIndexSeparatesKinds(t *testing.T) {
+	cases := testCases()
+	cases[0].Title, cases[1].Title = "First", "Second"
+	cases[0].Defects[0].Refs = append(cases[0].Defects[0].Refs, experiment.Ref{Tracker: 2, Relation: "backport"})
+	var out bytes.Buffer
+	if err := index(&out, cases); err != nil {
 		t.Fatal(err)
 	}
-	var want bytes.Buffer
-	if err := index(&want, cases); err != nil {
-		t.Fatal(err)
-	}
-	got, err := os.ReadFile(root + "EXPERIMENTS.md")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Equal(got, want.Bytes()) {
-		t.Error("EXPERIMENTS.md is out of date; run: ./experiment index > EXPERIMENTS.md")
+	const header = "| Experiment | Subject | Ceph Tracker |\n| --- | --- | --- |\n"
+	const want = "# Experiments\n\n## Defects\n\nEach decides which versions have a defect.\n\n" +
+		header + "| [`rbd/a`](rbd/a/) | First | 1 |\n\n" +
+		"## Observations\n\nEach records how versions behave, without a known defect.\n\n" +
+		header + "| [`rgw/b`](rgw/b/) | Second |  |\n"
+	if out.String() != want {
+		t.Errorf("got:\n%s", out.String())
 	}
 }
