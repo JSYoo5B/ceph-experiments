@@ -1,0 +1,11 @@
+timeout: 10m
+cluster:
+  osds: 1
+  ceph_options:
+    client.admin:
+      # Collect a deleted object after 5 seconds instead of two hours, and start
+      # a pass every 10 seconds instead of every hour.
+      rgw_gc_obj_min_wait: 5
+      rgw_gc_processor_period: 10
+# An HTTP listener and an S3 user.
+gateway: {}
