@@ -8,15 +8,18 @@ flag crashes radosgw (Ceph Tracker 75569).
 
 The permission check of the STS API loads the role. If there is none, the check
 fails and the role object stays unset. `rgw_process_authenticated` in
-`src/rgw/rgw_process.cc` overrides a failed check for an administrator and runs
-the operation. `STSService::assumeRole` in
-[v20.2.2 rgw_sts.cc](https://github.com/ceph/ceph/blob/v20.2.2/src/rgw/rgw_sts.cc)
+[v19.2.6 rgw_process.cc](https://github.com/ceph/ceph/blob/v19.2.6/src/rgw/rgw_process.cc)
+overrides every failed check for an administrator and runs the operation.
+`STSService::assumeRole` in
+[v19.2.6 rgw_sts.cc](https://github.com/ceph/ceph/blob/v19.2.6/src/rgw/rgw_sts.cc)
 then reads the role object without a test.
-[v20.2.3](https://github.com/ceph/ceph/blob/v20.2.3/src/rgw/rgw_sts.cc) loads
+[v19.2.7](https://github.com/ceph/ceph/blob/v19.2.7/src/rgw/rgw_sts.cc) loads
 the role there and returns the error.
 
-Quincy and Reef have no correction. Squid is corrected in 19.2.7, Tentacle in
-20.2.3, and Umbrella has the correction from 21.2.0.
+Quincy and Reef have no correction, and Squid is corrected in 19.2.7. Tentacle
+does not crash from 20.2.0, although its `assumeRole` has the same test only from
+20.2.3: [v20.2.0 rgw_process.cc](https://github.com/ceph/ceph/blob/v20.2.0/src/rgw/rgw_process.cc)
+overrides only a denied permission, and a missing role is another error.
 [experiment.json](experiment.json) lists the comparison set.
 
 ## Procedure
