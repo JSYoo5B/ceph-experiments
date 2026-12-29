@@ -47,9 +47,6 @@ func startZones(t *testing.T, lab *harness.Lab) map[string]*rgw.Gateway {
 	t.Helper()
 	reef := lab.Setup.Clusters["master"].Image
 	realm, err := multisite.Run(lab.Ctx, reef, multisite.WithTopologyConfig(multisite.TopologyConfig{
-		// The fixture compares what radosgw-admin prints about the realm in each zone, and
-		// this differs between releases. The gateways do not depend on it.
-		SetupImage: reef,
 		Zones: []multisite.ZoneConfig{
 			{Name: "master", Cluster: lab.On("master").Cluster},
 			{Name: "witness", Cluster: lab.On("witness").Cluster},

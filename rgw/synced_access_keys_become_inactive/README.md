@@ -22,8 +22,9 @@ correction from its first release.
 ./experiment run rgw/synced_access_keys_become_inactive
 ```
 
-Three clusters with one OSD and one zone each. The zones `master` and `witness` always run
-18.2.8, and `secondary` runs the version under test. It joins the realm last.
+Three clusters with one OSD and one zone each. All of them always run 18.2.8. Only the
+gateway of the zone `secondary` runs the version under test. This zone joins the realm
+last.
 
 1. The test creates a user in `master` and waits until the other zones have it.
 2. As controls, a request with the key of this user must succeed in `master` and in
@@ -38,4 +39,5 @@ Three clusters with one OSD and one zone each. The zones `master` and `witness` 
 
 ## Not covered
 
-A Quincy master, and keys that were stored as inactive before an upgrade to 19.2.1.
+A Quincy master, a zone whose cluster runs the version under test too, and keys that were
+stored as inactive before an upgrade to 19.2.1.
