@@ -3,7 +3,7 @@ module github.com/JSYoo5B/ceph-experiments
 go 1.26.0
 
 require (
-	github.com/JSYoo5B/ceph-testcontainers-go v1.4.0
+	github.com/JSYoo5B/ceph-testcontainers-go v1.4.1
 	github.com/moby/moby/api v1.57.1
 	github.com/testcontainers/testcontainers-go v0.45.0
 	go.yaml.in/yaml/v3 v3.0.6
