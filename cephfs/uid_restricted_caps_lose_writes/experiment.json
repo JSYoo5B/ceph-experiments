@@ -1,0 +1,18 @@
+{
+  "title": "Writes with MDS capabilities for one user ID",
+  "timeout": "15m",
+  "defects": [
+    {
+      "refs": [{"tracker": 57154}],
+      "versions": {
+        "17.2.8": "affected",
+        "18.2.2": "affected",
+        "18.2.4": "fixed",
+        "19.2.0": "fixed"
+      },
+      "unavailable": {
+        "before": "Quincy has the defect from 17.2.0 (src/mds/Locker.cc), and ceph-testcontainers-go supports no older release."
+      }
+    }
+  ]
+}
