@@ -30,7 +30,7 @@ const usage = `usage:
 
 NAME is an experiment as <service>/<case>. The filters narrow the selection:
   -kind defect|observation
-  -service cephfs|mgr|mon|rbd|rgw
+  -service cephfs|mgr|mon|osd|rbd|rgw
   -tracker NUMBER                          a Ceph tracker number
   -version VERSION                         a Ceph version, such as 20.2.6
   -status before|affected|fixed            what the version is to a defect
