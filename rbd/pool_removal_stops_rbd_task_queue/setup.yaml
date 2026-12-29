@@ -1,0 +1,13 @@
+timeout: 12m
+cluster:
+  osds: 1
+  replicas: 1
+  min_size: 1
+  pools:
+    - name: kept
+      application: rbd
+      pgs: 8
+    # The test deletes it.
+    - name: deleted
+      application: rbd
+      pgs: 8
