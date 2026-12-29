@@ -162,8 +162,6 @@ requires that the running cluster has the values.
   decide every defect.
 - An observation lists its versions in `observe` instead of `defects`. Its
   `refs` are optional.
-- After changing a title, a tracker number or the kind, run
-  `./experiment index > EXPERIMENTS.md`.
 
 ### `results.jsonl`
 
