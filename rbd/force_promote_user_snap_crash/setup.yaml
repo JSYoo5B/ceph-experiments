@@ -1,0 +1,16 @@
+timeout: 15m
+clusters:
+  source: &site
+    osds: 1
+    replicas: 1
+    min_size: 1
+    pools:
+      - {name: tc-rbd, application: rbd, pgs: 8}
+      # The images have their data here. The source can then stop to read data while the
+      # snapshots of its images are still available.
+      - {name: tc-data, application: rbd, pgs: 8}
+  destination: *site
+rbd_mirror:
+  pool: tc-rbd
+  from: source
+  to: destination
