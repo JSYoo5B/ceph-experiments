@@ -15,7 +15,14 @@ bytes returns the header of the encryption.
 [v17.2.8](https://github.com/ceph/ceph/blob/v17.2.8/src/librbd/migration/ImageDispatch.cc)
 decrypts the data there.
 
-Quincy is corrected in 17.2.8, Reef in 18.2.5 and Squid in 19.2.1. [experiment.json](experiment.json) lists the comparison set.
+Quincy is corrected in 17.2.8, Reef in 18.2.5 and Squid in 19.2.1.
+[experiment.json](experiment.json) lists the comparison set.
+
+Reef 18.2.4 and Squid 19.2.0 are not in the set, because the client cannot read there. It
+ends with a division by zero when it loads the encryption of the new image. These releases
+also load it for the source, and `LoadRequest` in
+[v18.2.4 LoadRequest.cc](https://github.com/ceph/ceph/blob/v18.2.4/src/librbd/crypto/luks/LoadRequest.cc)
+divides by the stripe period, which is zero for a source that is a file.
 
 ## Procedure
 
@@ -43,4 +50,5 @@ file into a new image with `import-only`.
 
 ## Not covered
 
-The format LUKS2, other sources than a raw file, and writes during the migration.
+The abort of the client on Reef 18.2.4 and Squid 19.2.0, the format LUKS2, other sources
+than a raw file, and writes during the migration.
