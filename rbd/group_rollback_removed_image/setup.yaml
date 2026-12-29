@@ -1,0 +1,9 @@
+timeout: 10m
+cluster:
+  osds: 1
+  pools:
+    - name: tc-group
+      application: rbd
+      pgs: 8
+      replicas: 1
+      min_size: 1
