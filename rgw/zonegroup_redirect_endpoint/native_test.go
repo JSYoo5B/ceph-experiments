@@ -13,10 +13,8 @@ import (
 )
 
 const (
-	// The two zonegroups, each with one zone on its own cluster. The first
-	// is the master zonegroup of the realm.
-	firstGroup, firstZone   = "us", "a"
-	secondGroup, secondZone = "eu", "b"
+	// The zonegroups of setup.yaml.
+	firstGroup, secondGroup = "us", "eu"
 	redirectKey             = "object"
 	absentBucket            = "tc-redirect-absent"
 )
@@ -64,19 +62,8 @@ type ownedBucket struct {
 
 func newRedirectCase(t *testing.T, lab *harness.Lab) *redirectCase {
 	t.Helper()
-	realm := lab.StartRealm(multisite.WithTopologyConfig(multisite.TopologyConfig{
-		MasterZonegroup: firstGroup,
-		Zonegroups: []multisite.ZonegroupConfig{
-			{Name: firstGroup, Zones: []multisite.ZoneConfig{{Name: firstZone, Cluster: lab.Sites[0].Cluster}}},
-			{Name: secondGroup, Zones: []multisite.ZoneConfig{{Name: secondZone, Cluster: lab.Sites[1].Cluster}}},
-		},
-	}))
-	zones := realm.Zones()
-	if len(zones) != 2 || zones[0].Name != firstZone || zones[0].Zonegroup != firstGroup || zones[1].Name != secondZone || zones[1].Zonegroup != secondGroup {
-		t.Fatalf("unavailable prerequisite: zones %+v", zones)
-	}
-	c := &redirectCase{t: t, ctx: lab.Ctx, realm: realm, clients: map[string]harness.S3Client{}}
-	for _, zone := range zones {
+	c := &redirectCase{t: t, ctx: lab.Ctx, realm: lab.Realm, clients: map[string]harness.S3Client{}}
+	for _, zone := range lab.Realm.Zones() {
 		client := lab.S3Client(zone.Gateway)
 		client.HTTP.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 		c.clients[zone.Zonegroup] = client

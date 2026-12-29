@@ -3,6 +3,7 @@ package sync_policy_translation_test
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	_ "embed"
 	"encoding/json"
 	"encoding/xml"
@@ -35,14 +36,12 @@ type syncFixture struct {
 	bucketBody []byte
 }
 
-// newSyncFixture starts the realm on the clusters of setup.yaml, gives both
-// zones the tiered placement, permits the flow from source to destination and
-// creates the users with their clients.
+// newSyncFixture gives both zones of setup.yaml the tiered placement, permits
+// the flow from source to destination and creates the users with their clients.
 func newSyncFixture(lab *harness.Lab) *syncFixture {
 	t, ctx := lab.T, lab.Ctx
 	t.Helper()
-	source, destination := lab.Sites[0], lab.Sites[1]
-	link := lab.StartRealm(multisite.WithConfig(multisite.Config{Source: source.Cluster, Destination: destination.Cluster, Realm: "tc-sync-translation", SourceZone: "source", DestinationZone: "destination"}))
+	source, destination, link := lab.On("source"), lab.On("destination"), lab.Realm
 	// The gateways have created pools of their own.
 	lab.WaitClean(source)
 	lab.WaitClean(destination)
@@ -270,7 +269,7 @@ func RGWPlacementPoolPayload(t *testing.T, ctx context.Context, control testcont
 	t.Helper()
 	probeCtx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
-	expectedHash := harness.S3Hash(payload)
+	expectedHash := fmt.Sprintf("%x", sha256.Sum256(payload))
 	data := []byte(harness.ExecOutput(t, probeCtx, control, "python3", "-c", poolPayload, pool, strconv.Itoa(len(payload)), expectedHash))
 	var proof struct {
 		Pool, Object, SHA256 string

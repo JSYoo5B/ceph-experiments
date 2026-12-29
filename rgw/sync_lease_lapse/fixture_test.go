@@ -40,7 +40,6 @@ type leaseLapse struct {
 	ctx     context.Context
 	lab     *harness.Lab
 	fixture *multisite.Fixture
-	zones   []multisite.Zone
 	// pids are the gateway processes before the first round.
 	pids map[string]int
 
@@ -81,15 +80,11 @@ func (s leaseLapseSeen) String() string {
 	return fmt.Sprintf("objects not served %v; shards behind %+v; error %q", s.Missing, s.Behind, s.Err)
 }
 
-// newLeaseLapse starts the realm, waits until zone b serves the seeds and
-// leaves zone a's data log as the only way for b to learn of a write.
+// newLeaseLapse waits until zone b serves the seeds and leaves zone a's data log
+// as the only way for b to learn of a write.
 func newLeaseLapse(t *testing.T, lab *harness.Lab) *leaseLapse {
 	t.Helper()
-	fixture := lab.StartRealm(multisite.WithTopologyConfig(multisite.TopologyConfig{
-		Zonegroup: "us", MetadataMaster: "a",
-		Zones: []multisite.ZoneConfig{{Name: "a", Cluster: lab.Sites[0].Cluster}, {Name: "b", Cluster: lab.Sites[1].Cluster}},
-	}))
-	l := &leaseLapse{t: t, ctx: lab.Ctx, lab: lab, fixture: fixture, paused: map[string]bool{}}
+	l := &leaseLapse{t: t, ctx: lab.Ctx, lab: lab, fixture: lab.Realm, paused: map[string]bool{}}
 	// This runs before the realm is terminated: a paused gateway cannot be
 	// stopped in an orderly way.
 	t.Cleanup(func() {
@@ -101,11 +96,7 @@ func newLeaseLapse(t *testing.T, lab *harness.Lab) *leaseLapse {
 			}
 		}
 	})
-	l.zones = fixture.Zones()
-	if len(l.zones) != 2 || l.zones[0].Name != "a" || l.zones[1].Name != "b" {
-		t.Fatal("expected zones a and b in order")
-	}
-	l.a, l.b = lab.S3Client(l.zones[0].Gateway), lab.S3Client(l.zones[1].Gateway)
+	l.a, l.b = lab.S3Client(lab.Zone("a").Gateway), lab.S3Client(lab.Zone("b").Gateway)
 	l.seed()
 	l.traceSync()
 	l.stopNotifications()
@@ -124,9 +115,9 @@ func (l *leaseLapse) seed() {
 		// Objects written before every zone has the bucket's metadata can
 		// be lost by the data sync of a new bucket; wait for the metadata.
 		harness.S3Require(l.t, harness.S3Do(l.t, l.ctx, l.a, "s3", http.MethodPut, bucket, nil, nil), http.StatusOK)
-		for _, zone := range l.zones {
-			if _, err := l.fixture.WaitSyncReady(l.ctx, zone.Name); err != nil {
-				l.t.Fatalf("metadata of %s in zone %s: %v", bucket, zone.Name, err)
+		for _, zone := range []string{"a", "b"} {
+			if _, err := l.fixture.WaitSyncReady(l.ctx, zone); err != nil {
+				l.t.Fatalf("metadata of %s in zone %s: %v", bucket, zone, err)
 			}
 		}
 		harness.S3Require(l.t, harness.S3Do(l.t, l.ctx, l.a, "s3", http.MethodPut, bucket+"/seed", seed, nil), http.StatusOK)
@@ -147,7 +138,7 @@ func (l *leaseLapse) seed() {
 // traceSync makes zone b's gateway log each data sync shard's passes.
 func (l *leaseLapse) traceSync() {
 	l.t.Helper()
-	if out, err := l.gatewayExec(1, `for s in /var/run/ceph/*.asok; do ceph --admin-daemon "$s" config set debug_rgw_sync 20/20 >/dev/null && ceph --admin-daemon "$s" config get debug_rgw_sync; done`); err != nil || !strings.Contains(out, "20/20") {
+	if out, err := l.gatewayExec("b", `for s in /var/run/ceph/*.asok; do ceph --admin-daemon "$s" config set debug_rgw_sync 20/20 >/dev/null && ceph --admin-daemon "$s" config get debug_rgw_sync; done`); err != nil || !strings.Contains(out, "20/20") {
 		l.t.Fatalf("debug_rgw_sync of zone b's gateway: %s, %v", out, err)
 	}
 }
@@ -158,14 +149,14 @@ func (l *leaseLapse) traceSync() {
 // position, which would hide an entry that the position passed.
 func (l *leaseLapse) stopNotifications() {
 	l.t.Helper()
-	if out, err := l.gatewayExec(0, `for s in /var/run/ceph/*.asok; do ceph --admin-daemon "$s" config set rgw_data_notify_interval_msec 0 >/dev/null && ceph --admin-daemon "$s" config get rgw_data_notify_interval_msec; done`); err != nil || !strings.Contains(out, `"0"`) {
+	if out, err := l.gatewayExec("a", `for s in /var/run/ceph/*.asok; do ceph --admin-daemon "$s" config set rgw_data_notify_interval_msec 0 >/dev/null && ceph --admin-daemon "$s" config get rgw_data_notify_interval_msec; done`); err != nil || !strings.Contains(out, `"0"`) {
 		l.t.Fatalf("rgw_data_notify_interval_msec of zone a's gateway: %s, %v", out, err)
 	}
 }
 
 // gatewayExec runs a shell script in a zone's gateway container.
-func (l *leaseLapse) gatewayExec(zone int, script string) (string, error) {
-	code, reader, err := l.zones[zone].Gateway.Exec(l.ctx, []string{"sh", "-c", script}, tcexec.Multiplexed())
+func (l *leaseLapse) gatewayExec(zone, script string) (string, error) {
+	code, reader, err := l.gateway(zone).Exec(l.ctx, []string{"sh", "-c", script}, tcexec.Multiplexed())
 	if err != nil {
 		return "", err
 	}
@@ -233,7 +224,7 @@ func (l *leaseLapse) settle(ctx context.Context, name string, wantPaused bool, r
 }
 
 func (l *leaseLapse) gateway(name string) testcontainers.Container {
-	return l.zones[slices.IndexFunc(l.zones, func(zone multisite.Zone) bool { return zone.Name == name })].Gateway
+	return l.lab.Zone(name).Gateway
 }
 
 func (l *leaseLapse) wait(d time.Duration) {
@@ -505,7 +496,7 @@ func sampleWindow(start, finish, deadline time.Time, done bool) (ready, expired 
 func (l *leaseLapse) gatewayPIDs() map[string]int {
 	l.t.Helper()
 	pids := map[string]int{}
-	for _, zone := range l.zones {
+	for _, zone := range l.fixture.Zones() {
 		state, err := zone.Gateway.State(l.ctx)
 		if err != nil || !state.Running || state.Paused {
 			l.t.Fatalf("gateway of zone %s: %+v, %v", zone.Name, state, err)

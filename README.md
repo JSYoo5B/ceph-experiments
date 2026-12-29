@@ -18,11 +18,11 @@ It has no releases and no stable API.
 
 | Path | Contents |
 | --- | --- |
-| `<service>/<case>/` | One experiment: its manual (`README.md`), its defects or observed versions with their tracker numbers (`experiment.json`), its recorded runs (`results.jsonl`), its fixture (`setup.yaml`) and its test |
+| `<service>/<case>/` | One experiment: its manual (`README.md`), its defects or observed versions with their tracker numbers (`experiment.json`), its recorded runs (`results.jsonl`), its clusters and their connections (`setup.yaml`) and its test |
 | `experiment` | The script that finds, runs and records experiments. It runs `cmd/experiment` with `go run`, so there is nothing to build or install |
 | `cmd/experiment` | Its source |
 | `internal/experiment` | The contract between a test and the runner: image selection, result lines, `experiment.json` and its index |
-| `internal/harness` | Starts the fixture of an experiment, and the helpers that several experiments share |
+| `internal/harness` | Starts what `setup.yaml` describes, and the few helpers that keep the tests readable |
 
 The test function of an experiment (`native_test.go`) states the experiment:
 **given** this cluster, **when** this happens, **then** the version shows the

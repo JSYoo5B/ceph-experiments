@@ -1,4 +1,6 @@
 timeout: 20m
-clusters: 2
-cluster:
-  osds: 1
+# The test creates the filesystems, because Pacific needs other steps, and
+# starts the mirror from source to destination with the daemons it is about.
+clusters:
+  source: {osds: 1}
+  destination: {osds: 1}

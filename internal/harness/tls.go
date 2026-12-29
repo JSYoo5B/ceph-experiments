@@ -3,110 +3,61 @@ package harness
 import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
-	"crypto/md5"
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
-	"encoding/base64"
 	"encoding/pem"
 	"math/big"
 	"net"
-	"net/http"
 	"testing"
 	"time"
 
 	"github.com/JSYoo5B/ceph-testcontainers-go/rgw"
 )
 
-// TLSAuthority is a private CA that issues gateway certificates.
-type TLSAuthority struct {
-	key         *ecdsa.PrivateKey
-	certificate *x509.Certificate
-	// PEM is the CA certificate, Roots the pool that trusts only it.
-	PEM   []byte
-	Roots *x509.CertPool
-}
-
-func NewTLSAuthority(t *testing.T) *TLSAuthority {
-	t.Helper()
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	now := time.Now()
-	template := &x509.Certificate{SerialNumber: tlsSerial(t), Subject: pkix.Name{CommonName: "Testcontainers fixture CA"}, NotBefore: now.Add(-time.Minute), NotAfter: now.Add(time.Hour), IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign | x509.KeyUsageDigitalSignature}
-	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	certificate, err := x509.ParseCertificate(der)
-	if err != nil {
-		t.Fatal(err)
-	}
-	authority := &TLSAuthority{key: key, certificate: certificate, PEM: pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), Roots: x509.NewCertPool()}
-	authority.Roots.AddCert(certificate)
-	return authority
-}
-
-// TLSCertificate returns a gateway certificate of a new CA and the pool
-// that trusts that CA only.
+// TLSCertificate returns a gateway certificate for localhost, 127.0.0.1 and
+// ::1, issued by a new private CA, and the pool that trusts only that CA.
 func TLSCertificate(t *testing.T) (*rgw.TLSConfig, *x509.CertPool) {
 	t.Helper()
-	authority := NewTLSAuthority(t)
-	return authority.Issue(t), authority.Roots
-}
-
-// Issue returns a new leaf certificate for localhost, 127.0.0.1 and ::1 with
-// its own key, followed by the CA certificate in the chain.
-func (a *TLSAuthority) Issue(t *testing.T) *rgw.TLSConfig {
-	t.Helper()
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
 	now := time.Now()
-	leaf := &x509.Certificate{SerialNumber: tlsSerial(t), Subject: pkix.Name{CommonName: "localhost"}, DNSNames: []string{"localhost"}, IPAddresses: []net.IP{net.ParseIP("127.0.0.1"), net.ParseIP("::1")}, NotBefore: now.Add(-time.Minute), NotAfter: now.Add(time.Hour), BasicConstraintsValid: true, KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
-	der, err := x509.CreateCertificate(rand.Reader, leaf, a.certificate, &key.PublicKey, a.key)
+	issue := func(template, parent *x509.Certificate, signer *ecdsa.PrivateKey) (*x509.Certificate, *ecdsa.PrivateKey) {
+		t.Helper()
+		key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if signer == nil {
+			parent, signer = template, key
+		}
+		serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 62))
+		if err != nil {
+			t.Fatal(err)
+		}
+		template.SerialNumber, template.BasicConstraintsValid = serial, true
+		template.NotBefore, template.NotAfter = now.Add(-time.Minute), now.Add(time.Hour)
+		der, err := x509.CreateCertificate(rand.Reader, template, parent, &key.PublicKey, signer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		certificate, err := x509.ParseCertificate(der)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return certificate, key
+	}
+	ca, caKey := issue(&x509.Certificate{Subject: pkix.Name{CommonName: "Testcontainers fixture CA"}, IsCA: true, KeyUsage: x509.KeyUsageCertSign | x509.KeyUsageDigitalSignature}, nil, nil)
+	leaf, leafKey := issue(&x509.Certificate{Subject: pkix.Name{CommonName: "localhost"}, DNSNames: []string{"localhost"}, IPAddresses: []net.IP{net.ParseIP("127.0.0.1"), net.ParseIP("::1")}, KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}, ca, caKey)
+	private, err := x509.MarshalPKCS8PrivateKey(leafKey)
 	if err != nil {
 		t.Fatal(err)
 	}
-	private, err := x509.MarshalPKCS8PrivateKey(key)
-	if err != nil {
-		t.Fatal(err)
+	encode := func(kind string, der []byte) []byte {
+		return pem.EncodeToMemory(&pem.Block{Type: kind, Bytes: der})
 	}
-	chain := append(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), a.PEM...)
-	return &rgw.TLSConfig{CertificatePEM: chain, PrivateKeyPEM: pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: private})}
-}
-
-func tlsSerial(t *testing.T) *big.Int {
-	t.Helper()
-	serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 62))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return serial
-}
-
-// SSECKey is a customer key of the test. Only its headers leave the test;
-// nothing logs them.
-type SSECKey struct{ raw []byte }
-
-func NewSSECKey(t *testing.T) SSECKey {
-	t.Helper()
-	k := SSECKey{raw: make([]byte, 32)}
-	if _, err := rand.Read(k.raw); err != nil {
-		t.Fatal(err)
-	}
-	return k
-}
-
-// Headers returns the SSE-C request headers with key k; copy-source
-// variants are not needed by the case.
-func (k SSECKey) Headers() http.Header {
-	digest := md5.Sum(k.raw)
-	h := http.Header{}
-	h.Set("X-Amz-Server-Side-Encryption-Customer-Algorithm", "AES256")
-	h.Set("X-Amz-Server-Side-Encryption-Customer-Key", base64.StdEncoding.EncodeToString(k.raw))
-	h.Set("X-Amz-Server-Side-Encryption-Customer-Key-Md5", base64.StdEncoding.EncodeToString(digest[:]))
-	return h
+	roots := x509.NewCertPool()
+	roots.AddCert(ca)
+	return &rgw.TLSConfig{
+		CertificatePEM: append(encode("CERTIFICATE", leaf.Raw), encode("CERTIFICATE", ca.Raw)...),
+		PrivateKeyPEM:  encode("PRIVATE KEY", private),
+	}, roots
 }

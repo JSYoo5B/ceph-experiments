@@ -33,5 +33,3 @@ cluster:
       # low-speed limit aborts it, 5 minutes by default. Bound it so that the cut of
       # the KMS network fails within the timeout of the S3 client.
       rgw_curl_low_speed_time: 5
-s3_client:
-  timeout: 60s

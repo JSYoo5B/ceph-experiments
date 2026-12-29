@@ -102,7 +102,7 @@ func (l *leaseLapse) requireNoSyncErrors() {
 // markers again, and observes for up to five minutes whether zone b catches up.
 func (l *leaseLapse) restartDestination(round *leaseLapseRound) *lapseRecovery {
 	l.t.Helper()
-	gateway := l.zones[1].Gateway
+	gateway := l.lab.Zone("b").Gateway
 	if err := gateway.Stop(l.ctx, nil); err != nil {
 		l.t.Fatalf("stop zone b's gateway: %v", err)
 	}

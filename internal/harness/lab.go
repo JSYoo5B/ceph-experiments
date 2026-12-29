@@ -7,9 +7,11 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -32,14 +34,19 @@ type Lab struct {
 	// Image is the image under test.
 	Image string
 	Setup Setup
-	// Site is the first of Sites.
+	// Site is the cluster of a setup.yaml with one. On returns the clusters of
+	// one that names several.
 	Site
-	Sites []Site
 	// Gateway and S3, a client with its user's credentials, exist if setup.yaml
 	// has a gateway.
 	Gateway *rgw.Gateway
 	S3      S3Client
+	// Realm exists if setup.yaml has multisite. Zone returns its zones.
+	Realm *multisite.Fixture
+	// RBDMirror exists if setup.yaml has rbd_mirror.
+	RBDMirror RBDMirrorPair
 
+	sites           map[string]Site
 	roots           *x509.CertPool
 	defect, variant string
 }
@@ -50,21 +57,14 @@ type Site struct {
 	Client  testcontainers.Container
 	// FS is the first filesystem of the cluster, if it has any.
 	FS *cephfs.Filesystem
+
+	options CephOptions
 }
 
 // Option changes what Start creates.
 type Option func(*startConfig)
 
-type startConfig struct {
-	clusterImage, network string
-	before                func(*testing.T, context.Context, string)
-}
-
-// ClustersFrom runs the clusters and the gateway of setup.yaml from image
-// instead of the image under test.
-func ClustersFrom(image string) Option {
-	return func(c *startConfig) { c.clusterImage = image }
-}
+type startConfig struct{ network string }
 
 // OnNetwork selects the "bridge" or the "host" network, which also names the
 // variant that Report prints.
@@ -72,16 +72,10 @@ func OnNetwork(network string) Option {
 	return func(c *startConfig) { c.network = network }
 }
 
-// AfterCheck runs check before the clusters start, with the image under test.
-// The timeout of setup.yaml covers it.
-func AfterCheck(check func(t *testing.T, ctx context.Context, image string)) Option {
-	return func(c *startConfig) { c.before = check }
-}
-
 // Start creates the fixture that the experiment's directory describes and
-// waits until it is usable: every PG is clean, every filesystem is ready and
-// every Ceph option of setup.yaml is in effect. Everything is removed when t ends.
-// Without an image to test it skips t.
+// waits until it is usable: every PG is clean, every filesystem is ready, every
+// Ceph option of setup.yaml is in effect and the clusters are connected.
+// Everything is removed when t ends. Without an image to test it skips t.
 func Start(t *testing.T, opts ...Option) *Lab {
 	t.Helper()
 	image := experiment.Image(t)
@@ -89,57 +83,68 @@ func Start(t *testing.T, opts ...Option) *Lab {
 	if err != nil {
 		t.Fatal(err)
 	}
-	config := startConfig{clusterImage: image}
+	var config startConfig
 	for _, opt := range opts {
 		opt(&config)
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), time.Duration(setup.Timeout))
 	t.Cleanup(cancel)
-	l := &Lab{T: t, Ctx: ctx, Image: image, Setup: setup, variant: config.network}
+	l := &Lab{T: t, Ctx: ctx, Image: image, Setup: setup, variant: config.network, sites: map[string]Site{}}
 	t.Logf("image: %s", image)
-	if config.before != nil {
-		config.before(t, ctx, image)
+	if setup.Cluster != nil {
+		l.Site = l.startSite(*setup.Cluster, config.network)
 	}
-	for range max(1, setup.Clusters) {
-		l.Sites = append(l.Sites, l.startSite(config))
+	for _, name := range slices.Sorted(maps.Keys(setup.Clusters)) {
+		t.Logf("cluster %s:", name)
+		l.sites[name] = l.startSite(setup.Clusters[name], config.network)
 	}
-	l.Site = l.Sites[0]
-	if g := setup.Gateway; g != nil {
-		var material *rgw.TLSConfig
-		if g.TLS {
-			material, l.roots = TLSCertificate(t)
-		}
-		l.Gateway = l.StartGateway(rgw.Config{TLS: material, SkipUserCreation: g.NoUser})
-		l.S3 = l.S3Client(l.Gateway)
+	if setup.Gateway != nil {
+		l.startSetupGateway(*setup.Gateway)
+	}
+	if setup.Multisite != nil {
+		l.startRealm(*setup.Multisite)
+	}
+	if setup.RBDMirror != nil {
+		l.startRBDMirror(*setup.RBDMirror)
 	}
 	return l
 }
 
-func (l *Lab) startSite(config startConfig) Site {
+// On returns the cluster that setup.yaml calls name.
+func (l *Lab) On(name string) Site {
 	l.T.Helper()
-	opts := l.Setup.Cluster.options()
-	if options := l.Setup.Cluster.CephOptions; len(options) > 0 {
+	site, ok := l.sites[name]
+	if !ok {
+		l.T.Fatalf("%s has no cluster %q", SetupName, name)
+	}
+	return site
+}
+
+func (l *Lab) startSite(setup ClusterSetup, network string) Site {
+	l.T.Helper()
+	opts := setup.options()
+	if options := setup.CephOptions; len(options) > 0 {
 		path := filepath.Join(l.T.TempDir(), "ceph.conf")
 		if err := os.WriteFile(path, options.file(), 0o600); err != nil {
 			l.T.Fatal(err)
 		}
 		opts = append(opts, ceph.WithConfigFile(path))
 	}
-	switch config.network {
+	switch network {
 	case "", "bridge":
 	case "host":
 		opts = append(opts, ceph.WithHostNetwork())
 	default:
-		l.T.Fatalf("unknown network %q", config.network)
+		l.T.Fatalf("unknown network %q", network)
 	}
-	cluster, client := newSingleImageCluster(l.T, l.Ctx, config.clusterImage, opts...)
-	s := Site{Cluster: cluster, Client: client}
-	l.requireOptions(client, func(CephOption) bool { return true })
+	cluster, client := newSingleImageCluster(l.T, l.Ctx, cmp.Or(setup.Image, l.Image), opts...)
+	s := Site{Cluster: cluster, Client: client, options: setup.CephOptions}
+	l.requireOptions(client, s.options, func(CephOption) bool { return true })
 	for _, fs := range cephfs.Filesystems(cluster) {
 		if err := fs.WaitReady(l.Ctx); err != nil {
 			l.T.Fatal(err)
 		}
-		if fs.FilesystemName == l.Setup.Cluster.Filesystems[0] {
+		if fs.FilesystemName == setup.Filesystems[0] {
 			s.FS = fs
 		}
 	}
@@ -151,11 +156,11 @@ func (l *Lab) startSite(config startConfig) Site {
 	return s
 }
 
-// requireOptions requires that Ceph in ctr knows the selected options of
-// setup.yaml and reads their values.
-func (l *Lab) requireOptions(ctr testcontainers.Container, selected func(CephOption) bool) {
+// requireOptions requires that Ceph in ctr knows the selected ones of options
+// and reads their values.
+func (l *Lab) requireOptions(ctr testcontainers.Container, options CephOptions, selected func(CephOption) bool) {
 	l.T.Helper()
-	for _, o := range l.Setup.Cluster.CephOptions {
+	for _, o := range options {
 		if !selected(o) {
 			continue
 		}
@@ -184,49 +189,17 @@ func (l *Lab) WaitClean(s Site) {
 	}
 }
 
-// StartGateway starts a gateway on the first cluster from the cluster's image,
-// unless opts select another one.
+// StartGateway starts another gateway on the cluster, from the image of the
+// cluster unless opts select another one.
 func (l *Lab) StartGateway(config rgw.Config, opts ...testcontainers.ContainerCustomizer) *rgw.Gateway {
 	l.T.Helper()
 	gateway, err := rgw.Start(l.Ctx, l.Cluster, config, opts...)
 	if err != nil {
 		l.T.Fatal(err)
 	}
-	l.requireOptions(gateway, func(o CephOption) bool { return o.entity() == "client.admin" })
+	l.requireOptions(gateway, l.options, func(o CephOption) bool { return o.entity() == "client.admin" })
 	l.T.Logf("gateway %s: %s", gateway.DaemonName, l.ExecIn(gateway, "radosgw", "--version"))
 	return gateway
-}
-
-// StartRealm starts the multisite realm that config describes, with gateways
-// from the image under test, and terminates it before the clusters. A failed
-// test first logs the sync status of every zone.
-func (l *Lab) StartRealm(config testcontainers.ContainerCustomizer) *multisite.Fixture {
-	l.T.Helper()
-	realm, err := multisite.Run(l.Ctx, l.Image, config)
-	if realm != nil {
-		l.T.Cleanup(func() {
-			if l.T.Failed() {
-				for _, zone := range realm.Zones() {
-					ctx, stop := context.WithTimeout(context.Background(), 35*time.Second)
-					status, err := realm.SyncStatus(ctx, zone.Name)
-					stop()
-					l.T.Logf("sync status of zone %s: %+v (%v)", zone.Name, status, err)
-				}
-			}
-			ctx, stop := context.WithTimeout(context.Background(), 3*time.Minute)
-			defer stop()
-			if err := realm.Terminate(ctx); err != nil {
-				l.T.Errorf("terminate the realm: %v", err)
-			}
-		})
-	}
-	if err != nil {
-		l.T.Fatalf("the realm did not start: %v", err)
-	}
-	for _, zone := range realm.Zones() {
-		l.T.Logf("zone %s of zonegroup %s, id %s: %s", zone.Name, zone.Zonegroup, zone.ID, l.ExecIn(zone.Gateway, "radosgw", "--version"))
-	}
-	return realm
 }
 
 // S3Client returns a client for gateway with its user's credentials and the
@@ -234,20 +207,14 @@ func (l *Lab) StartRealm(config testcontainers.ContainerCustomizer) *multisite.F
 // restarted gateway has a new endpoint and needs a new client.
 func (l *Lab) S3Client(gateway *rgw.Gateway) S3Client {
 	l.T.Helper()
-	return l.s3Client(gateway, l.roots)
-}
-
-// s3Client uses HTTPS if roots is not nil.
-func (l *Lab) s3Client(gateway *rgw.Gateway, roots *x509.CertPool) S3Client {
-	l.T.Helper()
 	setup := l.Setup.S3Client
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.DisableKeepAlives = setup.NewConnections
 	find := gateway.S3Endpoint
-	if roots != nil {
+	if l.roots != nil {
 		find = gateway.S3SecureEndpoint
 		transport.DisableKeepAlives = true
-		transport.TLSClientConfig = &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}
+		transport.TLSClientConfig = &tls.Config{RootCAs: l.roots, MinVersion: tls.VersionTLS12}
 	}
 	l.T.Cleanup(transport.CloseIdleConnections)
 	endpoint, err := find(l.Ctx)
@@ -264,9 +231,12 @@ func (l *Lab) s3Client(gateway *rgw.Gateway, roots *x509.CertPool) S3Client {
 	return S3Client{Endpoint: endpoint, Region: gateway.Region, AccessKey: gateway.AccessKey, SecretKey: gateway.SecretKey, HTTP: client}
 }
 
-// Exec runs a command in the client of the first cluster. See ExecOutput.
+// Exec runs a command in the client of the cluster. See ExecOutput.
 func (l *Lab) Exec(args ...string) string {
 	l.T.Helper()
+	if l.Client == nil {
+		l.T.Fatalf("%s names several clusters: use ExecIn with one of them", SetupName)
+	}
 	return l.ExecIn(l.Client, args...)
 }
 
@@ -276,7 +246,7 @@ func (l *Lab) ExecIn(ctr testcontainers.Container, args ...string) string {
 	return ExecOutput(l.T, l.Ctx, ctr, args...)
 }
 
-// Python runs a Python program in the client of the first cluster and returns
+// Python runs a Python program in the client of the cluster and returns
 // its standard output. A nonzero exit fails the test.
 func (l *Lab) Python(program string, args ...string) string {
 	l.T.Helper()
@@ -300,7 +270,7 @@ type PythonLimits struct {
 	MaxStdout, MaxStderr int
 }
 
-// RunPython runs a Python program in the client of the first cluster for at
+// RunPython runs a Python program in the client of the cluster for at
 // most three minutes, under a supervisor that also ends it in the container,
 // and decodes the JSON document that it prints. It returns the document as
 // well. Cleanups use it with a context of their own, because Ctx has ended.

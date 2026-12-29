@@ -2,6 +2,9 @@ package encrypted_multipart_transition_test
 
 import (
 	"bytes"
+	"crypto/md5"
+	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -17,7 +20,6 @@ import (
 const (
 	etBucket    = "lc-encrypted-layout"
 	etColdClass = "COLD"
-	etColdPool  = "lc.cold"
 	// The first part is 3,071 bytes longer than 5 MiB, so it ends inside a
 	// 4 KiB encryption chunk; the second part is short. Each part's bytes are
 	// distinguishable.
@@ -38,7 +40,6 @@ func TestRGWEncryptedMultipartTransition(t *testing.T) {
 	// parts in STANDARD that read back exactly: an encrypted and a plaintext
 	// one under move/, and an encrypted one under keep/.
 	lab := harness.Start(t)
-	lab.AddColdPlacement(etColdPool, "")
 	lab.OwnBuckets(etBucket)
 	c := newTransitionCase(t, lab)
 	moved := c.store(t, "/move/encrypted", c.sse)
@@ -77,7 +78,22 @@ func newTransitionCase(t *testing.T, lab *harness.Lab) *etCase {
 	t.Helper()
 	parts := [][]byte{bytes.Repeat([]byte("abc123XY"), (etFirstPart+7)/8)[:etFirstPart], bytes.Repeat([]byte("different"), 9000)}
 	t.Logf("RGW_ET layout parts=%d,%d boundary=%d range=%d-%d", len(parts[0]), len(parts[1]), etFirstPart, etFirstPart-etBeforeBoundary, etFirstPart+etAfterBoundary)
-	return &etCase{lab: lab, sse: harness.NewSSECKey(t).Headers(), parts: parts, whole: bytes.Join(parts, nil)}
+	return &etCase{lab: lab, sse: customerKey(t), parts: parts, whole: bytes.Join(parts, nil)}
+}
+
+// customerKey returns the request headers of a new SSE-C key. Nothing logs them.
+func customerKey(t *testing.T) http.Header {
+	t.Helper()
+	key := make([]byte, 32)
+	if _, err := rand.Read(key); err != nil {
+		t.Fatal(err)
+	}
+	digest := md5.Sum(key)
+	h := http.Header{}
+	h.Set("X-Amz-Server-Side-Encryption-Customer-Algorithm", "AES256")
+	h.Set("X-Amz-Server-Side-Encryption-Customer-Key", base64.StdEncoding.EncodeToString(key))
+	h.Set("X-Amz-Server-Side-Encryption-Customer-Key-Md5", base64.StdEncoding.EncodeToString(digest[:]))
+	return h
 }
 
 // store uploads the parts to path and requires that the object is in STANDARD

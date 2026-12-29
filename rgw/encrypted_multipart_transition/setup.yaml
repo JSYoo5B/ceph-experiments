@@ -9,3 +9,5 @@ cluster:
       rgw_lc_debug_interval: 2
 gateway:
   tls: true
+  storage_classes:
+    COLD: {pool: lc.cold}

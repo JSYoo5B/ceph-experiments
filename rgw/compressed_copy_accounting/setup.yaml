@@ -1,5 +1,7 @@
 timeout: 10m
 cluster:
   osds: 1
-# An HTTP listener and an S3 user, without further settings.
-gateway: {}
+gateway:
+  storage_classes:
+    STANDARD: {compression: zlib}
+    COLD: {pool: tc-copy.cold.data}

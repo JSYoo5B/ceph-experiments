@@ -2,6 +2,8 @@ package ssec_multipart_completion_test
 
 import (
 	"bytes"
+	"crypto/md5"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/xml"
@@ -24,7 +26,7 @@ func TestRGWSSECMultipartCompletion(t *testing.T) {
 	// checksum also needs the key.
 	lab := harness.Start(t)
 	lab.OwnBuckets(ssecBucket)
-	c := &ssecCase{lab: lab, owner: harness.NewSSECKey(t), other: harness.NewSSECKey(t)}
+	c := &ssecCase{lab: lab, owner: customerKey(t), other: customerKey(t)}
 	c.requirePlainCompleted(t)
 	c.requireCompletedWithKey(t)
 	c.requireOtherKeyRefused(t)
@@ -33,7 +35,7 @@ func TestRGWSSECMultipartCompletion(t *testing.T) {
 
 	// When an SSE-C upload without a checksum is completed without the key.
 	data := payload("omitted key")
-	upload := c.start(t, "no-checksum-omitted-key", data, c.owner.Headers(), false)
+	upload := c.start(t, "no-checksum-omitted-key", data, c.owner, false)
 	done := c.complete(t, upload, nil)
 	c.requireOutcome(t, upload.key, data, done)
 
@@ -42,10 +44,25 @@ func TestRGWSSECMultipartCompletion(t *testing.T) {
 	lab.Report(judgeOmittedKey(done))
 }
 
+// customerKey returns the request headers of a new SSE-C key. Nothing logs them.
+func customerKey(t *testing.T) http.Header {
+	t.Helper()
+	key := make([]byte, 32)
+	if _, err := rand.Read(key); err != nil {
+		t.Fatal(err)
+	}
+	digest := md5.Sum(key)
+	h := http.Header{}
+	h.Set("X-Amz-Server-Side-Encryption-Customer-Algorithm", "AES256")
+	h.Set("X-Amz-Server-Side-Encryption-Customer-Key", base64.StdEncoding.EncodeToString(key))
+	h.Set("X-Amz-Server-Side-Encryption-Customer-Key-Md5", base64.StdEncoding.EncodeToString(digest[:]))
+	return h
+}
+
 type ssecCase struct {
 	lab *harness.Lab
 	// owner encrypts every SSE-C upload. other is a valid key of no upload.
-	owner, other harness.SSECKey
+	owner, other http.Header
 }
 
 func payload(name string) []byte {
@@ -65,8 +82,8 @@ func (c *ssecCase) requirePlainCompleted(t *testing.T) {
 func (c *ssecCase) requireCompletedWithKey(t *testing.T) {
 	t.Helper()
 	data := payload("correct key")
-	u := c.start(t, "no-checksum-correct-key", data, c.owner.Headers(), false)
-	if done := c.complete(t, u, c.owner.Headers()); !done.completed() {
+	u := c.start(t, "no-checksum-correct-key", data, c.owner, false)
+	if done := c.complete(t, u, c.owner); !done.completed() {
 		t.Fatalf("completion with the correct key: %s", done)
 	}
 	c.requireEncryptedAtRest(t, u.key, c.owner, data)
@@ -77,8 +94,8 @@ func (c *ssecCase) requireCompletedWithKey(t *testing.T) {
 // refuse it.
 func (c *ssecCase) requireOtherKeyRefused(t *testing.T) {
 	t.Helper()
-	u := c.start(t, "no-checksum-wrong-key", payload("wrong key"), c.owner.Headers(), false)
-	done := c.complete(t, u, c.other.Headers())
+	u := c.start(t, "no-checksum-wrong-key", payload("wrong key"), c.owner, false)
+	done := c.complete(t, u, c.other)
 	if done.Status != http.StatusBadRequest || done.Failure.Code != "InvalidArgument" || !strings.Contains(done.Failure.Message, "MD5") {
 		t.Fatalf("completion with another valid key: %s, want 400 InvalidArgument from the key MD5 check", done)
 	}
@@ -87,7 +104,7 @@ func (c *ssecCase) requireOtherKeyRefused(t *testing.T) {
 
 func (c *ssecCase) requireChecksumNeedsKey(t *testing.T) {
 	t.Helper()
-	u := c.start(t, "sha256-omitted-key", payload("sha256 omitted key"), c.owner.Headers(), true)
+	u := c.start(t, "sha256-omitted-key", payload("sha256 omitted key"), c.owner, true)
 	done := c.complete(t, u, nil)
 	if done.Status != http.StatusBadRequest || done.Failure.Code != "InvalidArgument" {
 		t.Fatalf("completion of a SHA256 SSE-C upload without the customer key: %s, want 400 InvalidArgument", done)
@@ -98,8 +115,8 @@ func (c *ssecCase) requireChecksumNeedsKey(t *testing.T) {
 func (c *ssecCase) requireChecksumCompletedWithKey(t *testing.T) {
 	t.Helper()
 	data := payload("sha256 correct key")
-	u := c.start(t, "sha256-correct-key", data, c.owner.Headers(), true)
-	done := c.complete(t, u, c.owner.Headers())
+	u := c.start(t, "sha256-correct-key", data, c.owner, true)
+	done := c.complete(t, u, c.owner)
 	if !done.completed() {
 		t.Fatalf("completion of a SHA256 SSE-C upload with the correct key: %s", done)
 	}
@@ -251,14 +268,14 @@ func (c *ssecCase) requireBytes(t *testing.T, key string, headers http.Header, d
 // requireEncryptedAtRest requires that key reads its bytes only with key k:
 // without customer headers RGW must refuse the GET, and with k it must
 // decrypt to data and report SSE-C.
-func (c *ssecCase) requireEncryptedAtRest(t *testing.T, key string, k harness.SSECKey, data []byte) {
+func (c *ssecCase) requireEncryptedAtRest(t *testing.T, key string, k http.Header, data []byte) {
 	t.Helper()
 	plain := c.signed(t, http.MethodGet, ssecBucket+"/"+key, nil, nil)
 	t.Logf("RGW_SSEC object=%s get-without-key status=%d code=%s", key, plain.Code, harness.S3ErrorCode(plain.Body))
 	if plain.Code != http.StatusBadRequest {
 		t.Fatalf("GET %s without the customer key answered %d, want 400: the object is not stored with SSE-C", key, plain.Code)
 	}
-	r := c.requireBytes(t, key, k.Headers(), data)
+	r := c.requireBytes(t, key, k, data)
 	if r.Headers.Get("X-Amz-Server-Side-Encryption-Customer-Algorithm") != "AES256" {
 		t.Fatalf("GET %s with the customer key does not report SSE-C", key)
 	}
@@ -266,9 +283,9 @@ func (c *ssecCase) requireEncryptedAtRest(t *testing.T, key string, k harness.SS
 
 // requireAbsent requires that no object key exists after a refused
 // completion.
-func (c *ssecCase) requireAbsent(t *testing.T, key string, k harness.SSECKey) {
+func (c *ssecCase) requireAbsent(t *testing.T, key string, k http.Header) {
 	t.Helper()
-	r := c.signed(t, http.MethodHead, ssecBucket+"/"+key, nil, k.Headers())
+	r := c.signed(t, http.MethodHead, ssecBucket+"/"+key, nil, k)
 	if r.Code != http.StatusNotFound {
 		t.Fatalf("HEAD %s after a refused completion answered %d, want 404", key, r.Code)
 	}

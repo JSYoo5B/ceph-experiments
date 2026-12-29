@@ -1,5 +1,7 @@
-// Package harness holds the fixture helpers that experiments share. A helper
-// used by one experiment stays in that experiment's directory.
+// Package harness starts the fixture that an experiment's setup.yaml describes
+// and removes it. It also has the few helpers without which the steps of
+// several tests would be hard to follow. Triggers, conditions and judgements
+// stay in the experiments.
 package harness
 
 import (
@@ -65,6 +67,13 @@ func ExecOutput(t *testing.T, ctx context.Context, ctr testcontainers.Container,
 		t.Fatalf("%q exited %d: %s", args, code, out)
 	}
 	return strings.TrimSpace(out)
+}
+
+// ExecCombined returns the exit code and both output streams interleaved, so
+// that a caller which retries can report why a command failed.
+func ExecCombined(ctx context.Context, ctr testcontainers.Container, args ...string) (int, []byte, error) {
+	code, out, err := execContainer(ctx, ctr, true, args...)
+	return code, []byte(out), err
 }
 
 // execContainer returns both streams interleaved when combined is set.

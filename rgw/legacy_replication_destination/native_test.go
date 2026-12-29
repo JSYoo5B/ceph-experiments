@@ -15,9 +15,8 @@ import (
 )
 
 const (
-	// writerImage runs the cluster and the gateway that stores the legacy
-	// policy, whatever the image under test is.
-	writerImage   = "quay.io/ceph/ceph:v19.2.5"
+	// writerVersion is the version of the cluster image in setup.yaml, which
+	// stores the legacy policy, whatever the image under test is.
 	writerVersion = "ceph version 19.2.5 "
 
 	legacy = "tc-replication-legacy"
@@ -32,7 +31,7 @@ func TestLegacyReplicationDestination(t *testing.T) {
 	// Given a Squid cluster whose gateway stored a replication policy with the
 	// full destination ARN, and a gateway of the image under test beside it,
 	// which stored the same policy for another bucket.
-	lab := harness.Start(t, harness.ClustersFrom(writerImage))
+	lab := harness.Start(t)
 	allowReplication(lab)
 	createVersionedBuckets(lab, legacy, fresh, destination)
 	putPolicy(lab, lab.S3, legacy)

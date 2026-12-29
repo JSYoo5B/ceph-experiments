@@ -59,38 +59,6 @@ func S3Require(t *testing.T, response S3Response, allowed ...int) {
 	}
 }
 
-// S3BucketCreator returns the creation step of S3OwnBuckets for
-// client: a signed PUT of the bucket, which counts as created only when RGW
-// answers 200. bucket is a name or the path /name.
-func S3BucketCreator(t *testing.T, ctx context.Context, client S3Client) func(bucket string) error {
-	return func(bucket string) error {
-		r := S3Do(t, ctx, client, "s3", http.MethodPut, "/"+strings.TrimPrefix(bucket, "/"), nil, nil)
-		if r.Code != http.StatusOK {
-			return fmt.Errorf("status %d code %s", r.Code, S3ErrorCode(r.Body))
-		}
-		return nil
-	}
-}
-
-// S3OwnBuckets creates the buckets names in order with create and records
-// each one whose creation succeeded. Before the first creation it registers
-// a t.Cleanup that passes exactly the recorded names to teardown, so a
-// failed or interrupted creation (create may also stop the test) still
-// tears down every bucket already made and never one that was not. It stops
-// at the first failed creation and returns its error.
-func S3OwnBuckets(t testing.TB, create func(name string) error, teardown func(created []string), names ...string) error {
-	t.Helper()
-	var created []string
-	t.Cleanup(func() { teardown(slices.Clone(created)) })
-	for _, name := range names {
-		if err := create(name); err != nil {
-			return fmt.Errorf("create bucket %s: %w", name, err)
-		}
-		created = append(created, name)
-	}
-	return nil
-}
-
 // S3Upload is a multipart upload whose parts are uploaded in order. An
 // experiment that judges the completion sends Completion to URL itself.
 type S3Upload struct {
@@ -193,7 +161,7 @@ func S3Sign(req *http.Request, client S3Client, payload []byte, now time.Time, s
 func signRequest(req *http.Request, client S3Client, payload []byte, now time.Time, service string, names []string) {
 	now = now.UTC()
 	stamp, day := now.Format("20060102T150405Z"), now.Format("20060102")
-	payloadHash := S3Hash(payload)
+	payloadHash := hashSHA256(payload)
 	req.Header.Set("X-Amz-Date", stamp)
 	req.Header.Set("X-Amz-Content-Sha256", payloadHash)
 	slices.Sort(names)
@@ -208,14 +176,14 @@ func signRequest(req *http.Request, client S3Client, payload []byte, now time.Ti
 	}
 	signedHeaders := strings.Join(names, ";")
 	canonicalQuery := strings.ReplaceAll(req.URL.Query().Encode(), "+", "%20")
-	canonicalRequest := strings.Join([]string{req.Method, S3CanonicalURI(req.URL.Path), canonicalQuery, canonical.String(), signedHeaders, payloadHash}, "\n")
+	canonicalRequest := strings.Join([]string{req.Method, canonicalURI(req.URL.Path), canonicalQuery, canonical.String(), signedHeaders, payloadHash}, "\n")
 	scope := day + "/" + client.Region + "/" + service + "/aws4_request"
-	stringToSign := "AWS4-HMAC-SHA256\n" + stamp + "\n" + scope + "\n" + S3Hash([]byte(canonicalRequest))
-	key := S3HMAC([]byte("AWS4"+client.SecretKey), day)
-	key = S3HMAC(key, client.Region)
-	key = S3HMAC(key, service)
-	key = S3HMAC(key, "aws4_request")
-	req.Header.Set("Authorization", fmt.Sprintf("AWS4-HMAC-SHA256 Credential=%s/%s, SignedHeaders=%s, Signature=%s", client.AccessKey, scope, signedHeaders, hex.EncodeToString(S3HMAC(key, stringToSign))))
+	stringToSign := "AWS4-HMAC-SHA256\n" + stamp + "\n" + scope + "\n" + hashSHA256([]byte(canonicalRequest))
+	key := hmacSHA256([]byte("AWS4"+client.SecretKey), day)
+	key = hmacSHA256(key, client.Region)
+	key = hmacSHA256(key, service)
+	key = hmacSHA256(key, "aws4_request")
+	req.Header.Set("Authorization", fmt.Sprintf("AWS4-HMAC-SHA256 Credential=%s/%s, SignedHeaders=%s, Signature=%s", client.AccessKey, scope, signedHeaders, hex.EncodeToString(hmacSHA256(key, stringToSign))))
 }
 
 // AWS4 encodes decoded UTF-8 path bytes using only unreserved characters and
@@ -223,7 +191,7 @@ func signRequest(req *http.Request, client S3Client, payload []byte, now time.Ti
 // as colon, so it cannot serve as the signed URI. Do not normalize S3 paths or
 // encode URL.RawPath a second time; Ceph v20.2.4 rgw_auth_s3.h decodes once and
 // applies these same encoding rules to its canonical URI.
-func S3CanonicalURI(path string) string {
+func canonicalURI(path string) string {
 	if path == "" {
 		return "/"
 	}
@@ -243,12 +211,12 @@ func S3CanonicalURI(path string) string {
 	return canonical.String()
 }
 
-func S3Hash(data []byte) string {
+func hashSHA256(data []byte) string {
 	hash := sha256.Sum256(data)
 	return hex.EncodeToString(hash[:])
 }
 
-func S3HMAC(key []byte, value string) []byte {
+func hmacSHA256(key []byte, value string) []byte {
 	hash := hmac.New(sha256.New, key)
 	hash.Write([]byte(value))
 	return hash.Sum(nil)

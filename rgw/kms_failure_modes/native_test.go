@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
 	"encoding/xml"
@@ -135,11 +137,12 @@ func (c *kmsCase) startGateways(t *testing.T, lab *harness.Lab, sseS3Token strin
 		}
 		gateway := lab.StartGateway(rgw.Config{Name: name, TLS: material, SkipUserCreation: true}, testcontainers.WithFiles(
 			file(kmsTokenFile, []byte(c.kmsToken)), file(sseS3TokenFile, []byte(sseS3Token)), file(vaultCAFile, trust)))
-		c.clients = append(c.clients, lab.TLSClient(gateway, roots))
+		c.clients = append(c.clients, secureClient(t, lab.Ctx, gateway, roots))
 		return gateway
 	}
 	c.gateway = start("kms-trusted", c.vault.CA)
-	start("kms-wrong-ca", harness.NewTLSAuthority(t).PEM)
+	unrelated, _ := harness.TLSCertificate(t)
+	start("kms-wrong-ca", unrelated.CertificatePEM)
 	user, err := c.gateway.CreateUser(c.ctx, rgw.UserConfig{ID: "tc-kms-owner"})
 	if err != nil {
 		t.Fatal(err)
@@ -152,6 +155,18 @@ func (c *kmsCase) startGateways(t *testing.T, lab *harness.Lab, sseS3Token strin
 		c.clients[i].AccessKey, c.clients[i].SecretKey = access, secret
 	}
 	c.user, c.trusted = user, c.clients[0]
+}
+
+// secureClient returns a client without credentials for the HTTPS endpoint of
+// gateway. Its timeout is longer than the low-speed limit of setup.yaml.
+func secureClient(t *testing.T, ctx context.Context, gateway *rgw.Gateway, roots *x509.CertPool) harness.S3Client {
+	t.Helper()
+	endpoint, err := gateway.S3SecureEndpoint(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	transport := &http.Transport{DisableKeepAlives: true, TLSClientConfig: &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}}
+	return harness.S3Client{Endpoint: endpoint, Region: gateway.Region, HTTP: &http.Client{Transport: transport, Timeout: time.Minute}}
 }
 
 func (c *kmsCase) s3(t *testing.T, method, path string, payload []byte, headers http.Header) harness.S3Response {

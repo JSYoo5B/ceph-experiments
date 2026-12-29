@@ -73,21 +73,19 @@ type mirrorSite struct {
 // filesystem on each.
 func newRedistributionCase(t *testing.T, lab *harness.Lab) *redistributionCase {
 	t.Helper()
-	fsids := make([]string, 2)
-	for i := range fsids {
-		fsids[i] = lab.ExecIn(lab.Sites[i].Client, "ceph", "fsid")
-	}
+	source, destination := lab.On("source"), lab.On("destination")
+	fsids := []string{lab.ExecIn(source.Client, "ceph", "fsid"), lab.ExecIn(destination.Client, "ceph", "fsid")}
 	if fsids[0] == "" || fsids[1] == "" || fsids[0] == fsids[1] {
 		t.Fatalf("source and destination are not independent Ceph clusters: FSIDs %v", fsids)
 	}
-	facts, err := ceph.FactsOf(lab.Sites[0].Cluster)
+	facts, err := ceph.FactsOf(source.Cluster)
 	if err != nil {
 		t.Fatal(err)
 	}
 	pacific := strings.HasPrefix(facts.CephVersion, "16.")
 	c := &redistributionCase{lab: lab, scopedStatus: facts.CephVersion == "16.2.6"}
-	c.source = mirrorSite{lab.Sites[0], startFilesystem(t, lab.Ctx, lab.Sites[0].Cluster, lab.Image, pacific)}
-	c.destination = mirrorSite{lab.Sites[1], startFilesystem(t, lab.Ctx, lab.Sites[1].Cluster, lab.Image, pacific)}
+	c.source = mirrorSite{source, startFilesystem(t, lab.Ctx, source.Cluster, lab.Image, pacific)}
+	c.destination = mirrorSite{destination, startFilesystem(t, lab.Ctx, destination.Cluster, lab.Image, pacific)}
 	c.expected = cephfsmirror.DirectoryStatus{
 		SourceFilesystem: c.source.FilesystemName, DestinationFilesystem: c.destination.FilesystemName,
 		SourceFilesystemID: c.source.ID, DestinationFilesystemID: c.destination.ID,

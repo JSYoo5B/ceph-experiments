@@ -64,17 +64,9 @@ type lockCase struct {
 
 func newLockCase(t *testing.T, lab *harness.Lab) *lockCase {
 	t.Helper()
-	realm := lab.StartRealm(multisite.WithTopologyConfig(multisite.TopologyConfig{
-		Zonegroup: "us", MetadataMaster: "a",
-		Zones: []multisite.ZoneConfig{{Name: "a", Cluster: lab.Sites[0].Cluster}, {Name: "b", Cluster: lab.Sites[1].Cluster}},
-	}))
-	zones := realm.Zones()
-	if len(zones) != 2 || zones[0].Name != "a" || zones[1].Name != "b" {
-		t.Fatalf("zones %+v", zones)
-	}
-	c := &lockCase{t: t, ctx: lab.Ctx, fixture: realm, clients: map[string]harness.S3Client{}}
-	for _, zone := range zones {
-		c.clients[zone.Name] = lab.S3Client(zone.Gateway)
+	c := &lockCase{t: t, ctx: lab.Ctx, fixture: lab.Realm, clients: map[string]harness.S3Client{}}
+	for _, zone := range []string{"a", "b"} {
+		c.clients[zone] = lab.S3Client(lab.Zone(zone).Gateway)
 	}
 	return c
 }
