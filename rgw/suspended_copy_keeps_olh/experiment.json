@@ -1,0 +1,18 @@
+{
+  "title": "Copy in a bucket with suspended versioning",
+  "timeout": "15m",
+  "defects": [
+    {
+      "refs": [{"tracker": 64340}],
+      "versions": {
+        "17.2.7": "affected",
+        "17.2.8": "fixed",
+        "18.2.2": "affected",
+        "18.2.4": "fixed"
+      },
+      "unavailable": {
+        "before": "Quincy has the defect from 17.2.0 (src/rgw/rgw_rados.cc), and ceph-testcontainers-go supports no older release."
+      }
+    }
+  ]
+}
