@@ -21,9 +21,9 @@ Tentacle has no correction. Umbrella has it from 21.2.0.
 ./experiment run rgw/dedup_estimate_refcount_overflow_abort
 ```
 
-One cluster with one OSD and one gateway. All objects have the same four bytes. The
-estimate ignores small objects unless they come from a multipart upload, so each object is
-an upload with one part.
+One cluster with one OSD of 8 GiB and one gateway. All objects have the same four bytes.
+The estimate ignores small objects unless they come from a multipart upload, so each
+object is an upload with one part.
 
 1. As the control, the test creates 1000 objects and starts an estimate. It must load all
    objects, report duplicates and end.

@@ -75,6 +75,8 @@ type ClusterSetup struct {
 	Image string `yaml:"image"`
 	Mons  int    `yaml:"mons"`
 	OSDs  int    `yaml:"osds"`
+	// OSDGiB is the size of each OSD. The files of the OSDs are sparse.
+	OSDGiB int `yaml:"osd_gib"`
 	// Replicas and MinSize are the defaults of pools that name none.
 	Replicas int `yaml:"replicas"`
 	MinSize  int `yaml:"min_size"`
@@ -302,7 +304,7 @@ func (m RBDMirrorSetup) validate(clusters map[string]ClusterSetup) error {
 
 func (c ClusterSetup) validate() error {
 	switch {
-	case c.Mons < 0:
+	case c.Mons < 0 || c.OSDGiB < 0:
 		return errors.New("a count is negative")
 	case c.OSDs < 1:
 		return errors.New("a cluster needs an OSD")
@@ -365,6 +367,9 @@ func (c ClusterSetup) options() []testcontainers.ContainerCustomizer {
 		cluster = cluster.WithPools(pools...)
 	}
 	opts := []testcontainers.ContainerCustomizer{ceph.WithClusterConfig(cluster)}
+	if c.OSDGiB > 0 {
+		opts = append(opts, ceph.WithOSDStorage(ceph.OSDStorage{}.WithBlockSize(int64(c.OSDGiB)<<30)))
+	}
 	if c.StartupTimeout > 0 {
 		opts = append(opts, ceph.WithStartupTimeout(time.Duration(c.StartupTimeout)))
 	}

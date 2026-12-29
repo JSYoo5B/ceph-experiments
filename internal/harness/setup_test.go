@@ -86,6 +86,7 @@ s3_client:
 		"mirror to itself":           {pools + "rbd_mirror: {pool: p, from: a, to: a}\n", "same cluster"},
 		"mirror to no cluster":       {pools + "rbd_mirror: {pool: p, from: a, to: d}\n", "no cluster"},
 		"mirror without pool":        {pools + "rbd_mirror: {pool: p, from: a, to: c}\n", "no RBD pool"},
+		"negative OSD size":          {smallest + "  osd_gib: -1\n", "negative"},
 		"too many replicas":          {smallest + "  replicas: 2\n  min_size: 1\n", "do not fit"},
 		"replicas alone":             {smallest + "  replicas: 1\n", "go together"},
 		"unknown key type":           {smallest + "  cephx_key_type: des\n", "unknown cephx_key_type"},
