@@ -1,0 +1,5 @@
+timeout: 30m
+cluster:
+  osds: 1
+# An HTTP listener and an S3 user, without further settings.
+gateway: {}
