@@ -1,0 +1,49 @@
+# AssumeRole of a missing role by an RGW administrator
+
+## Defect
+
+`AssumeRole` with the ARN of a role that does not exist must fail with
+`NoSuchEntity`. In the affected versions the request of a user with the admin
+flag crashes radosgw (Ceph Tracker 75569).
+
+The permission check of the STS API loads the role. If there is none, the check
+fails and the role object stays unset. `rgw_process_authenticated` in
+`src/rgw/rgw_process.cc` overrides a failed check for an administrator and runs
+the operation. `STSService::assumeRole` in
+[v20.2.2 rgw_sts.cc](https://github.com/ceph/ceph/blob/v20.2.2/src/rgw/rgw_sts.cc)
+then reads the role object without a test.
+[v20.2.3](https://github.com/ceph/ceph/blob/v20.2.3/src/rgw/rgw_sts.cc) loads
+the role there and returns the error.
+
+Quincy and Reef have no correction. Squid is corrected in 19.2.7, Tentacle in
+20.2.3, and Umbrella has the correction from 21.2.0.
+[experiment.json](experiment.json) lists the comparison set.
+
+## Procedure
+
+```sh
+./experiment run rgw/sts_assume_missing_role_by_admin_crashes
+```
+
+One cluster with one OSD and one gateway with the STS API. The test adds a user
+with the admin flag and a role that every user may assume.
+
+1. As controls, the administrator must be able to assume the existing role, and
+   an ordinary user must get `404 NoSuchEntity` for a missing one.
+2. The trigger is the request of the administrator for the missing role.
+3. The test then reads the state and the log of the gateway container and
+   assumes the existing role again.
+
+## Result
+
+- `REPRODUCED`: the request got no answer, the gateway ended, and its log reports
+  a segmentation fault.
+- `NOT_REPRODUCED`: the request answered `404 NoSuchEntity`, and the gateway still
+  serves the existing role.
+- A gateway that ended for another reason, a lost connection to a running one and
+  any other answer fail the run.
+
+## Not covered
+
+System users, for which the gateway overrides the check in the same way, and
+`AssumeRoleWithWebIdentity`. The test does not restart the crashed gateway.
