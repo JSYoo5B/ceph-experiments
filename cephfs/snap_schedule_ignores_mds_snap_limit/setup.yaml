@@ -1,0 +1,5 @@
+timeout: 20m
+cluster:
+  osds: 1
+  filesystems:
+    - tc-cephfs

@@ -1,0 +1,19 @@
+{
+  "title": "Retention of scheduled snapshots with a raised limit",
+  "timeout": "25m",
+  "defects": [
+    {
+      "refs": [{"tracker": 65895}],
+      "versions": {
+        "17.2.8": "affected",
+        "18.2.4": "affected",
+        "18.2.5": "fixed",
+        "19.2.3": "affected",
+        "19.2.4": "fixed"
+      },
+      "unavailable": {
+        "before": "Quincy has the defect from 17.2.0 (src/pybind/mgr/snap_schedule/fs/schedule_client.py), and ceph-testcontainers-go supports no older release."
+      }
+    }
+  ]
+}
