@@ -29,10 +29,12 @@ adds a CRUSH rule for both datacenters and enables stretch mode. All placement
 groups must be clean.
 
 1. As the control, `ceph mon add` adds a monitor in one of the datacenters. After
-   30 seconds all five monitors must run, and `ceph status` must answer.
+   90 seconds all five monitors must run, and `ceph status` must answer.
 2. The trigger is the same command with a datacenter that does not exist.
-3. After another 30 seconds the test runs `ceph status` with a limit of 45 seconds
-   and reads the state and the log of each monitor container.
+3. The test waits another 90 seconds, or until two monitors ended and 30 seconds
+   more. The map has seven monitors by then, so the other three have no quorum, but
+   they can still answer for a moment. The test then runs `ceph status` with a
+   limit of 45 seconds and reads the state and the log of each monitor container.
 
 The two added monitors have addresses that nothing uses and never start.
 

@@ -99,12 +99,40 @@ func enableStretchMode(t *testing.T, lab *harness.Lab) {
 	lab.WaitClean(lab.Site)
 }
 
-// settle gives the monitors time for the elections that follow a new monitor and
-// returns the answer to "ceph status" and their states.
+// settle waits 90 seconds for the elections that follow a new monitor, or until two
+// monitors ended, and returns the answer to "ceph status" and the states of the
+// monitors. The map then has seven monitors, of which five run, so the quorum of
+// four is lost with the second one. The others can still answer for a moment after
+// this, so the question waits another 30 seconds.
 func settle(t *testing.T, lab *harness.Lab) (reply, []monitor) {
 	t.Helper()
-	time.Sleep(30 * time.Second)
+	for deadline := time.Now().Add(90 * time.Second); time.Now().Before(deadline); time.Sleep(time.Second) {
+		if ended(t, lab) >= 2 {
+			time.Sleep(30 * time.Second)
+			break
+		}
+	}
 	return run(t, lab, "ceph", "status"), readMonitors(t, lab)
+}
+
+// ended counts the monitors whose container stopped.
+func ended(t *testing.T, lab *harness.Lab) int {
+	t.Helper()
+	containers, err := lab.Cluster.Monitors(lab.Ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, m := range containers {
+		state, err := m.State(lab.Ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !state.Running {
+			n++
+		}
+	}
+	return n
 }
 
 // run runs a command that may lose its monitor. A client sends it again to the
