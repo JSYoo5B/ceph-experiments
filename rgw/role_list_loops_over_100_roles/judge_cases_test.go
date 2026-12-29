@@ -7,7 +7,7 @@ func TestJudge(t *testing.T) {
 		listing               listing
 		reproduced, wantError bool
 	}{
-		"the last page repeats":   {listing{Printed: 1000, Distinct: 150}, true, false},
+		"all roles repeat":        {listing{Printed: 1000, Distinct: 150}, true, false},
 		"the first page repeats":  {listing{Printed: 1000, Distinct: 100}, true, false},
 		"each role once":          {listing{Ended: true, Printed: 150, Distinct: 150}, false, false},
 		"only one page":           {listing{Ended: true, Printed: 100, Distinct: 100}, false, true},

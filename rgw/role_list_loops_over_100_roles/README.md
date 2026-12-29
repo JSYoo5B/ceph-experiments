@@ -4,16 +4,25 @@
 
 `radosgw-admin role list` must print every role of the zone once. In the
 affected versions it never ends when there are more than 100 roles, and prints
-the roles of the last page again and again (Ceph Tracker 76776).
+all the roles that it has read so far again and again (Ceph Tracker 76776).
 
 The command reads pages of up to 100 roles until the marker for the next page is
-empty. It passes the same string as the marker of the page and as the output for
-the next marker. `list_tenant` in
-[v20.2.4 role.cc](https://github.com/ceph/ceph/blob/v20.2.4/src/rgw/driver/rados/role.cc)
-sets the output only if there is another page, so the marker of the last page
-stays and that page is read again.
+empty. Two faults come together:
+
+- The command passes the same string as the marker of the page and as the output
+  for the next marker. `list_tenant` in
+  [v20.2.4 role.cc](https://github.com/ceph/ceph/blob/v20.2.4/src/rgw/driver/rados/role.cc)
+  sets the output only if there is another page, so the marker of the last page
+  stays and that page is read again.
+- `list_tenant` appends each page to the list of roles. `ROLE_LIST` in
+  [v20.2.4 radosgw-admin.cc](https://github.com/ceph/ceph/blob/v20.2.4/src/rgw/radosgw-admin/radosgw-admin.cc)
+  never clears this list and prints all of it after each page. With 150 roles it
+  prints 100, then 150, 200, 250 and so on.
+
 [v20.2.5 radosgw-admin.cc](https://github.com/ceph/ceph/blob/v20.2.5/src/rgw/radosgw-admin/radosgw-admin.cc)
-copies the marker and clears the output before each page.
+corrects both. Before each page it copies the marker, and clears the list of roles
+and the next marker. With a correction of the marker alone, the command would end
+but print 250 roles for 150.
 
 Reef does not read pages. Squid does, but `RadosStore::list_roles` in
 [v19.2.8 rgw_sal_rados.cc](https://github.com/ceph/ceph/blob/v19.2.8/src/rgw/driver/rados/rgw_sal_rados.cc)
