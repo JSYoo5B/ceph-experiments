@@ -1,0 +1,16 @@
+timeout: 20m
+# The key encrypts the session tokens of AssumeRole. It has to have 16 characters,
+# is the same in both zones and is made up for this test.
+clusters:
+  first:
+    osds: 1
+    ceph_options:
+      client: {rgw_sts_key: tc-sts-key-00000}
+  second:
+    osds: 1
+    ceph_options:
+      client: {rgw_sts_key: tc-sts-key-00000}
+# One zone per cluster. The first one is the metadata master.
+multisite:
+  zonegroups:
+    us: [first, second]
