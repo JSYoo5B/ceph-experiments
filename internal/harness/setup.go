@@ -424,6 +424,7 @@ var cephOptions = map[string]func(string) bool{
 	"rgw_enable_lc_threads":                optionBool,
 	"rgw_enable_usage_log":                 optionBool,
 	"rgw_lc_debug_interval":                optionInt,
+	"rgw_list_buckets_max_chunk":           optionInt,
 	"rgw_usage_log_flush_threshold":        optionInt,
 	"rgw_usage_log_tick_interval":          optionInt,
 }
