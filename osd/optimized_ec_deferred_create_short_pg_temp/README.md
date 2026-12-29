@@ -12,7 +12,8 @@ Tracker 76387).
 [v20.2.1 OSD.cc](https://github.com/ceph/ceph/blob/v20.2.1/src/osd/OSD.cc)
 returns only the first OSD of the acting set. `OSDMap::pgtemp_undo_primaryfirst` in
 [v20.2.1 OSDMap.cc](https://github.com/ceph/ceph/blob/v20.2.1/src/osd/OSDMap.cc)
-asserts that the set is as wide as the pool.
+reads as many OSDs from the set as the pool is wide, and the check of the vector's bounds
+aborts the daemon.
 [v20.2.2](https://github.com/ceph/ceph/blob/v20.2.2/src/osd/OSD.cc) fills the set up to
 this width.
 
@@ -40,8 +41,9 @@ active, and all daemons must run. The trigger is the same with a pool that has t
 
 ## Result
 
-- `REPRODUCED`: monitors or OSDs abort with the failed assertion
-  `acting.size() == pool.size`.
+- `REPRODUCED`: monitors or OSDs abort with a failed assertion in
+  `OSDMap::pgtemp_undo_primaryfirst`. In the recorded run this was the monitor, before the
+  OSDs got the new map.
 - `NOT_REPRODUCED`: all daemons run, and the 16 groups are active and clean.
 - A daemon that ends for another reason, or groups that stay inactive, fail the run.
 

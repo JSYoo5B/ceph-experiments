@@ -7,11 +7,12 @@ import (
 	"strings"
 )
 
-// daemon is what a monitor or OSD showed. Crash is the failed assertion in its log,
-// if it stopped with one.
+// daemon is what a monitor or OSD showed. If it stopped with a failed assertion, Crash
+// has it, and InMapping tells whether the abort was in the function that maps a
+// temporary acting set.
 type daemon struct {
-	Running bool
-	Crash   string
+	Running, InMapping bool
+	Crash              string
 }
 
 // outcome has the number of groups that osd.0 withheld at first, those of the pool
@@ -21,22 +22,26 @@ type outcome struct {
 	Daemons          map[string]daemon
 }
 
-// cause is the assertion that the acting set is as wide as the pool.
-const cause = "acting.size() == pool.size"
+// The log of a daemon that aborts, and the function in its backtrace that reads as many
+// OSDs from a temporary acting set as the pool is wide.
+const (
+	aborted = "*** Caught signal (Aborted) **"
+	mapping = "OSDMap::pgtemp_undo_primaryfirst("
+)
 
 var (
 	assertion = regexp.MustCompile("(?:FAILED ceph_assert\\(|Assertion [`'])([^\n]*)")
 	creation  = regexp.MustCompile(`withhold creation of pg (\d+)\.([0-9a-f]+)`)
 )
 
-// crashReport returns the failed assertion that ended a daemon. It is empty if log
-// has no abort.
-func crashReport(log string) string {
+// crashReport reads the log of a daemon that ended.
+func crashReport(log string) daemon {
 	m := assertion.FindStringSubmatch(log)
-	if m == nil || !strings.Contains(log, "*** Caught signal (Aborted) **") {
-		return ""
+	_, backtrace, found := strings.Cut(log, aborted)
+	if m == nil || !found {
+		return daemon{}
 	}
-	return m[1]
+	return daemon{Crash: m[1], InMapping: strings.Contains(backtrace, mapping)}
 }
 
 // withheld counts the groups of the pool whose creation an OSD withheld.
@@ -73,8 +78,8 @@ func judge(plain, optimized outcome) ([]string, error) {
 	}
 	names := ended(optimized.Daemons)
 	for _, name := range names {
-		if crash := optimized.Daemons[name].Crash; !strings.Contains(crash, cause) {
-			return nil, fmt.Errorf("%s ended for another reason: %q", name, crash)
+		if d := optimized.Daemons[name]; !d.InMapping {
+			return nil, fmt.Errorf("%s ended for another reason: %q", name, d.Crash)
 		}
 	}
 	switch {

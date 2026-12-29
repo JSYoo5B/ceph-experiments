@@ -197,7 +197,7 @@ func readDaemon(t *testing.T, lab *harness.Lab, c testcontainers.Container) daem
 	if state.Running {
 		return daemon{Running: true}
 	}
-	return daemon{Crash: crashReport(readLog(t, lab, c))}
+	return crashReport(readLog(t, lab, c))
 }
 
 func readLog(t *testing.T, lab *harness.Lab, c testcontainers.Container) string {
