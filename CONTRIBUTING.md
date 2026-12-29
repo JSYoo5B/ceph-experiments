@@ -99,12 +99,12 @@ the test. `Start` creates exactly what it says and nothing else:
 ```yaml
 timeout: 20m
 clusters:
-  a: {osds: 1}
-  b: {osds: 1}
-# One zone per cluster. Zone a is the metadata master.
+  source: {osds: 1}
+  destination: {osds: 1}
+# One zone per cluster. The source is the metadata master.
 multisite:
   zonegroups:
-    us: [a, b]
+    us: [source, destination]
 ```
 
 An experiment on one cluster has `cluster` instead of named `clusters`:
@@ -130,12 +130,15 @@ cluster:
 - `clusters` names each cluster after its role. The test refers to one as
   `lab.On("source")`. Equal clusters can share a YAML anchor.
 - `multisite` joins the clusters to an RGW realm. A zone has the name of its
-  cluster, and `lab.Zone("a")` returns it with its gateway.
+  cluster, and `lab.Zone("source")` returns it with its gateway.
 - `rbd_mirror` mirrors a pool `from` one cluster `to` another, with `two_way`
   also back. `lab.RBDMirror` has both sides.
 - `gateway` starts an RGW gateway on a single cluster, with its storage classes.
 - `s3_client` changes the S3 client. `internal/harness/setup.go` describes every
   field. Add one when an experiment needs it, not in advance.
+- A value that decides the result belongs in the test. The exception is a
+  condition that is part of the topology, such as the compression of a storage
+  class. A comment in `setup.yaml` says what depends on it.
 - What the test itself starts, such as a mirror whose daemons are the subject,
   is not in the file. A comment says so.
 - `ceph_options` holds the Ceph options of the clusters by section, with RGW

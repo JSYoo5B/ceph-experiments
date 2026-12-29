@@ -21,9 +21,9 @@ Run `./experiment run rgw/multipart_part_storage_class` from
 the repository root on a Docker host. Each image gets its own cluster.
 Cleanup purges the buckets and discards the cluster with its extra pool.
 
-The test adds COLD on its own pool, restarts RGW and verifies the zone
-mapping. It uploads the same two distinguishable parts (5 MiB and 64 KiB)
-to COLD and STANDARD. It checks each manifest's tail placement, the
+The gateway starts with COLD on its own pool, and the test verifies the zone
+mapping. It uploads the same two distinguishable parts (5 MiB and 64 KiB) to
+COLD and STANDARD. It checks each manifest's tail placement, the
 whole-object HEAD class and length, and the entire GET body.
 
 For each class, GET of part 3 must return 400 `InvalidPart`. Both valid

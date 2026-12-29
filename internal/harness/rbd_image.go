@@ -1,13 +1,11 @@
 package harness
 
 import (
-	"bytes"
 	"context"
 	"encoding/binary"
 	"fmt"
 	"io"
 	"testing"
-	"time"
 
 	"github.com/testcontainers/testcontainers-go"
 )
@@ -59,16 +57,4 @@ func RBDExport(probeCtx context.Context, client testcontainers.Container, image 
 	}
 	defer func() { _ = reader.Close() }()
 	return io.ReadAll(reader)
-}
-
-// RBDWaitBytes waits until image has exactly the content want.
-func RBDWaitBytes(t *testing.T, ctx context.Context, client testcontainers.Container, image string, want []byte) {
-	t.Helper()
-	observed, err := Poll(ctx, 4*time.Minute, time.Minute, 2*time.Second, func(probe context.Context) (string, bool, error) {
-		data, err := RBDExport(probe, client, image)
-		return fmt.Sprintf("%d bytes, %v", len(data), err), err == nil && bytes.Equal(data, want), nil
-	})
-	if err != nil {
-		t.Fatalf("wait for exact replica of %s: %v, last %s", image, err, observed.Value)
-	}
 }

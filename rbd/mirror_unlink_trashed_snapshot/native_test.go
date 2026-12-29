@@ -1,9 +1,11 @@
 package mirror_unlink_trashed_snapshot_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"io"
 	"slices"
 	"strconv"
@@ -21,6 +23,8 @@ const (
 	unlinkImage     = unlinkPool + "/" + unlinkImageName
 	unlinkClone     = unlinkPool + "/holder"
 	unlinkImageSize = 4 << 20
+	// replicaTimeout bounds the wait for a snapshot to replicate.
+	replicaTimeout = 4 * time.Minute
 )
 
 // TestRBDMirrorUnlinkFromTrashedSnapshot reports whether the receiver of a
@@ -59,7 +63,10 @@ type unlinkCase struct {
 	peer     string
 }
 
-// newUnlinkCase sets the log levels that the judgement needs.
+// newUnlinkCase sets the log levels that the judgement needs. The receiver is
+// already running and gets them from the monitors. It must have them before S1
+// is unlinked, or the log lacks the lines and the test fails.
+//
 // The receiver names the snapshot it unlinks from, and the unlink request of
 // the remote image, which runs in the receiver on its connection to the source
 // as the bootstrap peer client, names the snapshot and its state.
@@ -205,9 +212,16 @@ func (c *unlinkCase) snapshot(t *testing.T) {
 	c.sourceRBD(t, "mirror", "image", "snapshot", unlinkImage)
 }
 
+// waitReplica waits until the destination has exactly the bytes want.
 func (c *unlinkCase) waitReplica(t *testing.T, want []byte) {
 	t.Helper()
-	harness.RBDWaitBytes(t, c.lab.Ctx, c.mirror.Destination.Client, unlinkImage, want)
+	observed, err := harness.Poll(c.lab.Ctx, replicaTimeout, time.Minute, 2*time.Second, func(probe context.Context) (string, bool, error) {
+		data, err := harness.RBDExport(probe, c.mirror.Destination.Client, unlinkImage)
+		return fmt.Sprintf("%d bytes, %v", len(data), err), err == nil && bytes.Equal(data, want), nil
+	})
+	if err != nil {
+		t.Fatalf("wait for exact replica of %s: %v, last %s", unlinkImage, err, observed.Value)
+	}
 }
 
 // sourceRBD runs rbd on the source with the identity of the link.

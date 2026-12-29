@@ -26,7 +26,8 @@ const SetupName = "setup.yaml"
 
 // Setup is a setup.yaml: the clusters that an experiment needs and how they are
 // connected. Start creates exactly this. What the test does on it, and values
-// that decide the result, belong in the test.
+// that decide the result, belong in the test. A condition that is part of the
+// topology is here, with a comment in the file that says what depends on it.
 type Setup struct {
 	// Timeout bounds the test without its cleanup. It is shorter than the
 	// timeout in experiment.json, which would skip the cleanup.

@@ -22,7 +22,13 @@ import (
 	tcexec "github.com/testcontainers/testcontainers-go/exec"
 )
 
-const bucket = "/tc-kms"
+const (
+	bucket = "/tc-kms"
+	// s3Timeout bounds one S3 request. It is longer than
+	// rgw_curl_low_speed_time in setup.yaml, so that a gateway answers although
+	// Vault is unreachable.
+	s3Timeout = time.Minute
+)
 
 // TestRGWKMSFailureModes observes reads of SSE-KMS objects while Vault refuses
 // the token or is unreachable, and what happens to the Vault key of an SSE-S3
@@ -158,7 +164,7 @@ func (c *kmsCase) startGateways(t *testing.T, lab *harness.Lab, sseS3Token strin
 }
 
 // secureClient returns a client without credentials for the HTTPS endpoint of
-// gateway. Its timeout is longer than the low-speed limit of setup.yaml.
+// gateway.
 func secureClient(t *testing.T, ctx context.Context, gateway *rgw.Gateway, roots *x509.CertPool) harness.S3Client {
 	t.Helper()
 	endpoint, err := gateway.S3SecureEndpoint(ctx)
@@ -166,7 +172,7 @@ func secureClient(t *testing.T, ctx context.Context, gateway *rgw.Gateway, roots
 		t.Fatal(err)
 	}
 	transport := &http.Transport{DisableKeepAlives: true, TLSClientConfig: &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}}
-	return harness.S3Client{Endpoint: endpoint, Region: gateway.Region, HTTP: &http.Client{Transport: transport, Timeout: time.Minute}}
+	return harness.S3Client{Endpoint: endpoint, Region: gateway.Region, HTTP: &http.Client{Transport: transport, Timeout: s3Timeout}}
 }
 
 func (c *kmsCase) s3(t *testing.T, method, path string, payload []byte, headers http.Header) harness.S3Response {

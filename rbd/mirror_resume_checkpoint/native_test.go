@@ -6,12 +6,15 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"os/exec"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/JSYoo5B/ceph-experiments/internal/harness"
+	"github.com/JSYoo5B/ceph-testcontainers-go/ceph"
+	"github.com/JSYoo5B/ceph-testcontainers-go/fault"
 	rbdmirror "github.com/JSYoo5B/ceph-testcontainers-go/rbd/mirror"
 	"github.com/testcontainers/testcontainers-go"
 )
@@ -21,6 +24,12 @@ const (
 	mirrored       = checkpointPool + "/resumed"
 	// Each snapshot carries 64 objects through the rate limit.
 	checkpointImageSize = 16 << 20
+	// copyRate lets the receiver copy one object of 256 KiB in about a second
+	// and an image in more than a minute, so that the kill meets an incomplete
+	// copy.
+	copyRate = 2 * fault.MegabitPerSecond
+	// replicaTimeout bounds the wait for a snapshot to replicate.
+	replicaTimeout = 4 * time.Minute
 	// checkpointKillAt is the progress the destination must report before
 	// the receiver is killed: far enough into the copy for a positive
 	// checkpoint, far from its end.
@@ -81,7 +90,7 @@ func (c *checkpointCase) replicateImage(t *testing.T) {
 	c.lab.ExecIn(c.mirror.Source.Client, "rbd", "create", mirrored, "--size", "16M", "--object-size", "256K", "--image-feature", "layering,exclusive-lock")
 	harness.RBDWriteRange(t, c.lab.Ctx, c.mirror.Source.Client, mirrored, checkpointImageSize, 0, c.synced)
 	c.sourceRBD(t, "mirror", "image", "enable", mirrored, "snapshot")
-	harness.RBDWaitBytes(t, c.lab.Ctx, c.mirror.Destination.Client, mirrored, c.synced)
+	waitBytes(t, c.lab.Ctx, c.mirror.Destination.Client, mirrored, c.synced)
 }
 
 // resumedCopy is a copy that was completed after a restart: the checkpoint at
@@ -123,14 +132,14 @@ func (c *checkpointCase) attempt(t *testing.T, attempt int) (resumedCopy, error)
 	t.Helper()
 	ctx, destination := c.lab.Ctx, c.mirror.Destination.Client
 	got := resumedCopy{before: c.synced, after: harness.RBDPayload(checkpointImageSize, 70+attempt)}
-	slowLink := limitCopy(t, ctx, c.mirror.Source.Cluster, c.receiver)
+	slowLink := c.limitCopy(t)
 	primaryID := c.rewriteAndSnapshot(t, got.after)
 
 	// The kill follows a persisted checkpoint of at least checkpointKillAt
 	// objects whose object the destination has not received yet.
 	window := checkpointAwaitWindow(t, ctx, destination, mirrored, primaryID, got.before, got.after)
 	t.Logf("attempt %d: killing the receiver at %s", attempt, window)
-	killReceiver(t, ctx, c.receiver)
+	c.killReceiver(t)
 
 	// With the receiver down, the persisted checkpoint and the destination's
 	// objects are read without a race.
@@ -155,6 +164,71 @@ func (c *checkpointCase) attempt(t *testing.T, attempt int) (resumedCopy, error)
 	checkpointWaitComplete(t, ctx, c.mirror.Forward, destination, mirrored, snap)
 	got.final = checkpointRead(t, ctx, destination, mirrored)
 	return got, missedWindow
+}
+
+// limitCopy limits the source OSD's traffic to the receiver to copyRate until
+// the lease is restored. The netem helper runs in the disposable OSD's network
+// namespace.
+func (c *checkpointCase) limitCopy(t *testing.T) *fault.NetworkProfileLease {
+	t.Helper()
+	ctx, source := c.lab.Ctx, c.mirror.Source.Cluster
+	facts, err := ceph.FactsOf(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	osds, err := source.OSDs(ctx)
+	if err != nil || len(osds) != 1 || facts.UsesHostNetwork {
+		t.Fatalf("expected one bridge OSD: %d OSDs, %v", len(osds), err)
+	}
+	inspect, err := c.receiver.Inspect(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	endpoint := inspect.NetworkSettings.Networks[facts.NetworkName]
+	if endpoint == nil || !endpoint.IPAddress.IsValid() {
+		t.Fatalf("daemon %s has no endpoint on %s", c.receiver.DaemonName, facts.NetworkName)
+	}
+	// Only the source OSD's packets to the forward receiver are limited; the
+	// source client and the reverse receiver keep their full-speed paths.
+	limit := fault.NetworkProfile{HelperImage: fault.NetemHelperImage, Plane: ceph.PublicNetworkPlane, Peer: endpoint.IPAddress, Rate: copyRate}
+	lease, err := fault.ApplyNetworkProfile(ctx, source, osds[0].Container, limit)
+	if lease != nil {
+		t.Cleanup(func() {
+			cleanup, cancel := context.WithTimeout(context.Background(), time.Minute)
+			defer cancel()
+			if err := lease.Restore(cleanup); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return lease
+}
+
+// killReceiver interrupts the copy without a graceful shutdown.
+func (c *checkpointCase) killReceiver(t *testing.T) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(c.lab.Ctx, 30*time.Second)
+	defer cancel()
+	if output, err := exec.CommandContext(ctx, "docker", "kill", "--signal=KILL", c.receiver.GetContainerID()).CombinedOutput(); err != nil {
+		t.Fatalf("kill receiver: %v %s", err, output)
+	}
+	for {
+		state, err := c.receiver.State(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !state.Running {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatalf("killed container %s still running: %v", c.receiver.GetContainerID(), ctx.Err())
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
 }
 
 // rewriteAndSnapshot replaces every object of the primary, takes a mirror
@@ -322,4 +396,24 @@ func checkpointRead(t *testing.T, ctx context.Context, client testcontainers.Con
 		t.Fatalf("export %s: %v; last %s", image, err, observed.Value)
 	}
 	return read
+}
+
+func requireBytes(t *testing.T, ctx context.Context, client testcontainers.Container, image string, want []byte) {
+	t.Helper()
+	data, err := harness.RBDExport(ctx, client, image)
+	if err != nil || !bytes.Equal(data, want) {
+		t.Fatalf("verify %s: %d bytes, expected %d matching bytes, error %v", image, len(data), len(want), err)
+	}
+}
+
+// waitBytes waits until image has exactly the content want.
+func waitBytes(t *testing.T, ctx context.Context, client testcontainers.Container, image string, want []byte) {
+	t.Helper()
+	observed, err := harness.Poll(ctx, replicaTimeout, time.Minute, 2*time.Second, func(probe context.Context) (string, bool, error) {
+		data, err := harness.RBDExport(probe, client, image)
+		return fmt.Sprintf("%d bytes, %v", len(data), err), err == nil && bytes.Equal(data, want), nil
+	})
+	if err != nil {
+		t.Fatalf("wait for exact replica of %s: %v, last %s", image, err, observed.Value)
+	}
 }

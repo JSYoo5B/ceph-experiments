@@ -2,6 +2,8 @@ timeout: 10m
 cluster:
   osds: 1
 gateway:
+  # The defect needs parts outside the default placement of the bucket, so COLD
+  # has a pool of its own.
   storage_classes:
     COLD: {pool: tc-mp.cold.data}
 s3_client:

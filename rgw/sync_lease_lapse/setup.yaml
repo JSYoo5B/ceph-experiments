@@ -1,10 +1,10 @@
 timeout: 30m
 clusters:
-  a: {osds: 1}
-  b: {osds: 1}
-# One zone per cluster. Zone a is the metadata master.
+  source: {osds: 1}
+  destination: {osds: 1}
+# One zone per cluster. The source is the metadata master.
 multisite:
   zonegroups:
-    us: [a, b]
+    us: [source, destination]
 s3_client:
   timeout: 20s

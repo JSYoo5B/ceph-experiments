@@ -22,10 +22,10 @@ the repository root on a Docker host. Each image starts a fresh cluster
 and gateway. The test removes the buckets and discards the cluster with
 its extra pool and placement settings.
 
-The test enables zlib on STANDARD, adds uncompressed COLD on another
-pool and restarts RGW. It writes the same compressible payload to both
-classes, then copies STANDARD to COLD. Copies within each class serve
-as controls. Each source and destination has its own single-object bucket.
+The gateway starts with zlib on STANDARD and an uncompressed COLD on another
+pool. The test writes the same compressible payload to both classes, then
+copies STANDARD to COLD. Copies within each class serve as controls. Each
+source and destination has its own single-object bucket.
 
 GET must return the original bytes in every bucket. The test checks the
 compression metadata, raw index size and utilized bytes. It compares

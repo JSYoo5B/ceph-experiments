@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"os/exec"
 	"testing"
 	"time"
 
 	"github.com/JSYoo5B/ceph-experiments/internal/harness"
+	"github.com/JSYoo5B/ceph-testcontainers-go/ceph"
 	"github.com/JSYoo5B/ceph-testcontainers-go/fault"
 	rbdmirror "github.com/JSYoo5B/ceph-testcontainers-go/rbd/mirror"
 	"github.com/testcontainers/testcontainers-go"
@@ -19,6 +21,12 @@ const (
 	// second one is removed while the receiver is down.
 	resumed, removed = demotePool + "/resumed", demotePool + "/removed"
 	demoteImageSize  = 16 << 20
+	// copyRate lets the receiver copy one object of 256 KiB in about a second
+	// and an image in more than a minute, so that the kill meets an incomplete
+	// copy.
+	copyRate = 2 * fault.MegabitPerSecond
+	// replicaTimeout bounds the wait for a snapshot to replicate.
+	replicaTimeout = 4 * time.Minute
 )
 
 var demoteImages = []string{resumed, removed}
@@ -41,7 +49,8 @@ func TestRBDMirrorDemotionResumesAfterReceiverRestart(t *testing.T) {
 	// receiver starts again at full speed.
 	c.demotePrimaries(t)
 	c.waitIncompleteCopies(t)
-	stopped := c.killReceiver(t)
+	c.killReceiver(t)
+	stopped := c.readStoppedCopy(t)
 	c.removePrimary(t, removed)
 	c.restartReceiver(t, slowLink)
 
@@ -85,15 +94,49 @@ func (c *demoteCase) replicateImages(t *testing.T) {
 		c.sourceRBD(t, "mirror", "image", "enable", image, "snapshot")
 	}
 	for _, image := range demoteImages {
-		harness.RBDWaitBytes(t, c.lab.Ctx, c.mirror.Destination.Client, image, c.before[image])
+		waitBytes(t, c.lab.Ctx, c.mirror.Destination.Client, image, c.before[image])
 	}
 }
 
-// limitCopy slows the path from the source OSD to the receiver down until the
-// lease is restored.
+// limitCopy limits the source OSD's traffic to the receiver to copyRate until
+// the lease is restored. The netem helper runs in the disposable OSD's network
+// namespace.
 func (c *demoteCase) limitCopy(t *testing.T) *fault.NetworkProfileLease {
 	t.Helper()
-	return limitCopy(t, c.lab.Ctx, c.mirror.Source.Cluster, c.receiver)
+	ctx, source := c.lab.Ctx, c.mirror.Source.Cluster
+	facts, err := ceph.FactsOf(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	osds, err := source.OSDs(ctx)
+	if err != nil || len(osds) != 1 || facts.UsesHostNetwork {
+		t.Fatalf("expected one bridge OSD: %d OSDs, %v", len(osds), err)
+	}
+	inspect, err := c.receiver.Inspect(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	endpoint := inspect.NetworkSettings.Networks[facts.NetworkName]
+	if endpoint == nil || !endpoint.IPAddress.IsValid() {
+		t.Fatalf("daemon %s has no endpoint on %s", c.receiver.DaemonName, facts.NetworkName)
+	}
+	// Only the source OSD's packets to the forward receiver are limited; the
+	// source client and the reverse receiver keep their full-speed paths.
+	limit := fault.NetworkProfile{HelperImage: fault.NetemHelperImage, Plane: ceph.PublicNetworkPlane, Peer: endpoint.IPAddress, Rate: copyRate}
+	lease, err := fault.ApplyNetworkProfile(ctx, source, osds[0].Container, limit)
+	if lease != nil {
+		t.Cleanup(func() {
+			cleanup, cancel := context.WithTimeout(context.Background(), time.Minute)
+			defer cancel()
+			if err := lease.Restore(cleanup); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return lease
 }
 
 // rewriteImages replaces every object of the primaries. No mirror snapshot
@@ -139,6 +182,30 @@ func (c *demoteCase) waitIncompleteCopies(t *testing.T) {
 	}
 }
 
+// killReceiver interrupts the copy without a graceful shutdown.
+func (c *demoteCase) killReceiver(t *testing.T) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(c.lab.Ctx, 30*time.Second)
+	defer cancel()
+	if output, err := exec.CommandContext(ctx, "docker", "kill", "--signal=KILL", c.receiver.GetContainerID()).CombinedOutput(); err != nil {
+		t.Fatalf("kill receiver: %v %s", err, output)
+	}
+	for {
+		state, err := c.receiver.State(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !state.Running {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatalf("killed container %s still running: %v", c.receiver.GetContainerID(), ctx.Err())
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+}
+
 // stoppedCopy is the copy of the resumed image while the receiver is down.
 type stoppedCopy struct {
 	snapshot   rbdMirrorSnapshot
@@ -147,11 +214,10 @@ type stoppedCopy struct {
 	interrupted bool
 }
 
-// killReceiver stops the receiver abruptly and requires that both copies are
-// still incomplete.
-func (c *demoteCase) killReceiver(t *testing.T) stoppedCopy {
+// readStoppedCopy requires that both copies are still incomplete after the kill
+// and reads that of the resumed image.
+func (c *demoteCase) readStoppedCopy(t *testing.T) stoppedCopy {
 	t.Helper()
-	killReceiver(t, c.lab.Ctx, c.receiver)
 	demotion := map[string]rbdMirrorSnapshot{}
 	for _, image := range demoteImages {
 		snaps, raw, err := rbdMirrorSnapshots(c.lab.Ctx, c.mirror.Destination.Client, image)
@@ -289,4 +355,24 @@ func rbdMirrorSnapshots(ctx context.Context, client testcontainers.Container, im
 		return nil, string(out), fmt.Errorf("snap ls %s: %w: %s", image, err, out)
 	}
 	return snaps, string(out), nil
+}
+
+func requireBytes(t *testing.T, ctx context.Context, client testcontainers.Container, image string, want []byte) {
+	t.Helper()
+	data, err := harness.RBDExport(ctx, client, image)
+	if err != nil || !bytes.Equal(data, want) {
+		t.Fatalf("verify %s: %d bytes, expected %d matching bytes, error %v", image, len(data), len(want), err)
+	}
+}
+
+// waitBytes waits until image has exactly the content want.
+func waitBytes(t *testing.T, ctx context.Context, client testcontainers.Container, image string, want []byte) {
+	t.Helper()
+	observed, err := harness.Poll(ctx, replicaTimeout, time.Minute, 2*time.Second, func(probe context.Context) (string, bool, error) {
+		data, err := harness.RBDExport(probe, client, image)
+		return fmt.Sprintf("%d bytes, %v", len(data), err), err == nil && bytes.Equal(data, want), nil
+	})
+	if err != nil {
+		t.Fatalf("wait for exact replica of %s: %v, last %s", image, err, observed.Value)
+	}
 }

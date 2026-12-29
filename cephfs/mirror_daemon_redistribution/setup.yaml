@@ -1,4 +1,6 @@
 timeout: 20m
+# The test runs on a bridge network and again on the host network.
+#
 # The test creates the filesystems, because Pacific needs other steps, and
 # starts the mirror from source to destination with the daemons it is about.
 clusters:

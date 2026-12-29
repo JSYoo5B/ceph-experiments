@@ -10,18 +10,19 @@ import (
 	"github.com/JSYoo5B/ceph-experiments/internal/harness"
 )
 
-// lapseOutcome is what zone b showed after zone a had not answered for longer
-// than the lease period.
+// lapseOutcome is what the destination showed after the source had not answered
+// for longer than the lease period.
 type lapseOutcome struct {
 	Round  *leaseLapseRound
 	Traces map[int]*shardTrace
-	// Seen is the last look at zone b, Took later than zone a's resume.
-	// CaughtUp says that zone b caught up within the bound of the round.
+	// Seen is the last look at the destination, Took later than the source's
+	// resume. CaughtUp says that the destination caught up within the bound of
+	// the round.
 	Seen     leaseLapseSeen
 	Took     time.Duration
 	CaughtUp bool
-	// Recovery is what zone b showed after a restart of its gateway. It is
-	// nil if zone b caught up without one.
+	// Recovery is what the destination showed after a restart of its gateway.
+	// It is nil if the destination caught up without one.
 	Recovery *lapseRecovery
 }
 
@@ -31,31 +32,31 @@ type lapseRecovery struct {
 	CaughtUp bool
 }
 
-// judgeLapse returns a symptom when zone b stayed behind, every shard behind
-// shows the batch that it passed on its lost lease, and a restart of zone b's
-// gateway made it catch up. A shard behind without that signature is another
-// fault and an error, and so is a round in which no shard lost its lease
-// inside a batch.
+// judgeLapse returns a symptom when the destination stayed behind, every shard
+// behind shows the batch that it passed on its lost lease, and a restart of the
+// destination's gateway made it catch up. A shard behind without that signature
+// is another fault and an error, and so is a round in which no shard lost its
+// lease inside a batch.
 func judgeLapse(o lapseOutcome) ([]string, error) {
 	skipped, err := skippedShards(o.Round, o.Traces, o.Seen, o.CaughtUp)
 	switch {
 	case err != nil:
 		return nil, err
 	case o.CaughtUp && o.Recovery != nil:
-		return nil, fmt.Errorf("zone b's gateway was restarted although zone b had caught up")
+		return nil, fmt.Errorf("the destination's gateway was restarted although the destination had caught up")
 	case o.CaughtUp:
 		return nil, nil
 	case o.Recovery == nil:
-		return nil, fmt.Errorf("zone b stayed behind and its gateway was not restarted: %s", o.Seen)
+		return nil, fmt.Errorf("the destination stayed behind and its gateway was not restarted: %s", o.Seen)
 	case !o.Recovery.CaughtUp || !o.Recovery.Seen.done():
 		return nil, fmt.Errorf("restart did not restore replication: %s", o.Recovery.Seen)
 	}
-	return []string{fmt.Sprintf("zone a did not answer zone b's reads of its data log for %s; zone b's shards %v then found their sync lease lost inside the batch they read, read on from a's newest markers without starting the entries, and left their stored markers behind; %s after a answered again: %s. After a restart of zone b's gateway: caught up after %s: %s",
+	return []string{fmt.Sprintf("the source did not answer the destination's reads of its data log for %s; the destination's shards %v then found their sync lease lost inside the batch they read, read on from the source's newest markers without starting the entries, and left their stored markers behind; %s after the source answered again: %s. After a restart of the destination's gateway: caught up after %s: %s",
 		o.Round.Resumed.Sub(o.Round.Frozen).Round(time.Millisecond), skipped, o.Took, o.Seen, o.Recovery.Took, o.Recovery.Seen)}, nil
 }
 
 // skippedShards returns the shards behind, each of which must have passed a
-// batch on a lost lease. It returns none if zone b caught up.
+// batch on a lost lease. It returns none if the destination caught up.
 func skippedShards(round *leaseLapseRound, traces map[int]*shardTrace, seen leaseLapseSeen, caughtUp bool) ([]int, error) {
 	shards := round.Shards
 	triggered := false
@@ -100,9 +101,9 @@ func (tr *shardTrace) triggered(round *leaseLapseRound, marker string) bool {
 	return tr != nil && (tr.LostInBatch > 0 || (tr.canceledDuring(round) && slices.Contains(tr.Entries, marker)))
 }
 
-// checkControl checks a control round: zone b caught up, and the changed
-// shards lost their leases before a read in the idle round and not at all in
-// the short one, in which at least one of them waited for zone a.
+// checkControl checks a control round: the destination caught up, and the
+// changed shards lost their leases before a read in the idle round and not at
+// all in the short one, in which at least one of them waited for the source.
 func checkControl(round *leaseLapseRound, traces map[int]*shardTrace, seen leaseLapseSeen, caughtUp bool) error {
 	if !caughtUp || !seen.done() || len(round.Shards) == 0 {
 		return fmt.Errorf("%s control failed: %s", round.Name, seen)

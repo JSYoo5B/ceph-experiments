@@ -1,12 +1,12 @@
 timeout: 20m
 clusters:
-  a: {osds: 1}
-  b: {osds: 1}
-# Two zonegroups, each with one zone on its own cluster.
+  us: {osds: 1}
+  eu: {osds: 1}
+# Two zonegroups, each with one zone on the cluster of the same name.
 multisite:
   master: us
   zonegroups:
-    us: [a]
-    eu: [b]
+    us: [us]
+    eu: [eu]
 s3_client:
   timeout: 20s

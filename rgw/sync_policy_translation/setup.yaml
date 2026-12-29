@@ -1,4 +1,5 @@
 timeout: 30m
+# The test runs on a bridge network and again on the host network.
 clusters:
   source: &zone
     osds: 1

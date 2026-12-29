@@ -2,6 +2,8 @@ timeout: 10m
 cluster:
   osds: 1
 gateway:
+  # The defect needs a copy that decompresses: from STANDARD to COLD, which must
+  # not compress.
   storage_classes:
     STANDARD: {compression: zlib}
     COLD: {pool: tc-copy.cold.data}

@@ -50,9 +50,9 @@ func outcome(symptoms []string, err error) string {
 func TestJudgeLockReads(t *testing.T) {
 	want := lockConfig{Enabled: true, Mode: "GOVERNANCE", Days: 1}
 	answer := func(config lockConfig) lockRead {
-		return lockRead{Zone: "b", Bucket: "tc-lock", Status: http.StatusOK, Config: config}
+		return lockRead{Zone: "destination", Bucket: "tc-lock", Status: http.StatusOK, Config: config}
 	}
-	absent := lockRead{Zone: "b", Bucket: "tc-lock", Status: http.StatusNotFound, Code: lockAbsent}
+	absent := lockRead{Zone: "destination", Bucket: "tc-lock", Status: http.StatusNotFound, Code: lockAbsent}
 	reads := map[string]lockRead{
 		"the configuration":      answer(want),
 		"absent":                 absent,
@@ -61,15 +61,15 @@ func TestJudgeLockReads(t *testing.T) {
 		"another period":         answer(lockConfig{Enabled: true, Mode: "GOVERNANCE", Days: 2}),
 		"years for days":         answer(lockConfig{Enabled: true, Mode: "GOVERNANCE", Years: 1}),
 		"not enabled":            answer(lockConfig{Mode: "GOVERNANCE", Days: 1}),
-		"unparsed body":          {Zone: "b", Bucket: "tc-lock", Status: http.StatusOK, Unparsed: "EOF"},
-		"no such bucket":         {Zone: "b", Bucket: "tc-lock", Status: http.StatusNotFound, Code: "NoSuchBucket"},
-		"404 without a code":     {Zone: "b", Bucket: "tc-lock", Status: http.StatusNotFound},
-		"access denied":          {Zone: "b", Bucket: "tc-lock", Status: http.StatusForbidden, Code: "AccessDenied"},
-		"not implemented":        {Zone: "b", Bucket: "tc-lock", Status: http.StatusNotImplemented, Code: "NotImplemented"},
-		"method not allowed":     {Zone: "b", Bucket: "tc-lock", Status: http.StatusMethodNotAllowed, Code: "MethodNotAllowed"},
-		"server error":           {Zone: "b", Bucket: "tc-lock", Status: http.StatusInternalServerError, Code: "InternalError"},
-		"transport":              {Zone: "b", Bucket: "tc-lock", Err: "context deadline exceeded"},
-		"transport, stale 200":   {Zone: "b", Bucket: "tc-lock", Err: "reset", Status: http.StatusOK, Config: want},
+		"unparsed body":          {Zone: "destination", Bucket: "tc-lock", Status: http.StatusOK, Unparsed: "EOF"},
+		"no such bucket":         {Zone: "destination", Bucket: "tc-lock", Status: http.StatusNotFound, Code: "NoSuchBucket"},
+		"404 without a code":     {Zone: "destination", Bucket: "tc-lock", Status: http.StatusNotFound},
+		"access denied":          {Zone: "destination", Bucket: "tc-lock", Status: http.StatusForbidden, Code: "AccessDenied"},
+		"not implemented":        {Zone: "destination", Bucket: "tc-lock", Status: http.StatusNotImplemented, Code: "NotImplemented"},
+		"method not allowed":     {Zone: "destination", Bucket: "tc-lock", Status: http.StatusMethodNotAllowed, Code: "MethodNotAllowed"},
+		"server error":           {Zone: "destination", Bucket: "tc-lock", Status: http.StatusInternalServerError, Code: "InternalError"},
+		"transport":              {Zone: "destination", Bucket: "tc-lock", Err: "context deadline exceeded"},
+		"transport, stale 200":   {Zone: "destination", Bucket: "tc-lock", Err: "reset", Status: http.StatusOK, Config: want},
 	}
 	// Per read: the prefix of the outcome of the destination, the source and
 	// the control. An outcome is the symptom after "symptom: ", or the error.
@@ -160,7 +160,7 @@ func TestLockReadJudgementDistinguishesAbsentRuleFromUnreadableLayout(t *testing
 		{"foreign namespace", prefix + strings.Replace(rule, "<Rule>", "<Rule xmlns=\"urn:other\">", 1) + suffix, "another fault:"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			read := observeLockRead("b", "tc-lock", http.StatusOK, []byte(tc.body), nil)
+			read := observeLockRead("destination", "tc-lock", http.StatusOK, []byte(tc.body), nil)
 			got := outcome(judgeDestination(read, want))
 			if tc.verdict == "" && got != "" || tc.verdict != "" && !strings.HasPrefix(got, tc.verdict) {
 				t.Fatalf("verdict=%q, want %q; read=%+v", got, tc.verdict, read)

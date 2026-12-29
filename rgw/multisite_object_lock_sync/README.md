@@ -11,18 +11,18 @@ are affected. Tentacle 20.2.5 and Umbrella 21.2.0 carry the correction.
 
 ## Procedure
 
-Run `./experiment run rgw/multisite_object_lock_sync` from the
-repository root. Docker must accommodate two single-OSD clusters at once.
-Each hosts one zone in the same realm and zonegroup. All components use
-the selected image.
+Run `./experiment run rgw/multisite_object_lock_sync` from the repository
+root. Docker must accommodate two single-OSD clusters at once. The zones
+`source`, the metadata master, and `destination` share a realm and a
+zonegroup. All components use the selected image.
 
-The metadata master creates a plain bucket and an empty object-lock bucket.
-Both must reach the peer, and a canary in the plain bucket must arrive
-byte for byte. The master must report versioning enabled and object lock
-enabled without a rule. It sets one day of GOVERNANCE retention and reads
-it back. After sync readiness and arrival of a later marker bucket, the
-peer has two minutes to return the same rule. If it does, the test repeats
-with one year of COMPLIANCE retention and a new marker.
+The source gets a plain bucket and an empty object-lock bucket. Both must
+reach the destination, and a canary in the plain bucket must arrive byte for
+byte. The source must report versioning enabled and object lock enabled
+without a rule. It sets one day of GOVERNANCE retention and reads it back.
+After sync readiness and arrival of a later marker bucket, the destination
+has two minutes to return the same rule. If it does, the test repeats with
+one year of COMPLIANCE retention and a new marker.
 
 For each comparison the source must still have the rule and both zones
 must report no lock configuration on the plain bucket. The test also
@@ -30,7 +30,7 @@ inspects the bucket instance JSON on both sides for diagnosis.
 
 ## Result
 
-- `REPRODUCED` means the peer reports no configuration or a different
+- `REPRODUCED` means the destination reports no configuration or a different
   configuration after the wait. A missing initial rule ends the comparison.
 - `NOT_REPRODUCED` requires both the initial rule and its replacement.
 - A failed control, an unreadable final response or an unrelated error
