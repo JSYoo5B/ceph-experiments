@@ -1,0 +1,19 @@
+{
+  "title": "If-None-Match for the completion of a multipart upload",
+  "timeout": "15m",
+  "defects": [
+    {
+      "refs": [{"tracker": 73076}],
+      "versions": {
+        "17.2.8": "affected",
+        "18.2.8": "affected",
+        "19.2.9": "affected",
+        "20.2.0": "affected",
+        "20.2.1": "fixed"
+      },
+      "unavailable": {
+        "before": "Quincy has the defect from 17.2.0 (src/rgw/rgw_op.cc), and ceph-testcontainers-go supports no older release."
+      }
+    }
+  ]
+}
