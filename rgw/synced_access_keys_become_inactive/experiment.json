@@ -1,0 +1,16 @@
+{
+  "title": "Access keys from a Reef master",
+  "timeout": "25m",
+  "defects": [
+    {
+      "refs": [{"tracker": 68985}],
+      "versions": {
+        "18.2.8": "before",
+        "19.2.0": "affected",
+        "19.2.1": "fixed",
+        "19.2.9": "fixed",
+        "20.2.0": "fixed"
+      }
+    }
+  ]
+}
