@@ -103,8 +103,13 @@ func upload(t *testing.T, lab *harness.Lab, name string, payload []byte) int {
 // should have. If want is 0, it only needs objects that belong to other names.
 func waitObjects(t *testing.T, lab *harness.Lab, pool, suffix string, want int) {
 	t.Helper()
-	names, err := harness.Poll(lab.Ctx, time.Minute, 30*time.Second, time.Second, func(context.Context) ([]string, bool, error) {
-		all := strings.Fields(lab.Exec("rados", "--pool", pool, "ls"))
+	names, err := harness.Poll(lab.Ctx, time.Minute, 30*time.Second, time.Second, func(ctx context.Context) ([]string, bool, error) {
+		code, out, err := harness.ExecCombined(ctx, lab.Client, "rados", "--pool", pool, "ls")
+		if err != nil || code != 0 {
+			// The timeout also applies to rados, and an OSD needs a moment after a pause.
+			return []string{string(out)}, false, err
+		}
+		all := strings.Fields(string(out))
 		var names []string
 		for _, name := range all {
 			if strings.HasSuffix(name, suffix) {
