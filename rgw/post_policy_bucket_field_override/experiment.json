@@ -1,0 +1,18 @@
+{
+  "title": "RGW browser upload with a bucket field in the form",
+  "timeout": "15m",
+  "defects": [
+    {
+      "refs": [{"tracker": 63004}],
+      "versions": {
+        "17.2.6": "affected",
+        "17.2.7": "fixed",
+        "18.2.0": "affected",
+        "18.2.1": "fixed"
+      },
+      "unavailable": {
+        "before": "Quincy has the defect from 17.2.0 (src/rgw/rgw_rest_s3.cc), and ceph-testcontainers-go supports no older release."
+      }
+    }
+  ]
+}
