@@ -1,0 +1,16 @@
+timeout: 25m
+# Each bucket has one index shard. A shard is listed in pages of 1000 names, and
+# the test needs one with more.
+clusters:
+  first:
+    osds: 1
+    ceph_options:
+      client: {rgw_override_bucket_index_max_shards: 1}
+  second:
+    osds: 1
+    ceph_options:
+      client: {rgw_override_bucket_index_max_shards: 1}
+# One zone per cluster. The first one is the metadata master.
+multisite:
+  zonegroups:
+    us: [first, second]
