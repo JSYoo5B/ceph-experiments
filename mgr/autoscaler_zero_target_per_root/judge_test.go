@@ -22,8 +22,22 @@ type observation struct {
 	Health []string
 }
 
+// The manager answers a command for a module that has stopped with this exit status and
+// text, followed by the error that stopped the module.
+const (
+	refusedExit = 5
+	refusal     = "Module 'pg_autoscaler' has experienced an error and cannot handle commands: "
+)
+
 // divided reports whether text names a division by zero in Python.
 func divided(text string) bool { return strings.Contains(text, "division by zero") }
+
+// refused reports whether the manager refused the command because a division by zero has
+// stopped the module.
+func refused(s status) bool {
+	_, cause, found := strings.Cut(s.Error, refusal)
+	return s.Exit == refusedExit && found && divided(cause)
+}
 
 // parseStatus reads the answer of a command with this exit status.
 func parseStatus(exit int, output string) (status, error) {
@@ -70,18 +84,14 @@ func moduleErrors(document string) ([]string, error) {
 	return found, nil
 }
 
-// judge returns the symptoms that the autoscaler divides by zero in its own run and in the
-// command. Without them the command must succeed, and the module must run.
+// judge returns the symptom that a division by zero has stopped the autoscaler. The manager
+// must then refuse its command. Otherwise the command must succeed, and the module must run.
 func judge(o observation) ([]string, error) {
-	failed := o.Status.Exit != 0
 	switch {
-	case failed && divided(o.Status.Error) && len(o.Health) == 1 && divided(o.Health[0]):
-		return []string{
-			"ceph osd pool autoscale-status fails with a division by zero",
-			"the autoscaler has stopped with a division by zero",
-		}, nil
-	case !failed && len(o.Health) == 0:
+	case refused(o.Status) && len(o.Health) == 1 && divided(o.Health[0]):
+		return []string{"a division by zero stops the autoscaler, and the manager refuses its command"}, nil
+	case o.Status.Exit == 0 && len(o.Health) == 0:
 		return nil, nil
 	}
-	return nil, fmt.Errorf("neither the division by zero nor a working autoscaler: %+v", o)
+	return nil, fmt.Errorf("neither stopped by a division by zero nor a working autoscaler: %+v", o)
 }

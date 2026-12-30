@@ -36,18 +36,20 @@ func TestModuleErrors(t *testing.T) {
 
 func TestJudge(t *testing.T) {
 	works := status{Pools: []string{"tc-class", "tc-default"}}
-	fails := status{Exit: 22, Error: "Error EINVAL: ZeroDivisionError: float division by zero"}
+	const answer = "Error EIO: Module 'pg_autoscaler' has experienced an error and cannot handle commands: "
+	refuses := status{Exit: 5, Error: answer + "float division by zero"}
 	stopped := []string{"Module 'pg_autoscaler' has failed: float division by zero"}
 	for name, c := range map[string]struct {
 		o                     observation
 		reproduced, wantError bool
 	}{
-		"both fail":                   {observation{fails, stopped}, true, false},
+		"the module has stopped":      {observation{refuses, stopped}, true, false},
 		"both work":                   {observation{works, nil}, false, false},
-		"only the command fails":      {observation{fails, nil}, false, true},
+		"only the command fails":      {observation{refuses, nil}, false, true},
 		"only the module fails":       {observation{works, stopped}, false, true},
-		"another error":               {observation{status{Exit: 22, Error: "KeyError"}, stopped}, false, true},
-		"another error of the module": {observation{fails, []string{"Module 'pg_autoscaler' has failed: x"}}, false, true},
+		"another error":               {observation{status{Exit: 5, Error: answer + "KeyError"}, stopped}, false, true},
+		"the command itself divides":  {observation{status{Exit: 22, Error: "Error EINVAL: ZeroDivisionError: float division by zero"}, stopped}, false, true},
+		"another error of the module": {observation{refuses, []string{"Module 'pg_autoscaler' has failed: x"}}, false, true},
 	} {
 		symptoms, err := judge(c.o)
 		if (err != nil) != c.wantError || (len(symptoms) > 0) != c.reproduced {

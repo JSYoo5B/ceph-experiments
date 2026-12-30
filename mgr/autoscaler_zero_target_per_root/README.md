@@ -5,8 +5,8 @@
 The PG autoscaler gives each CRUSH root a number of PG copies. The affected versions
 divide `mon_target_pg_per_osd` of an OSD by the number of roots that have it, as whole
 numbers. With two roots and a target of one, both get zero. The autoscaler then divides by
-this number. The module stops, and its command fails (Ceph Tracker 81357). The root of a
-device class overlaps the default root like this.
+this number. The module stops, and the manager refuses its command (Ceph Tracker 81357).
+The root of a device class overlaps the default root like this.
 
 `get_subtree_resource_status` and `_append_result` in
 [v20.2.6 module.py](https://github.com/ceph/ceph/blob/v20.2.6/src/pybind/mgr/pg_autoscaler/module.py) have the two divisions.
@@ -25,7 +25,8 @@ Umbrella 21.2.0 do not have the defect.
 ./experiment run mgr/autoscaler_zero_target_per_root
 ```
 
-One cluster with three OSDs of one device class. The autoscaler runs every five seconds.
+One cluster with three OSDs of one device class. The test sets the interval of the
+autoscaler to five seconds and waits until the wait of a minute before it has ended.
 
 1. As controls, the autoscaler must work with a target of one PG and a pool on the default
    root, and with a target of 100 and a second pool on the root of the device class.
@@ -36,8 +37,9 @@ runs `ceph osd pool autoscale-status`.
 
 ## Result
 
-- `REPRODUCED`: the command fails with a division by zero, and the health of the cluster
-  has an error of the module with the same cause.
+- `REPRODUCED`: the health of the cluster has an error of the module with a division by
+  zero. The manager refuses the command with `EIO`, because the module has stopped with
+  this error. The answer does not come from a calculation of the command itself.
 - `NOT_REPRODUCED`: the command succeeds, and the module has no error.
 - Any other combination fails the run.
 

@@ -19,6 +19,8 @@ func TestAutoscalerSmallTarget(t *testing.T) {
 	class := deviceClass(t, lab)
 	createPool(lab, "tc-default")
 	setTarget(lab, "1")
+	// The loop uses the new interval only after the wait that it is in, of a minute by default.
+	time.Sleep(65 * time.Second)
 	requireWorking(t, "one root with the small target", observe(t, lab, "one root, target 1"))
 	setTarget(lab, "100")
 	lab.Exec("ceph", "osd", "crush", "rule", "create-replicated", "tc-class", "default", "osd", class)
@@ -28,7 +30,8 @@ func TestAutoscalerSmallTarget(t *testing.T) {
 	// When both roots share the small target.
 	setTarget(lab, "1")
 
-	// Then the autoscaler of an affected version divides by zero, and the others go on.
+	// Then the autoscaler of an affected version stops at a division by zero, and the others
+	// go on.
 	lab.Report(judge(observe(t, lab, "two roots, target 1")))
 }
 
