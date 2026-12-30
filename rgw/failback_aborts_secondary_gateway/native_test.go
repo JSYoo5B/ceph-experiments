@@ -56,7 +56,7 @@ func TestFailback(t *testing.T) {
 	createUser(t, lab, "first", "tc-failback")
 
 	// Then the gateway of an affected second zone aborts at the empty list of the failover, and a fixed one syncs the user.
-	lab.Report(judge(waitUser(t, lab, "tc-failback")))
+	lab.Report(judge(waitUser(t, lab, "tc-failback"), start))
 }
 
 // admin runs radosgw-admin in a zone, whose gateway does not have to run.
@@ -139,7 +139,7 @@ func waitUser(t *testing.T, lab *harness.Lab, user string) observation {
 		}
 		o.Crash = crashReport(string(log))
 		if _, backtrace, found := strings.Cut(string(log), "*** Caught signal"); found {
-			t.Logf("the abort of the gateway:%.4000s", backtrace)
+			t.Logf("the abort of the gateway:%.6000s", backtrace)
 		}
 	}
 	t.Logf("the user %s in the second zone: %+v, %v", user, o, err)

@@ -53,7 +53,9 @@ Two clusters with one OSD, one gateway and one zone each. The zone `first` is th
 ## Result
 
 - `REPRODUCED`: the gateway of `second` aborts at the assertion that an index is less than
-  the size of a vector, with `RGWMetaSyncCR::operate` in the backtrace.
+  the size of a vector, in the thread of the metadata sync. Its last message is the start
+  of the period before the failover, which comes right before the read of the list in the
+  period of the failover.
 - `NOT_REPRODUCED`: the gateway runs, and the last user arrives in `second`.
 - Any other result fails the run.
 
