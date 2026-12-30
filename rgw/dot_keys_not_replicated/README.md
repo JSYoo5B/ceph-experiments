@@ -41,4 +41,5 @@ of one zonegroup. The client of the test sends paths as they are.
 
 ## Not covered
 
-Keys that have `.` or `..` as a part between slashes, and the full sync of a bucket.
+Keys that have `.` or `..` as a part between slashes. The bucket is new, so its objects can
+arrive by the full sync or by the incremental sync. The test does not tell these apart.
