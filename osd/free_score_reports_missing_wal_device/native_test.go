@@ -41,7 +41,8 @@ func newStore(t *testing.T, lab *harness.Lab, id int, devices, missing []string,
 	s := store{devices, missing, map[string]observation{}}
 	for _, command := range commands {
 		errors := "/tmp/" + command + ".err"
-		code, out, err := harness.ExecCombined(lab.Ctx, lab.Client, "sh", "-c", `exec ceph-bluestore-tool "$1" --path "$2" 2>"$3"`, "sh", command, path, errors)
+		// The log goes to the same output by default and can split a line of the tool.
+		code, out, err := harness.ExecCombined(lab.Ctx, lab.Client, "sh", "-c", `exec ceph-bluestore-tool "$1" --path "$2" --err-to-stderr=false 2>"$3"`, "sh", command, path, errors)
 		if err != nil {
 			t.Fatal(err)
 		}

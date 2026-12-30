@@ -21,9 +21,8 @@ type observation struct {
 }
 
 var (
-	answer = regexp.MustCompile(`(?m)^(block|bluefs-db|bluefs-wal):$`)
-	// The log of the tool goes to the same output and can share a line with it.
-	failure = regexp.MustCompile(`failure querying '([^']*)'`)
+	answer  = regexp.MustCompile(`(?m)^(block|bluefs-db|bluefs-wal):$`)
+	failure = regexp.MustCompile(`(?m)^failure querying '([^']*)'$`)
 )
 
 // parse reads the two outputs of the tool.

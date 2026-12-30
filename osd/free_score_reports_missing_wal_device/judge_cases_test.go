@@ -6,7 +6,7 @@ import (
 )
 
 func TestParse(t *testing.T) {
-	o := parse(0, "block:\n{\n    \"fragmentation_rating\": 0\n}\n\nbluefs-db:\n{}\n", "failure querying 'bluefs-wal'2026-01-01T00:00:00 -1 asok(0x1) AdminSocket: request not defined\n\n")
+	o := parse(0, "block:\n{\n    \"fragmentation_rating\": 0\n}\n\nbluefs-db:\n{}\n", "failure querying 'bluefs-wal'\n")
 	if o.Exit != 0 || !slices.Equal(o.Answered, []string{block, db}) || !slices.Equal(o.Failed, []string{wal}) {
 		t.Errorf("got %+v", o)
 	}
