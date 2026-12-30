@@ -1,0 +1,16 @@
+{
+  "title": "DeleteObjects on a bucket with notifications",
+  "timeout": "17m",
+  "defects": [
+    {
+      "refs": [{"tracker": 63580}],
+      "versions": {
+        "17.2.6": "before",
+        "17.2.7": "affected",
+        "17.2.8": "fixed",
+        "18.2.4": "affected",
+        "18.2.5": "fixed"
+      }
+    }
+  ]
+}

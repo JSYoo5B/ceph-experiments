@@ -1,0 +1,15 @@
+timeout: 10m
+cluster:
+  osds: 1
+  ceph_options:
+    client.admin:
+      # Garbage collection runs only when the test starts it.
+      rgw_enable_gc_threads: false
+      # All deleted objects go to one shard and can be removed at once.
+      rgw_gc_max_objs: 1
+      rgw_gc_obj_min_wait: 0
+# An HTTP listener and an S3 user.
+gateway:
+  # The test deletes the pool of this class.
+  storage_classes:
+    DOOMED: {pool: tc-gc.doomed.data}
