@@ -37,10 +37,12 @@ it looks at every object.
 
 ## Result
 
-- `REPRODUCED`: the last task is still in the queue, no task is running, and the
-  clone still has its parent.
+- `REPRODUCED`: the queue has exactly the task of the deleted pool and the last one,
+  neither is running, the manager never tried the last one, and its clone still has
+  its parent.
 - `NOT_REPRODUCED`: the last clone is flattened, and the queue is empty.
-- Any other combination fails the run.
+- Any other combination fails the run, such as a last task that failed and waits for
+  another attempt.
 
 ## Not covered
 

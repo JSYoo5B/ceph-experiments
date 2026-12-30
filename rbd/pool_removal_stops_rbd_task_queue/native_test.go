@@ -21,8 +21,8 @@ func TestTaskOfDeletedPool(t *testing.T) {
 	createClones(lab, "kept/large", "1T", "kept/slow")
 	for _, clone := range []string{"kept/before", "deleted/before"} {
 		addFlatten(lab, clone)
-		if r := waitFlatten(t, lab, clone); r != (result{Flattened: true}) {
-			t.Fatalf("control not established: the flatten of %s: %+v", clone, r)
+		if s := waitFlatten(t, lab, clone); !s.done() {
+			t.Fatalf("control not established: the flatten of %s: %+v", clone, s)
 		}
 	}
 
@@ -39,7 +39,7 @@ func TestTaskOfDeletedPool(t *testing.T) {
 	// pool, so that a new task never runs. A fixed one drops the task and runs
 	// the new one.
 	addFlatten(lab, "kept/after")
-	lab.Report(judge(waitFlatten(t, lab, "kept/after"), tasks(t, lab)))
+	lab.Report(judge(waitFlatten(t, lab, "kept/after")))
 }
 
 // createClones creates an image with a protected snapshot and clones of it.
@@ -90,19 +90,19 @@ func waitSlow(t *testing.T, lab *harness.Lab) {
 	time.Sleep(15 * time.Second)
 }
 
-// waitFlatten waits at most a minute until the task of the clone is done.
-func waitFlatten(t *testing.T, lab *harness.Lab, clone string) result {
+// waitFlatten waits at most a minute until the flatten of the clone is done, and
+// returns the last state.
+func waitFlatten(t *testing.T, lab *harness.Lab, clone string) state {
 	t.Helper()
-	var r result
+	var s state
 	for deadline := time.Now().Add(time.Minute); time.Now().Before(deadline); time.Sleep(time.Second) {
-		r = result{Flattened: !hasParent(lab.Exec("rbd", "info", clone))}
-		for _, queued := range tasks(t, lab) {
-			r.Listed = r.Listed || queued.is(clone)
-		}
-		if r.Flattened && !r.Listed {
+		// A task that is no longer in the queue has already changed the clone.
+		s = state{Queue: tasks(t, lab)}
+		s.Flattened = !hasParent(lab.Exec("rbd", "info", clone))
+		if s.done() {
 			break
 		}
 	}
-	t.Logf("%s: %+v", clone, r)
-	return r
+	t.Logf("%s: %+v", clone, s)
+	return s
 }

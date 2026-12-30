@@ -11,8 +11,24 @@ func TestTask(t *testing.T) {
 	if err := json.Unmarshal([]byte(document), &queue); err != nil {
 		t.Fatal(err)
 	}
-	if len(queue) != 1 || !queue[0].is("kept/slow") || queue[0].is("kept/after") || !queue[0].InProgress {
+	if len(queue) != 1 || queue[0].waits("kept/slow") || !queue[0].is("kept/slow") || queue[0].is("kept/after") || !queue[0].InProgress {
 		t.Errorf("%+v", queue)
+	}
+}
+
+func TestTaskWaits(t *testing.T) {
+	for document, want := range map[string]bool{
+		`{"refs":{"image_name":"after","pool_name":"kept"}}`:                                            true,
+		`{"refs":{"image_name":"slow","pool_name":"kept"}}`:                                             false,
+		`{"refs":{"image_name":"after","pool_name":"kept"},"retry_message":"error","retry_attempts":1}`: false,
+	} {
+		var e task
+		if err := json.Unmarshal([]byte(document), &e); err != nil {
+			t.Fatal(err)
+		}
+		if got := e.waits("kept/after"); got != want {
+			t.Errorf("%s: %t", document, got)
+		}
 	}
 }
 
@@ -28,20 +44,35 @@ func TestHasParent(t *testing.T) {
 }
 
 func TestJudge(t *testing.T) {
-	idle, running := []task{{}}, []task{{InProgress: true}}
+	entry := func(pool, image string) task {
+		var e task
+		e.Refs.Pool, e.Refs.Image = pool, image
+		return e
+	}
+	deleted, after := entry("deleted", "queued"), entry("kept", "after")
+	running, retried, failed, deletedRuns := after, after, after, deleted
+	running.InProgress = true
+	retried.Attempts = 1
+	failed.Message = "error"
+	deletedRuns.InProgress = true
 	for name, c := range map[string]struct {
-		later                 result
-		queue                 []task
+		state                 state
 		reproduced, wantError bool
 	}{
-		"it stayed in the queue":      {result{Listed: true}, idle, true, false},
-		"it ran":                      {result{Flattened: true}, nil, false, false},
-		"another task still runs":     {result{Listed: true}, running, false, true},
-		"it is lost":                  {result{}, nil, false, true},
-		"it ran, but is still listed": {result{Listed: true, Flattened: true}, idle, false, true},
-		"it ran, but another waits":   {result{Flattened: true}, idle, false, true},
+		"the queue stopped":                 {state{Queue: []task{deleted, after}}, true, false},
+		"the later task ran":                {state{Flattened: true}, false, false},
+		"the later task runs":               {state{Queue: []task{deleted, running}}, false, true},
+		"the later task is retried":         {state{Queue: []task{deleted, retried}}, false, true},
+		"the later task has an error":       {state{Queue: []task{deleted, failed}}, false, true},
+		"the task of the deleted pool runs": {state{Queue: []task{deletedRuns, after}}, false, true},
+		"the task of the deleted pool left": {state{Queue: []task{after}}, false, true},
+		"only the later task left":          {state{Queue: []task{deleted}}, false, true},
+		"a third task waits":                {state{Queue: []task{deleted, after, entry("kept", "slow")}}, false, true},
+		"the later task is lost":            {state{}, false, true},
+		"the later task ran, but both wait": {state{Queue: []task{deleted, after}, Flattened: true}, false, true},
+		"the later task ran, but one waits": {state{Queue: []task{deleted}, Flattened: true}, false, true},
 	} {
-		symptoms, err := judge(c.later, c.queue)
+		symptoms, err := judge(c.state)
 		if (err != nil) != c.wantError || (len(symptoms) > 0) != c.reproduced {
 			t.Errorf("%s: %q, %v", name, symptoms, err)
 		}

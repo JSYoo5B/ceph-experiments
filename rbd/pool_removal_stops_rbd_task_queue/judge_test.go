@@ -12,35 +12,42 @@ type task struct {
 		Image string `json:"image_name"`
 	} `json:"refs"`
 	InProgress bool `json:"in_progress"`
+	// Attempts is how often the manager has executed the task without success.
+	Attempts int `json:"retry_attempts"`
+	// Message is the error of the last attempt.
+	Message string `json:"retry_message"`
 }
 
 func (t task) is(image string) bool { return t.Refs.Pool+"/"+t.Refs.Image == image }
 
-// result is what became of the flatten of a clone.
-type result struct {
-	// Listed reports whether the queue still has the task.
-	Listed bool
-	// Flattened reports whether the clone has no parent.
+// waits reports whether the task is that of the image and was never executed.
+func (t task) waits(image string) bool {
+	return t.is(image) && !t.InProgress && t.Attempts == 0 && t.Message == ""
+}
+
+// state is the queue of the manager and, read after it, whether a clone has no
+// parent.
+type state struct {
+	Queue     []task
 	Flattened bool
 }
+
+// done reports whether the flatten of the clone is done and no other task is left.
+func (s state) done() bool { return s.Flattened && len(s.Queue) == 0 }
 
 // hasParent reports whether info, the output of "rbd info", names a parent.
 func hasParent(info string) bool { return strings.Contains(info, "\n\tparent: ") }
 
-// judge returns the symptom that the later task stayed in the queue. queue is
-// what the queue has at the end. Without the symptom the later task must be done
-// and the queue empty.
-func judge(later result, queue []task) ([]string, error) {
+// judge returns the symptom that the queue has stopped: it still has the task of
+// the deleted pool and behind it the later task, which was never executed.
+// Without the symptom the later task must be done and the queue empty.
+func judge(s state) ([]string, error) {
+	q := s.Queue
 	switch {
-	case later == result{Listed: true}:
-		for _, t := range queue {
-			if t.InProgress {
-				return nil, fmt.Errorf("the manager still runs a task: %+v", queue)
-			}
-		}
+	case !s.Flattened && len(q) == 2 && q[0].is("deleted/queued") && !q[0].InProgress && q[1].waits("kept/after"):
 		return []string{"a task of another pool never ran after the pool was deleted"}, nil
-	case later != result{Flattened: true} || len(queue) > 0:
-		return nil, fmt.Errorf("the later task neither stayed in the queue nor ran: %+v, queue %+v", later, queue)
+	case s.done():
+		return nil, nil
 	}
-	return nil, nil
+	return nil, fmt.Errorf("the queue neither stopped at the task of the deleted pool nor ran the later task: %+v", s)
 }
