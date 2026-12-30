@@ -18,11 +18,13 @@ const (
 // countProgram prints how many objects of the data pool have the text $1.
 const countProgram = `
 pool=default.rgw.buckets.data
+# The shell does not see that a command in a process substitution failed.
+objects=$(rados --pool "$pool" ls)
 n=0
 while read -r object; do
 	rados --pool "$pool" get "$object" /tmp/object </dev/null
 	if grep -qF "$1" /tmp/object; then n=$((n + 1)); fi
-done < <(rados --pool "$pool" ls)
+done <<<"$objects"
 echo "$n"
 `
 
