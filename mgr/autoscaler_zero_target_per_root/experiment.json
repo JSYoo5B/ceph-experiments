@@ -1,0 +1,17 @@
+{
+  "title": "PG autoscaler with overlapping roots and a small target",
+  "timeout": "17m",
+  "defects": [
+    {
+      "refs": [{"tracker": 81357}],
+      "versions": {
+        "19.2.9": "before",
+        "20.2.4": "before",
+        "20.2.5": "affected",
+        "20.2.6": "affected",
+        "21.2.0": "before",
+        "21.2.1": "fixed"
+      }
+    }
+  ]
+}
