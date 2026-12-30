@@ -3,6 +3,7 @@ package client_evict_without_filter_evicts_all_test
 import (
 	"fmt"
 	"slices"
+	"strings"
 )
 
 // client is what a client showed after a command.
@@ -27,6 +28,12 @@ type eviction struct {
 	Clients []client `json:"clients"`
 }
 
+// refused reports whether the command was refused because it has no filter: 22 is the
+// exit code of ceph for EINVAL.
+func (e eviction) refused() bool {
+	return e.Exit == 22 && strings.Contains(e.Output, "saw 0 of filters")
+}
+
 type report struct {
 	Start    []client `json:"start"`
 	ByID     eviction `json:"by_id"`
@@ -34,8 +41,8 @@ type report struct {
 }
 
 // judge returns the symptom that the command without a filter evicted the two
-// clients that were left. Without it the command must be refused, and both must
-// still be served. As controls, all clients are served at first, and the eviction
+// clients that were left. Without it the command must be refused for the
+// missing filter, and both must still be served. As controls, all clients are served at first, and the eviction
 // by ID affects only the third one.
 func judge(r report) ([]string, error) {
 	left := []client{serving, serving, evicted}
@@ -46,7 +53,7 @@ func judge(r report) ([]string, error) {
 		return nil, fmt.Errorf("control not established: the eviction by ID: %+v", r.ByID)
 	case r.NoFilter.Exit == 0 && slices.Equal(r.NoFilter.Clients, []client{evicted, evicted, evicted}):
 		return []string{"the command without a filter evicted and blocklisted every client"}, nil
-	case r.NoFilter.Exit == 0 || !slices.Equal(r.NoFilter.Clients, left):
+	case !r.NoFilter.refused() || !slices.Equal(r.NoFilter.Clients, left):
 		return nil, fmt.Errorf("the command without a filter neither evicted every client nor was refused: %+v", r.NoFilter)
 	}
 	return nil, nil

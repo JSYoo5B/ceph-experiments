@@ -1,8 +1,8 @@
-# Mounts the filesystem argv[1] with three libcephfs clients, each with an open
-# file. Evicts the third one by its ID and then sends the eviction command without
-# a filter. Prints the exit code and the output of both commands and, after each,
-# what the clients show: whether the MDS has their session, whether their address
-# is on the blocklist, and whether they can still create a file.
+# Mounts the filesystem argv[1] with three libcephfs clients. Evicts the third one
+# by its ID and then sends the eviction command without a filter. Prints the exit
+# code and the output of both commands and, after each, what the clients show:
+# whether the MDS has their session, whether their address is on the blocklist, and
+# whether they can still create a file.
 import json
 import os
 import subprocess

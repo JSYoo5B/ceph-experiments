@@ -37,8 +37,10 @@ blocklist, and lets it make a new file with data within 20 seconds.
 
 - `REPRODUCED`: the command succeeded. The MDS has no session of the clients, all
   are on the blocklist, and none can make a file.
-- `NOT_REPRODUCED`: the command was refused, and the first two clients still work.
-- Any other combination fails the run.
+- `NOT_REPRODUCED`: the command was refused with the exit code 22 (`EINVAL`) because it
+  has no filter, and the first two clients still work.
+- Any other combination fails the run, such as a command that fails with another exit
+  code.
 
 ## Not covered
 
