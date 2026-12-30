@@ -1,0 +1,19 @@
+{
+  "title": "Rollback of a group snapshot with a removed image",
+  "timeout": "15m",
+  "defects": [
+    {
+      "refs": [{"tracker": 66300}],
+      "versions": {
+        "17.2.7": "affected",
+        "17.2.8": "fixed",
+        "18.2.4": "affected",
+        "18.2.5": "fixed",
+        "19.2.0": "fixed"
+      },
+      "unavailable": {
+        "before": "Quincy has the defect from 17.2.0 (src/librbd/api/Group.cc), and ceph-testcontainers-go supports no older release."
+      }
+    }
+  ]
+}
