@@ -14,14 +14,16 @@ the attributes change. `RGWRados::set_attrs` in
 [v21.2.0 rgw_rados.cc](https://github.com/ceph/ceph/blob/v21.2.0/src/rgw/driver/rados/rgw_rados.cc)
 removes it then.
 
-Reef has the defect from 18.2.0. Reef, Squid and Tentacle have no correction, and Umbrella
+From the source, Reef has this check from 18.2.0. Reef, Squid and Tentacle have no correction, and Umbrella
 has it from its first release.
 
-Quincy does not have the check, but is not in the set, because the control fails there. A
-change of the attributes keeps the modification time of the object in
-[v17.2.8 rgw_sal_rados.cc](https://github.com/ceph/ceph/blob/v17.2.8/src/rgw/rgw_sal_rados.cc),
-and the other zone then takes its object for the same one.
-[v18.2.8](https://github.com/ceph/ceph/blob/v18.2.8/src/rgw/driver/rados/rgw_sal_rados.cc)
+The experiment can tell the defect apart only from 18.2.5. In Quincy, which does not have
+the check, and from the source also in 18.2.0 to 18.2.4 a change of the attributes keeps the modification time of
+the object, for example in
+[v17.2.8 rgw_sal_rados.cc](https://github.com/ceph/ceph/blob/v17.2.8/src/rgw/rgw_sal_rados.cc).
+The other zone then takes its object for the same one, no change arrives in any direction,
+and the control fails.
+[v18.2.5](https://github.com/ceph/ceph/blob/v18.2.5/src/rgw/driver/rados/rgw_sal_rados.cc)
 adds a nanosecond to the time.
 [experiment.json](experiment.json) lists the comparison set.
 
