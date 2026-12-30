@@ -1,0 +1,17 @@
+{
+  "title": "Auth command with its caps in one string",
+  "timeout": "15m",
+  "defects": [
+    {
+      "refs": [{"tracker": 54558}],
+      "versions": {
+        "17.2.3": "affected",
+        "17.2.4": "fixed",
+        "18.2.0": "fixed"
+      },
+      "unavailable": {
+        "before": "Quincy has the defect from 17.2.0 (src/mon/Monitor.cc), and ceph-testcontainers-go supports no older release."
+      }
+    }
+  ]
+}
