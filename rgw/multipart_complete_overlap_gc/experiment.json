@@ -1,0 +1,19 @@
+{
+  "title": "Overlapping completions of an upload",
+  "timeout": "20m",
+  "defects": [
+    {
+      "refs": [{"tracker": 75375}],
+      "versions": {
+        "17.2.8": "affected",
+        "18.2.8": "affected",
+        "19.2.9": "affected",
+        "20.2.6": "affected",
+        "21.2.0": "fixed"
+      },
+      "unavailable": {
+        "before": "Quincy has the defect from 17.2.0 (src/rgw/rgw_op.cc), and ceph-testcontainers-go supports no older release."
+      }
+    }
+  ]
+}
