@@ -11,6 +11,7 @@ func TestJudge(t *testing.T) {
 	}{
 		"the object is kept":              {observation{deleted, kept, nil, true}, true, false},
 		"the same marker":                 {observation{deleted, deleted, nil, false}, false, false},
+		"the marker, but still readable":  {observation{deleted, deleted, nil, true}, false, true},
 		"kept, but not readable":          {observation{deleted, kept, nil, false}, false, true},
 		"a marker with another ID only":   {observation{deleted, kept[:1], nil, false}, false, true},
 		"nothing is left":                 {observation{deleted, nil, nil, false}, false, true},

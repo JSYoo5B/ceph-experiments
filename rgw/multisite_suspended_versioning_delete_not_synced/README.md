@@ -28,7 +28,7 @@ zonegroup. Versioning of one bucket is enabled and then suspended, and another b
 never had it.
 
 1. The test stores an object in both buckets in the first zone. The second zone must
-   return both.
+   return the data of both.
 2. The trigger is a delete of both objects in the first zone. The test waits until the
    second zone does not return them either, and then lists all versions in both zones.
 3. As controls, the first zone must only have a marker with the ID `null`, and the bucket
