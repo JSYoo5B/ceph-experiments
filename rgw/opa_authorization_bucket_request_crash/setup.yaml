@@ -1,0 +1,10 @@
+timeout: 10m
+cluster:
+  osds: 1
+  ceph_options:
+    client.admin:
+      # The test starts a server at this address in the container of the
+      # gateway, and turns on its use later with rgw_use_opa_authz.
+      rgw_opa_url: http://127.0.0.1:8181/allow
+# An HTTP listener and an S3 user.
+gateway: {}
