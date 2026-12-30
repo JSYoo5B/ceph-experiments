@@ -1,0 +1,14 @@
+timeout: 12m
+cluster:
+  osds: 3
+  pools:
+    - name: tc-pool
+      application: rados
+      pgs: 1
+      replicas: 3
+      # The primary serves alone while both replicas are down.
+      min_size: 1
+  ceph_options:
+    osd:
+      # Skip the benchmark that each new OSD runs at its start.
+      osd_mclock_skip_benchmark: true
