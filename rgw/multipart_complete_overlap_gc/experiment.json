@@ -1,6 +1,6 @@
 {
   "title": "Overlapping completions of an upload",
-  "timeout": "20m",
+  "timeout": "30m",
   "defects": [
     {
       "refs": [{"tracker": 75375}],

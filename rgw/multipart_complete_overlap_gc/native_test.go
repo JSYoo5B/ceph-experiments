@@ -20,8 +20,9 @@ const (
 	bucket          = "tc-bucket"
 	indexPool       = "default.rgw.buckets.index"
 	parts, partSize = 2, 5 << 20
-	// step outlasts the lock of a completion, which rgw_mp_lock_max_time in setup.yaml limits.
-	step = 3 * time.Second
+	// lockTime outlasts the lock of a completion, which rgw_mp_lock_max_time in setup.yaml
+	// limits.
+	lockTime = 125 * time.Second
 )
 
 var content = harness.RBDPayload(parts*partSize, 1)
@@ -67,8 +68,12 @@ func completeInPause(t *testing.T, lab *harness.Lab, osd *ceph.OSDContainer, u u
 	var answers []<-chan int
 	for range count {
 		answers = append(answers, u.send(t, lab, http.MethodPost, u.complete))
-		time.Sleep(step)
+		if len(answers) == 1 {
+			time.Sleep(lockTime)
+		}
 	}
+	// The second completion needs a moment to reach the paused OSD too.
+	time.Sleep(3 * time.Second)
 	first := len(answers[0])
 	if err := pause.Resume(lab.Ctx); err != nil {
 		t.Fatal(err)

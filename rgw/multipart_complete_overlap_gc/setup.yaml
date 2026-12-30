@@ -1,13 +1,18 @@
-timeout: 15m
+timeout: 25m
 cluster:
   # The test puts one pool on the first OSD and all others on the second.
   osds: 2
   replicas: 1
   min_size: 1
   ceph_options:
+    osd:
+      # While the OSD is paused, its read leases must not expire: a PG without replicas
+      # can wait for ever then. They last for 0.8 times this many seconds.
+      osd_heartbeat_grace: 1000
     client.admin:
-      # A second completion can start as soon as the lock of the first has expired.
-      rgw_mp_lock_max_time: 1
+      # A second completion can start as soon as the lock of the first has expired. Two
+      # minutes is the least that Umbrella accepts.
+      rgw_mp_lock_max_time: 120
 gateway: {}
 s3_client:
-  timeout: 90s
+  timeout: 5m

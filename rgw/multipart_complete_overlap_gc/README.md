@@ -25,13 +25,14 @@ Reef 18.2.8, Squid 19.2.9 and Tentacle 20.2.6.
 ```
 
 One cluster with two OSDs and one gateway. The pool of the bucket index is alone on one
-OSD. The lock of a completion expires after one second. Each upload has two parts of 5
-MiB. The test collects all garbage before it reads an object.
+OSD. The lock of a completion expires after two minutes, the least that Umbrella accepts.
+Each upload has two parts of 5 MiB. The test collects all garbage before it reads an
+object.
 
 1. As controls, an upload that is completed without a pause must be readable, and also one
-   that is completed once during a pause of the OSD.
-2. The trigger is a pause in which the test completes an upload, waits three seconds and
-   sends the same request again. After three more seconds the pause ends.
+   that is completed once during a pause of the OSD of a little more than two minutes.
+2. The trigger is a pause of the same length in which the test sends the completion of an
+   upload twice, the second time after the lock of the first has expired.
 
 ## Result
 
