@@ -25,6 +25,9 @@ const (
 	lockTime = 125 * time.Second
 )
 
+// inProgress is in the answer to a completion that finds the lock of another one.
+const inProgress = "This multipart completion is already in progress"
+
 var content = harness.RBDPayload(parts*partSize, 1)
 
 // TestOverlap reports whether a second completion of an upload deletes the data of the object.
@@ -34,15 +37,16 @@ func TestOverlap(t *testing.T) {
 	lab := harness.Start(t)
 	lab.OwnBuckets(bucket)
 	u := startUpload(t, lab, "without-pause")
-	requireData(t, lab, u, <-u.send(t, lab, http.MethodPost, u.complete))
+	requireData(t, lab, u, (<-u.send(t, lab)).status)
 	osd := separate(t, lab, indexPool)
 	u = startUpload(t, lab, "one-completion")
-	requireData(t, lab, u, completeInPause(t, lab, osd, u, 1)[0])
+	first, _, _ := completeInPause(t, lab, osd, u, false)
+	requireData(t, lab, u, first.status)
 
 	// When a client completes an upload again, while the first request still waits.
 	u = startUpload(t, lab, "two-completions")
-	statuses := completeInPause(t, lab, osd, u, 2)
-	o := observation{First: statuses[0], Second: statuses[1]}
+	first, second, early := completeInPause(t, lab, osd, u, true)
+	o := observation{First: first.status, Second: second.status, Refused: early && strings.Contains(second.body, inProgress)}
 	o.Download, o.Right = u.download(t, lab)
 
 	// Then the data is gone on an affected version, and is still there on a fixed one.
@@ -57,35 +61,38 @@ func requireData(t *testing.T, lab *harness.Lab, u upload, status int) {
 	}
 }
 
-// completeInPause sends the completion count times while the OSD is paused, and returns the
-// statuses after the pause.
-func completeInPause(t *testing.T, lab *harness.Lab, osd *ceph.OSDContainer, u upload, count int) []int {
+// completeInPause completes an upload while the OSD is paused, and can do it again after the
+// lock of the first completion has expired. It returns both answers, and whether the second one
+// came during the pause.
+func completeInPause(t *testing.T, lab *harness.Lab, osd *ceph.OSDContainer, u upload, again bool) (first, second answer, early bool) {
 	t.Helper()
 	pause, err := fault.Pause(lab.Ctx, lab.Cluster, osd.Container)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var answers []<-chan int
-	for range count {
-		answers = append(answers, u.send(t, lab, http.MethodPost, u.complete))
-		if len(answers) == 1 {
-			time.Sleep(lockTime)
+	firsts := u.send(t, lab)
+	time.Sleep(lockTime)
+	var seconds <-chan answer
+	if again {
+		seconds = u.send(t, lab)
+		// A completion that gets the lock waits for the paused OSD, and another one is refused.
+		select {
+		case second = <-seconds:
+			early = true
+		case <-time.After(15 * time.Second):
 		}
 	}
-	// The second completion needs a moment to reach the paused OSD too.
-	time.Sleep(3 * time.Second)
-	first := len(answers[0])
+	ended := len(firsts)
 	if err := pause.Resume(lab.Ctx); err != nil {
 		t.Fatal(err)
 	}
-	if first != 0 {
+	if ended != 0 {
 		t.Fatal("condition not established: the first completion ended during the pause")
 	}
-	var statuses []int
-	for _, answer := range answers {
-		statuses = append(statuses, <-answer)
+	if again && !early {
+		second = <-seconds
 	}
-	return statuses
+	return <-firsts, second, early
 }
 
 // separate puts a pool on the first OSD and every other pool on the second. It returns the
@@ -146,42 +153,52 @@ func startUpload(t *testing.T, lab *harness.Lab, key string) upload {
 	return u
 }
 
-// send sends a request for the upload in the background. The channel gets its status, or 0 if
-// there is no answer.
-func (u upload) send(t *testing.T, lab *harness.Lab, method, body string) <-chan int {
-	status := make(chan int, 1)
+// answer is the answer to a request. The status is 0 if there is none.
+type answer struct {
+	status int
+	body   string
+}
+
+// send sends the completion of the upload in the background.
+func (u upload) send(t *testing.T, lab *harness.Lab) <-chan answer {
+	answers := make(chan answer, 1)
 	go func() {
-		request, err := http.NewRequestWithContext(lab.Ctx, method, lab.S3.Endpoint+u.path+"?uploadId="+u.id, strings.NewReader(body))
+		request, err := http.NewRequestWithContext(lab.Ctx, http.MethodPost, lab.S3.Endpoint+u.path+"?uploadId="+u.id, strings.NewReader(u.complete))
 		if err != nil {
 			t.Error(err)
-			status <- 0
+			answers <- answer{}
 			return
 		}
-		harness.S3Sign(request, lab.S3, []byte(body), time.Now().UTC(), "s3")
+		harness.S3Sign(request, lab.S3, []byte(u.complete), time.Now().UTC(), "s3")
 		response, err := lab.S3.HTTP.Do(request)
 		if err != nil {
-			t.Logf("%s: %v", method, err)
-			status <- 0
+			t.Logf("the completion of %s: %v", u.path, err)
+			answers <- answer{}
 			return
 		}
-		answer, err := io.ReadAll(response.Body)
+		body, err := io.ReadAll(response.Body)
 		_ = response.Body.Close()
-		t.Logf("%s of the upload %s: status %d %s, %v", method, u.path, response.StatusCode, harness.S3ErrorCode(answer), err)
-		status <- response.StatusCode
+		t.Logf("the completion of %s: status %d, %v: %s", u.path, response.StatusCode, err, body)
+		answers <- answer{response.StatusCode, string(body)}
 	}()
-	return status
+	return answers
 }
 
 // download collects the garbage and returns whether the object has its content.
 func (u upload) download(t *testing.T, lab *harness.Lab) (int, bool) {
 	t.Helper()
-	last, err := harness.Poll(lab.Ctx, 2*time.Minute, time.Minute, time.Second, func(context.Context) (int, bool, error) {
-		harness.RGWAdmin(t, lab.Ctx, lab.Gateway, "gc", "process", "--include-all")
-		left := harness.Decode[[]any](t, string(harness.RGWAdmin(t, lab.Ctx, lab.Gateway, "gc", "list", "--include-all")))
-		return len(left), len(left) == 0, nil
-	})
-	if err != nil {
-		t.Fatalf("condition not established: %d entries left for the garbage collection: %v", last.Value, err)
+	ctx, cancel := context.WithTimeout(lab.Ctx, 2*time.Minute)
+	defer cancel()
+	for left := []any{nil}; len(left) > 0; time.Sleep(time.Second) {
+		_, err := lab.Gateway.Admin(ctx, "gc", "process", "--include-all")
+		if err != nil {
+			t.Fatalf("condition not established: %d entries left for the garbage collection: %v", len(left), err)
+		}
+		out, err := lab.Gateway.Admin(ctx, "gc", "list", "--include-all")
+		if err != nil {
+			t.Fatalf("condition not established: the list of the garbage collection: %v", err)
+		}
+		left = harness.Decode[[]any](t, string(out))
 	}
 	harness.S3Require(t, harness.S3Do(t, lab.Ctx, lab.S3, "s3", http.MethodHead, u.path, nil, nil), http.StatusOK)
 	r := harness.S3Do(t, lab.Ctx, lab.S3, "s3", http.MethodGet, u.path, nil, nil)
