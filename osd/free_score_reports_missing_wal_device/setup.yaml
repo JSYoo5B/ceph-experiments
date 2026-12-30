@@ -1,0 +1,4 @@
+timeout: 5m
+cluster:
+  # The test does not use this OSD. It makes stores of its own, without a daemon.
+  osds: 1
