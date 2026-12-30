@@ -24,5 +24,7 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(answer)
 
 
+server = HTTPServer(("127.0.0.1", 8181), Handler)
+# The test waits for this file, so it must not exist before the server listens.
 open(sys.argv[1], "w").close()
-HTTPServer(("127.0.0.1", 8181), Handler).serve_forever()
+server.serve_forever()

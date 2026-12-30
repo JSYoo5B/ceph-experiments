@@ -4,6 +4,7 @@ import (
 	"context"
 	_ "embed"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"testing"
@@ -78,9 +79,12 @@ func enableOPA(t *testing.T, lab *harness.Lab) {
 	t.Helper()
 	lab.Exec("ceph", "config", "set", "client.admin", "rgw_use_opa_authz", "true")
 	seen, err := harness.Poll(lab.Ctx, time.Minute, 20*time.Second, time.Second, func(ctx context.Context) (string, bool, error) {
-		r := send(t, lab, http.MethodGet, object)
+		r, err := try(ctx, lab, http.MethodGet, object)
+		if err != nil {
+			return "", false, err
+		}
 		if r.Status != http.StatusOK {
-			return "", false, errors.New("the object cannot be read")
+			return "", false, fmt.Errorf("the object cannot be read: %+v", r)
 		}
 		_, out, err := harness.ExecCombined(ctx, lab.Gateway, "cat", asked)
 		return string(out), wasAsked(string(out), http.MethodGet, object), err
@@ -90,30 +94,43 @@ func enableOPA(t *testing.T, lab *harness.Lab) {
 	}
 }
 
-// send sends a signed request without a payload. Unlike harness.S3Do it returns
-// a lost connection.
+// send is try for a request that must end with an answer or a lost connection.
 func send(t *testing.T, lab *harness.Lab, method, path string) reply {
 	t.Helper()
-	request, err := http.NewRequestWithContext(lab.Ctx, method, lab.S3.Endpoint+path, nil)
+	r, err := try(lab.Ctx, lab, method, path)
 	if err != nil {
 		t.Fatal(err)
+	}
+	return r
+}
+
+// try sends a signed request without a payload. Unlike harness.S3Do it returns
+// a lost connection. The error is that of the context or of an answer that
+// cannot be read.
+func try(ctx context.Context, lab *harness.Lab, method, path string) (reply, error) {
+	request, err := http.NewRequestWithContext(ctx, method, lab.S3.Endpoint+path, nil)
+	if err != nil {
+		return reply{}, err
 	}
 	harness.S3Sign(request, lab.S3, nil, time.Now(), "s3")
 	response, err := lab.S3.HTTP.Do(request)
-	if lab.Ctx.Err() != nil {
-		t.Fatal(lab.Ctx.Err())
+	if ctx.Err() != nil {
+		if err == nil {
+			_ = response.Body.Close()
+		}
+		return reply{}, fmt.Errorf("%s %s: %w", method, path, ctx.Err())
 	}
 	if err != nil {
-		t.Logf("%s %s: %v", method, path, err)
-		return reply{Lost: true}
+		lab.T.Logf("%s %s: %v", method, path, err)
+		return reply{Lost: true}, nil
 	}
 	body, err := io.ReadAll(response.Body)
 	if err := errors.Join(err, response.Body.Close()); err != nil {
-		t.Fatal(err)
+		return reply{}, fmt.Errorf("%s %s: %w", method, path, err)
 	}
 	r := reply{Status: response.StatusCode, Code: harness.S3ErrorCode(body)}
-	t.Logf("%s %s: %+v", method, path, r)
-	return r
+	lab.T.Logf("%s %s: %+v", method, path, r)
+	return r, nil
 }
 
 // readGateway reads the state and the log of the gateway. radosgw is the first
