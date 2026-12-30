@@ -19,9 +19,6 @@ func TestUnlock(t *testing.T) {
 	// other one unlocks it too.
 	o := harness.Decode[observation](t, lab.Python(locks, lab.FS.FilesystemName))
 	t.Logf("%+v", o)
-	if !o.Control || !o.Waited || !o.Interrupted {
-		t.Fatal("control or condition not established")
-	}
 
 	// Then the other one gets no exclusive lock on an affected version, but does on a fixed
 	// one.

@@ -7,8 +7,12 @@ func TestJudge(t *testing.T) {
 		observation
 		symptom, failure bool
 	}{
-		"a lock is left":  {observation{Control: true, Waited: true, Interrupted: true}, true, false},
-		"no lock is left": {observation{Control: true, Waited: true, Interrupted: true, Exclusive: true}, false, false},
+		"a lock is left":                 {observation{Control: true, Waited: true, Interrupted: true}, true, false},
+		"no lock is left":                {observation{Control: true, Waited: true, Interrupted: true, Exclusive: true}, false, false},
+		"nothing is observed":            {observation{}, false, true},
+		"the control fails":              {observation{Waited: true, Interrupted: true}, false, true},
+		"the upgrade does not wait":      {observation{Control: true, Interrupted: true, Exclusive: true}, false, true},
+		"the upgrade is not interrupted": {observation{Control: true, Waited: true, Exclusive: true}, false, true},
 	} {
 		symptoms, err := judge(c.observation)
 		if (len(symptoms) > 0) != c.symptom || (err != nil) != c.failure {
