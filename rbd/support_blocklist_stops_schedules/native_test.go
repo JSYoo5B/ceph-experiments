@@ -2,6 +2,8 @@ package support_blocklist_stops_schedules_test
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"testing"
 	"time"
 
@@ -34,12 +36,12 @@ func TestScheduleAfterBlocklist(t *testing.T) {
 	}
 	// A snapshot that began before can still end.
 	time.Sleep(10 * time.Second)
-	last := lastSnapshot(t, lab)
+	last := requireSnapshot(t, lab)
 
 	// Then an affected manager makes no snapshot in the next five minutes, until
 	// it starts again. A fixed one connects with new clients and goes on.
 	time.Sleep(5 * time.Minute)
-	made := lastSnapshot(t, lab) - last
+	made := requireSnapshot(t, lab) - last
 	t.Logf("the last snapshot ID grew by %d in five minutes", made)
 	after := readManager(t, lab)
 	symptoms, err := judge(made, manager.ID == after.ID)
@@ -73,17 +75,38 @@ func restartManager(t *testing.T, lab *harness.Lab) {
 	}
 }
 
-func lastSnapshot(t *testing.T, lab *harness.Lab) int {
+// lastSnapshot returns the highest ID of a mirror snapshot of the image.
+func lastSnapshot(ctx context.Context, lab *harness.Lab) (int, error) {
+	code, out, err := harness.ExecCombined(ctx, lab.Client, "rbd", "snap", "ls", "--all", image, "--format", "json")
+	if err != nil {
+		return 0, err
+	}
+	var snapshots []snapshot
+	if err := json.Unmarshal(out, &snapshots); code != 0 || err != nil {
+		return 0, fmt.Errorf("the snapshots of %s: exit status %d, %v: %s", image, code, err, out)
+	}
+	return lastMirror(snapshots), nil
+}
+
+func requireSnapshot(t *testing.T, lab *harness.Lab) int {
 	t.Helper()
-	return lastMirror(harness.Decode[[]snapshot](t, lab.Exec("rbd", "snap", "ls", "--all", image, "--format", "json")))
+	last, err := lastSnapshot(lab.Ctx, lab)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return last
 }
 
 // waitSnapshots waits until the schedule made two more snapshots.
 func waitSnapshots(t *testing.T, lab *harness.Lab, when string) {
 	t.Helper()
-	last, seen := lastSnapshot(t, lab), 0
-	polled, err := harness.Poll(lab.Ctx, 5*time.Minute, 30*time.Second, 5*time.Second, func(context.Context) (int, bool, error) {
-		if now := lastSnapshot(t, lab); now > last {
+	last, seen := requireSnapshot(t, lab), 0
+	polled, err := harness.Poll(lab.Ctx, 5*time.Minute, 30*time.Second, 5*time.Second, func(ctx context.Context) (int, bool, error) {
+		now, err := lastSnapshot(ctx, lab)
+		if err != nil {
+			return seen, false, err
+		}
+		if now > last {
 			last = now
 			seen++
 		}
