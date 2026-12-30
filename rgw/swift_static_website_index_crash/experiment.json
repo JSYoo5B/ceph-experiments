@@ -1,0 +1,18 @@
+{
+  "title": "Index page of an RGW Swift static website",
+  "timeout": "15m",
+  "defects": [
+    {
+      "refs": [{"tracker": 56029}],
+      "versions": {
+        "17.2.3": "affected",
+        "17.2.4": "fixed",
+        "18.2.2": "affected",
+        "18.2.4": "fixed"
+      },
+      "unavailable": {
+        "before": "Quincy has the defect from 17.2.0 (src/rgw/rgw_rest_swift.cc), and ceph-testcontainers-go supports no older release."
+      }
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+timeout: 10m
+cluster:
+  osds: 1
+  ceph_options:
+    client.admin:
+      # The gateway reads the buckets of a user in chunks of this size. The test
+      # creates more than two chunks.
+      rgw_list_buckets_max_chunk: 5
+# An HTTP listener and an S3 user.
+gateway: {}
