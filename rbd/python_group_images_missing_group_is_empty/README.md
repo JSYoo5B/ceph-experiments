@@ -28,10 +28,12 @@ One cluster with one OSD and a pool.
 
 ## Result
 
-- `REPRODUCED`: the Python binding returns an empty list, and `rbd` exits with 0. librbd
-  only writes to its log that the group is missing.
-- `NOT_REPRODUCED`: the Python binding raises the exception for a missing object, and
-  `rbd` exits with 2.
+- `REPRODUCED`: the Python binding returns an empty list. librbd only writes to its log
+  that the group is missing.
+- `NOT_REPRODUCED`: the Python binding raises the exception for a missing object.
+- `rbd` must exit with 0 in both cases. Its
+  [v21.2.0 Group.cc](https://github.com/ceph/ceph/blob/v21.2.0/src/tools/rbd/action/Group.cc)
+  still turns the error for a missing group into a success.
 - Any other combination fails the run.
 
 ## Not covered
