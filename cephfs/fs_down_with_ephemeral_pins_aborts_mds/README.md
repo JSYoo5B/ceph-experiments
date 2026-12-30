@@ -41,7 +41,7 @@ attribute on their parent.
 - `REPRODUCED`: at least one MDS ended with the failed assertion about the rank,
   and the filesystem still has a rank that did not stop.
 - `NOT_REPRODUCED`: all ranks stopped, all MDSs run, and the filesystem came back
-  with its data.
+  with its data. The test reads the MDSs again after that.
 - Any other failed MDS and a shutdown that does not end fail the run.
 
 ## Not covered
