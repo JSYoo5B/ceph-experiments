@@ -1,0 +1,3 @@
+timeout: 5m
+cluster:
+  osds: 1
