@@ -1,0 +1,8 @@
+timeout: 10m
+cluster:
+  osds: 1
+  ceph_options:
+    client.admin:
+      # Customer keys are allowed without TLS.
+      rgw_crypt_require_ssl: false
+gateway: {}

@@ -1,0 +1,8 @@
+timeout: 8m
+cluster:
+  mons: 3
+  osds: 1
+  ceph_options:
+    osd:
+      # Skip the benchmark that each new OSD runs at its start.
+      osd_mclock_skip_benchmark: true

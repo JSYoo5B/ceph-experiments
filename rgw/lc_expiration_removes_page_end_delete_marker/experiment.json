@@ -1,0 +1,16 @@
+{
+  "title": "Lifecycle and a delete marker at the end of a page",
+  "timeout": "15m",
+  "defects": [
+    {
+      "refs": [{"tracker": 55168}],
+      "versions": {
+        "17.2.8": "affected",
+        "18.2.0": "fixed"
+      },
+      "unavailable": {
+        "before": "Quincy has the defect from 17.2.0 (src/rgw/rgw_lc.cc), and ceph-testcontainers-go supports no older release."
+      }
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "title": "Replication of the keys . and ..",
+  "timeout": "25m",
+  "defects": [
+    {
+      "refs": [{"tracker": 64366}],
+      "versions": {
+        "17.2.8": "affected",
+        "18.2.4": "affected",
+        "18.2.5": "fixed",
+        "19.2.0": "fixed"
+      },
+      "unavailable": {
+        "before": "Quincy has the defect from 17.2.0 (src/rgw/rgw_http_client.cc), and ceph-testcontainers-go supports no older release."
+      }
+    }
+  ]
+}

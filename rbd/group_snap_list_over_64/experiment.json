@@ -1,0 +1,17 @@
+{
+  "title": "The list of more than 64 group snapshots",
+  "timeout": "15m",
+  "defects": [
+    {
+      "refs": [{"tracker": 57066}],
+      "versions": {
+        "17.2.5": "affected",
+        "17.2.6": "fixed",
+        "18.2.0": "fixed"
+      },
+      "unavailable": {
+        "before": "Quincy has the defect from 17.2.0 (src/cls/rbd/cls_rbd.cc), and ceph-testcontainers-go supports no older release."
+      }
+    }
+  ]
+}

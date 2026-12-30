@@ -1,0 +1,18 @@
+{
+  "title": "Replication of a deleted role",
+  "timeout": "25m",
+  "defects": [
+    {
+      "refs": [{"tracker": 63755}],
+      "versions": {
+        "17.2.8": "affected",
+        "18.2.4": "affected",
+        "18.2.5": "fixed",
+        "19.2.0": "fixed"
+      },
+      "unavailable": {
+        "before": "Quincy up to 17.2.5 has no replication of roles (src/rgw/rgw_role.cc), so the second zone never has the role whose deletion the experiment looks for. The replication arrived with the defect in 17.2.6."
+      }
+    }
+  ]
+}

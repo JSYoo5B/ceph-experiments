@@ -75,6 +75,8 @@ type ClusterSetup struct {
 	Image string `yaml:"image"`
 	Mons  int    `yaml:"mons"`
 	OSDs  int    `yaml:"osds"`
+	// OSDGiB is the size of each OSD. The files of the OSDs are sparse.
+	OSDGiB int `yaml:"osd_gib"`
 	// Replicas and MinSize are the defaults of pools that name none.
 	Replicas int `yaml:"replicas"`
 	MinSize  int `yaml:"min_size"`
@@ -302,7 +304,7 @@ func (m RBDMirrorSetup) validate(clusters map[string]ClusterSetup) error {
 
 func (c ClusterSetup) validate() error {
 	switch {
-	case c.Mons < 0:
+	case c.Mons < 0 || c.OSDGiB < 0:
 		return errors.New("a count is negative")
 	case c.OSDs < 1:
 		return errors.New("a cluster needs an OSD")
@@ -365,6 +367,9 @@ func (c ClusterSetup) options() []testcontainers.ContainerCustomizer {
 		cluster = cluster.WithPools(pools...)
 	}
 	opts := []testcontainers.ContainerCustomizer{ceph.WithClusterConfig(cluster)}
+	if c.OSDGiB > 0 {
+		opts = append(opts, ceph.WithOSDStorage(ceph.OSDStorage{}.WithBlockSize(int64(c.OSDGiB)<<30)))
+	}
 	if c.StartupTimeout > 0 {
 		opts = append(opts, ceph.WithStartupTimeout(time.Duration(c.StartupTimeout)))
 	}
@@ -403,9 +408,11 @@ func optionOneOf(values ...string) func(string) bool {
 // experiment tests. Add an option here before the first use.
 var cephOptions = map[string]func(string) bool{
 	"debug_rgw":                            optionText,
+	"osd_max_object_name_len":              optionInt,
 	"osd_mclock_skip_benchmark":            optionBool,
 	"rgw_crypt_require_ssl":                optionBool,
-	"rgw_crypt_s3_kms_backend":             optionOneOf("vault"),
+	"rgw_crypt_s3_kms_backend":             optionOneOf("vault", "testing"),
+	"rgw_crypt_s3_kms_encryption_keys":     optionText,
 	"rgw_crypt_sse_s3_backend":             optionOneOf("vault"),
 	"rgw_crypt_sse_s3_vault_addr":          optionText,
 	"rgw_crypt_sse_s3_vault_auth":          optionOneOf("token", "agent"),
@@ -422,17 +429,26 @@ var cephOptions = map[string]func(string) bool{
 	"rgw_crypt_vault_token_file":           optionText,
 	"rgw_crypt_vault_verify_ssl":           optionBool,
 	"rgw_curl_low_speed_time":              optionInt,
+	"rgw_dns_name":                         optionText,
+	"rgw_dns_s3website_name":               optionText,
+	"rgw_enable_gc_threads":                optionBool,
 	"rgw_enable_lc_threads":                optionBool,
+	"rgw_enable_static_website":            optionBool,
 	"rgw_enable_usage_log":                 optionBool,
+	"rgw_gc_max_objs":                      optionInt,
+	"rgw_gc_obj_min_wait":                  optionInt,
+	"rgw_gc_processor_period":              optionInt,
 	"rgw_lc_debug_interval":                optionInt,
 	"rgw_list_buckets_max_chunk":           optionInt,
 	"rgw_opa_url":                          optionText,
 	"rgw_override_bucket_index_max_shards": optionInt,
+	"rgw_restore_processor_period":         optionInt,
 	"rgw_s3_auth_use_sts":                  optionBool,
 	"rgw_sts_key":                          optionText,
 	"rgw_swift_account_in_url":             optionBool,
 	"rgw_usage_log_flush_threshold":        optionInt,
 	"rgw_usage_log_tick_interval":          optionInt,
+	"rgw_user_quota_bucket_sync_interval":  optionInt,
 }
 
 var cephSections = []string{"global", "mon", "mgr", "osd", "mds", "client", "client.admin"}

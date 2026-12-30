@@ -1,0 +1,21 @@
+{
+  "title": "Removal of a bucket with copied objects",
+  "timeout": "15m",
+  "defects": [
+    {
+      "refs": [{"tracker": 73348}],
+      "versions": {
+        "17.2.8": "affected",
+        "18.2.7": "affected",
+        "18.2.8": "fixed",
+        "19.2.3": "affected",
+        "19.2.4": "fixed",
+        "20.2.0": "affected",
+        "20.2.1": "fixed"
+      },
+      "unavailable": {
+        "before": "Quincy has the defect from 17.2.0 (src/rgw/rgw_sal_rados.cc), and ceph-testcontainers-go supports no older release."
+      }
+    }
+  ]
+}

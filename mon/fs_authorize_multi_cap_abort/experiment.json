@@ -1,0 +1,16 @@
+{
+  "title": "Authorization of a client for two paths",
+  "timeout": "15m",
+  "defects": [
+    {
+      "refs": [{"tracker": 64127}],
+      "versions": {
+        "19.2.0": "affected",
+        "19.2.1": "fixed"
+      },
+      "unavailable": {
+        "before": "The update of an existing client by fs authorize arrived with the defect in Squid 19.2.0 (src/mon/AuthMonitor.cc). Quincy and Reef refuse it."
+      }
+    }
+  ]
+}

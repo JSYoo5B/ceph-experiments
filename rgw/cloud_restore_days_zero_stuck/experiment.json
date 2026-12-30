@@ -1,0 +1,16 @@
+{
+  "title": "Restore from the cloud for zero days",
+  "timeout": "15m",
+  "defects": [
+    {
+      "refs": [{"tracker": 75354}],
+      "versions": {
+        "20.2.6": "affected",
+        "21.2.0": "fixed"
+      },
+      "unavailable": {
+        "before": "Squid and older releases cannot restore an object from a cloud tier (src/rgw/rgw_op.cc has no RGWRestoreObj)."
+      }
+    }
+  ]
+}

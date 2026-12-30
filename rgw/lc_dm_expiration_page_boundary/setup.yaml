@@ -1,0 +1,13 @@
+timeout: 10m
+cluster:
+  osds: 1
+  ceph_options:
+    client.admin:
+      # Lifecycle runs only when the test starts a pass.
+      rgw_enable_lc_threads: false
+      # A day of a lifecycle rule lasts two seconds.
+      rgw_lc_debug_interval: 2
+      # Lifecycle reads one shard of a bucket index after the other, so its pages
+      # only have the order of a listing if there is one shard.
+      rgw_override_bucket_index_max_shards: 1
+gateway: {}

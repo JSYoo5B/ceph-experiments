@@ -1,0 +1,16 @@
+{
+  "title": "S3 Select on JSON without the array in the FROM clause",
+  "timeout": "15m",
+  "defects": [
+    {
+      "refs": [{"tracker": 62156}],
+      "versions": {
+        "18.2.0": "affected",
+        "18.2.1": "fixed"
+      },
+      "unavailable": {
+        "before": "Quincy has no S3 Select on JSON (src/rgw/rgw_s3select.cc), so the control cannot work there, and Reef has the defect from its first release."
+      }
+    }
+  ]
+}

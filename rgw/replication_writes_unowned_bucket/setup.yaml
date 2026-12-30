@@ -1,0 +1,8 @@
+timeout: 20m
+clusters:
+  first: {osds: 1}
+  second: {osds: 1}
+# One zone per cluster. The first one is the metadata master.
+multisite:
+  zonegroups:
+    us: [first, second]
