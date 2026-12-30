@@ -1,5 +1,6 @@
 timeout: 12m
 cluster:
+  # One for each shard. The test creates the pool with two data and two coding shards.
   osds: 4
   ceph_options:
     osd:

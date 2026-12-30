@@ -33,7 +33,8 @@ which keeps this state.
 2. The trigger is the stop of a second OSD and the start of the first one. Three
    shards are up, of which one misses objects.
 3. The test writes an object with a limit of 30 seconds and reads the state and the
-   acting set of the placement group.
+   acting set of the placement group. As the control, its number of degraded copies must
+   be above the number of objects, so the shard that came back still misses some.
 
 The order in step 2 matters. A shard gets the log of the primary when it comes
 back, and the next peering then takes it for complete. If it came back before the
@@ -41,7 +42,7 @@ second OSD stopped, the placement group would keep it.
 
 ## Result
 
-- `REPRODUCED`: the write got no answer, and the placement group is not active with
+- `REPRODUCED`: the write got no answer, and the placement group is `peered` with
   fewer than three acting shards.
 - `NOT_REPRODUCED`: the write succeeded, and the placement group is active with
   three acting shards.
