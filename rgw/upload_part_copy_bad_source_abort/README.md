@@ -36,7 +36,7 @@ bytes, `plain.txt` and `anyname%.txt`.
 ## Result
 
 - `REPRODUCED`: the request got no answer, the gateway ended, and its log has the
-  failed assertion about the empty name followed by the abort.
+  failed assertion `!obj.empty()` of `RGWObjectCtx::set_atomic` followed by the abort.
 - `NOT_REPRODUCED`: the completed object has the bytes of the source, and the
   gateway still serves `plain.txt`.
 - A gateway that ended for another reason, a lost connection to a running one and

@@ -29,6 +29,16 @@ type gateway struct {
 	Crash string
 }
 
+// emptyName is the failed assertion about the object name on the affected versions.
+const emptyName = "RGWObjectCtx::set_atomic(const rgw_obj&): Assertion `!obj.empty()' failed."
+
+// emptyNameAbort reports whether the gateway aborted on this assertion. The
+// assertion is the first line of Crash, and the backtrace follows it.
+func (g gateway) emptyNameAbort() bool {
+	assertion, report, _ := strings.Cut(g.Crash, "\n")
+	return strings.HasSuffix(assertion, emptyName) && strings.HasPrefix(report, "*** Caught signal (Aborted) **")
+}
+
 // crashReport returns the last assertion that failed in log and the report of
 // the signal handler of the daemon after it. It is empty without both.
 func crashReport(log string) string {
@@ -49,7 +59,7 @@ func crashReport(log string) string {
 // object, shows whether the gateway still serves.
 func judge(target reply, data []byte, g gateway, source reply) ([]string, error) {
 	switch {
-	case target.Lost && !g.Running && source.Lost && strings.Contains(g.Crash, "empty()") && strings.Contains(g.Crash, "(Aborted)"):
+	case target.Lost && !g.Running && source.Lost && g.emptyNameAbort():
 		return []string{"the gateway aborted on an empty object name and the request got no answer"}, nil
 	case target.Lost || !g.Running || g.Crash != "" || !source.copied(data):
 		return nil, fmt.Errorf("the gateway failed in another way: lost answer %t, %+v, next status %d", target.Lost, g, source.Status)
