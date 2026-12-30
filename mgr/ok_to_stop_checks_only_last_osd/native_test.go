@@ -47,12 +47,13 @@ type group struct {
 	Acting []int  `json:"acting"`
 }
 
-// waitCopies waits until the manager knows this number of copies for the pool.
+// waitCopies waits until the manager knows this number of copies for the pool, all of them
+// active and clean.
 func waitCopies(t *testing.T, lab *harness.Lab, pool string, copies int) {
 	t.Helper()
 	for deadline := time.Now().Add(time.Minute); ; time.Sleep(time.Second) {
 		g := placement(t, lab, pool)
-		if len(g.Acting) == copies {
+		if len(g.Acting) == copies && g.State == "active+clean" {
 			return
 		}
 		if time.Now().After(deadline) {
