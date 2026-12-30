@@ -1,0 +1,9 @@
+timeout: 10m
+cluster:
+  osds: 1
+# An HTTP listener and an S3 user, without further settings.
+gateway: {}
+s3_client:
+  # The gateway answers one refused copy with 304 and a body, which a client does
+  # not expect and would read as the next answer of the connection.
+  new_connections: true
