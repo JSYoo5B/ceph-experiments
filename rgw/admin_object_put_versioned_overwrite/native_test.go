@@ -24,15 +24,22 @@ func TestAdminObjectPut(t *testing.T) {
 
 	// When a key gets its first version with S3 and two more uploads with radosgw-admin.
 	put(t, lab, "admin", uploads[0])
-	for _, data := range uploads[1:] {
-		lab.Exec("sh", "-c", `printf %s "$1" | radosgw-admin object put --bucket "$2" --object admin`, "sh", data, bucket)
-	}
+	adminPut(lab, uploads[1])
+	o.Stored = read(t, lab, "admin")
+	adminPut(lab, uploads[2])
 	o.Admin = read(t, lab, "admin")
 
 	// Then the last upload has replaced the one before it on an affected version, and a
 	// fixed one has all three.
 	t.Logf("%+v", o)
 	lab.Report(judge(o))
+}
+
+// adminPut uploads data with radosgw-admin. The command also exits with 0 if it cannot
+// store the data, so only the versions show that it did.
+func adminPut(lab *harness.Lab, data string) {
+	lab.T.Helper()
+	lab.Exec("sh", "-c", `printf %s "$1" | radosgw-admin object put --bucket "$2" --object admin`, "sh", data, bucket)
 }
 
 // put stores data with S3 as a new version.
@@ -45,8 +52,8 @@ func put(t *testing.T, lab *harness.Lab, key, data string) {
 	}
 }
 
-// read returns the data of all versions of a key, from the newest to the oldest.
-func read(t *testing.T, lab *harness.Lab, key string) []string {
+// read returns all versions of a key, from the newest to the oldest.
+func read(t *testing.T, lab *harness.Lab, key string) []version {
 	t.Helper()
 	get := func(path string) []byte {
 		r := harness.S3Do(t, lab.Ctx, lab.S3, "s3", http.MethodGet, "/"+bucket+path, nil, nil)
@@ -61,9 +68,9 @@ func read(t *testing.T, lab *harness.Lab, key string) []string {
 	if err := xml.Unmarshal(get("?prefix="+key+"&versions"), &listing); err != nil {
 		t.Fatal(err)
 	}
-	var data []string
-	for _, version := range listing.Versions {
-		data = append(data, string(get("/"+key+"?versionId="+version.ID)))
+	var versions []version
+	for _, v := range listing.Versions {
+		versions = append(versions, version{Data: string(get("/" + key + "?versionId=" + v.ID)), Null: v.ID == "null"})
 	}
-	return data
+	return versions
 }

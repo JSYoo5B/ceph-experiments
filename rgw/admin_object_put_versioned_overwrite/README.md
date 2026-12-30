@@ -28,12 +28,16 @@ One cluster with one OSD and one gateway. A bucket has versioning.
 
 1. As the control, three uploads of a key with S3 must give three versions with their data.
 2. The trigger is an upload of another key with S3 and then two of the same key with
-   `radosgw-admin object put`. The test lists the versions and reads each by its ID.
+   `radosgw-admin object put`. The test lists the versions after each of these two and
+   reads each version by its ID. The data of the second upload must be stored before the
+   third.
 
 ## Result
 
-- `REPRODUCED`: the key has two versions, and the data of the second upload is lost.
-- `NOT_REPRODUCED`: the key has three versions with the data of the three uploads.
+- `REPRODUCED`: the second upload is the version `null`, and the third has replaced its
+  data. The key has two versions.
+- `NOT_REPRODUCED`: the key has three versions with IDs of their own and the data of the
+  three uploads.
 - Any other combination fails the run.
 
 ## Not covered
