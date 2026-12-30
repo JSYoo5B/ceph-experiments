@@ -12,8 +12,8 @@ the deleted object can be read again (Ceph Tracker 55168).
 [v17.2.8 rgw_lc.cc](https://github.com/ceph/ceph/blob/v17.2.8/src/rgw/rgw_lc.cc)
 compares the key of the marker with the next one. The last entry of a page has no
 next key, which it takes for a marker without versions.
-[v18.2.0](https://github.com/ceph/ceph/blob/v18.2.0/src/rgw/rgw_lc.cc) looks at the
-next page.
+[v18.2.0](https://github.com/ceph/ceph/blob/v18.2.0/src/rgw/rgw_lc.cc) keeps a
+marker that has no next key, also one without versions below it.
 
 Quincy has no correction, and Reef has it from its first release.
 [experiment.json](experiment.json) lists the comparison set.
