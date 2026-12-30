@@ -31,13 +31,13 @@ the format LUKS1. The program opens both, loads the encryption of this one and w
 
 1. As controls, `diff_iterate` with `whole_object` must report the objects at both
    offsets of the plain image, and without `whole_object` the written parts of both
-   images.
+   images. Both images must have the feature and a valid object map after the diffs.
 2. The trigger is `diff_iterate` with `whole_object` for the encrypted image.
 
 ## Result
 
-- `REPRODUCED`: it reports the object at 24 MiB, which is behind the data by the size
-  of the header, and not the one at 20 MiB.
+- `REPRODUCED`: it reports the objects at 0, 4 and 24 MiB. The first one has the header.
+  The others are behind the data at 0 and 20 MiB by the size of the header, 4 MiB.
 - `NOT_REPRODUCED`: it reports exactly the objects at 0 and 20 MiB.
 - Any other extents fail the run.
 

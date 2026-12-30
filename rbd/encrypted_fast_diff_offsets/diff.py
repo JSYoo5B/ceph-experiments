@@ -1,7 +1,7 @@
 """Compares diff_iterate for a plain and an encrypted image in the pool argv[1].
 
 Prints for each image the extents with data as [offset, length], with and without
-whole_object.
+whole_object, and whether the image has the feature fast-diff with a valid object map.
 """
 import json
 import sys
@@ -44,4 +44,7 @@ for name in ("plain", "encrypted"):
             image.write(b"x" * 4096, offset)
         image.flush()
         result[name] = {"size": size, "parts": extents(image, False), "objects": extents(image, True)}
+        # Without a valid map a diff reads the objects, and whole_object changes nothing.
+        result[name]["fast_diff"] = (bool(image.features() & rbd.RBD_FEATURE_FAST_DIFF)
+                                     and not image.flags() & rbd.RBD_FLAG_FAST_DIFF_INVALID)
 print(json.dumps(result))
