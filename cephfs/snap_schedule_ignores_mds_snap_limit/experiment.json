@@ -1,0 +1,19 @@
+{
+  "title": "Retention of scheduled snapshots with a raised limit",
+  "timeout": "25m",
+  "defects": [
+    {
+      "refs": [{"tracker": 65895}],
+      "versions": {
+        "17.2.8": "affected",
+        "18.2.4": "affected",
+        "18.2.5": "fixed",
+        "19.2.3": "affected",
+        "19.2.4": "fixed"
+      },
+      "unavailable": {
+        "before": "17.2.0 to 17.2.6 and 18.2.0 do not read the limit (src/pybind/mgr/snap_schedule/fs/schedule_client.py). They keep at most 50 snapshots, a constant, so they delete the old snapshots with any limit. The manager reads the option from 17.2.7 and 18.2.1."
+      }
+    }
+  ]
+}
