@@ -1,0 +1,18 @@
+{
+  "title": "Snapshots of a missing group in Python",
+  "timeout": "20m",
+  "defects": [
+    {
+      "refs": [{"tracker": 78034}],
+      "versions": {
+        "17.2.8": "before",
+        "18.2.8": "before",
+        "19.2.9": "before",
+        "20.2.0": "affected",
+        "20.2.4": "affected",
+        "20.2.5": "fixed",
+        "21.2.0": "fixed"
+      }
+    }
+  ]
+}
