@@ -1,0 +1,18 @@
+{
+  "title": "Replication of changed attributes back to the first zone",
+  "timeout": "25m",
+  "defects": [
+    {
+      "refs": [{"tracker": 72950}],
+      "versions": {
+        "18.2.8": "affected",
+        "19.2.9": "affected",
+        "20.2.6": "affected",
+        "21.2.0": "fixed"
+      },
+      "unavailable": {
+        "before": "No release has the condition without the defect. Quincy 17.2.8 does not have the check that causes it, but like 18.2.0 to 18.2.4 does not replicate a change of the attributes in any direction, because the modification time stays (src/rgw/rgw_sal_rados.cc). From 18.2.5 the time changes, and the check is there."
+      }
+    }
+  ]
+}
