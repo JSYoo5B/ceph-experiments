@@ -1,0 +1,17 @@
+{
+  "title": "RGW list of more buckets than one chunk",
+  "timeout": "15m",
+  "defects": [
+    {
+      "refs": [{"tracker": 57901}],
+      "versions": {
+        "17.2.5": "affected",
+        "17.2.6": "fixed",
+        "18.2.0": "fixed"
+      },
+      "unavailable": {
+        "before": "Quincy has the defect from 17.2.0 (src/rgw/rgw_op.cc), and ceph-testcontainers-go supports no older release."
+      }
+    }
+  ]
+}
