@@ -402,6 +402,7 @@ func optionOneOf(values ...string) func(string) bool {
 // that it does not know, so a misspelled one would silently change what an
 // experiment tests. Add an option here before the first use.
 var cephOptions = map[string]func(string) bool{
+	"debug_rgw":                            optionText,
 	"osd_mclock_skip_benchmark":            optionBool,
 	"rgw_crypt_require_ssl":                optionBool,
 	"rgw_crypt_s3_kms_backend":             optionOneOf("vault"),
@@ -424,7 +425,12 @@ var cephOptions = map[string]func(string) bool{
 	"rgw_enable_lc_threads":                optionBool,
 	"rgw_enable_usage_log":                 optionBool,
 	"rgw_lc_debug_interval":                optionInt,
+	"rgw_list_buckets_max_chunk":           optionInt,
+	"rgw_opa_url":                          optionText,
 	"rgw_override_bucket_index_max_shards": optionInt,
+	"rgw_s3_auth_use_sts":                  optionBool,
+	"rgw_sts_key":                          optionText,
+	"rgw_swift_account_in_url":             optionBool,
 	"rgw_usage_log_flush_threshold":        optionInt,
 	"rgw_usage_log_tick_interval":          optionInt,
 }
