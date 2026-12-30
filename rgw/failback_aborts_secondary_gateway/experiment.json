@@ -1,0 +1,20 @@
+{
+  "title": "Failback to the first zone",
+  "timeout": "25m",
+  "defects": [
+    {
+      "refs": [{"tracker": 80439}],
+      "versions": {
+        "17.2.8": "affected",
+        "18.2.8": "affected",
+        "19.2.9": "affected",
+        "20.2.6": "affected",
+        "21.2.0": "affected",
+        "21.2.1": "fixed"
+      },
+      "unavailable": {
+        "before": "Quincy has the defect from 17.2.0 (src/rgw/rgw_sync.cc), and ceph-testcontainers-go supports no older release."
+      }
+    }
+  ]
+}
