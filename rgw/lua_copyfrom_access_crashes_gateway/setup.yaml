@@ -1,0 +1,9 @@
+timeout: 10m
+cluster:
+  osds: 1
+  ceph_options:
+    client.admin:
+      # The gateway logs the messages of Lua scripts at level 20.
+      debug_rgw: 20/20
+# An HTTP listener and an S3 user.
+gateway: {}
