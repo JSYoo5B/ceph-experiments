@@ -1,0 +1,20 @@
+{
+  "title": "More than 1024 persistent notification topics",
+  "timeout": "20m",
+  "defects": [
+    {
+      "refs": [{"tracker": 73812}],
+      "versions": {
+        "17.2.8": "affected",
+        "18.2.8": "affected",
+        "19.2.8": "affected",
+        "19.2.9": "fixed",
+        "20.2.2": "affected",
+        "20.2.3": "fixed"
+      },
+      "unavailable": {
+        "before": "Quincy has the defect from 17.2.0 (src/rgw/rgw_notify.cc), and ceph-testcontainers-go supports no older release."
+      }
+    }
+  ]
+}
