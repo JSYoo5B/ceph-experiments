@@ -31,14 +31,16 @@ with the name `manual`, and a schedule for every minute.
 1. As the control, one directory gets the retention `10n`, which keeps the ten newest
    snapshots.
 2. The trigger is the retention `2T` for the other directory. There is no period `T`.
-3. The test waits until both schedules have added two snapshots and reads the names. All
-   snapshots of the first directory must be left, and `manual` in both.
+3. The test waits until both schedules have added three snapshots after that, so that one
+   pass with the retention has ended, and reads the names. All old snapshots of the first
+   directory must be left, and `manual` in both.
 
 ## Result
 
 - `REPRODUCED`: the module accepts `2T`, and all old scheduled snapshots are gone.
-- `NOT_REPRODUCED`: the module refuses `2T`, and all old snapshots are left.
-- Any other combination fails the run.
+- `NOT_REPRODUCED`: the module refuses `2T` as an invalid retention, and all old snapshots
+  are left.
+- Any other combination, and any other error of the command, fail the run.
 
 ## Not covered
 

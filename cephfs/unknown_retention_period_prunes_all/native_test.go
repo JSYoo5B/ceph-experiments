@@ -27,14 +27,15 @@ func TestUnknownPeriod(t *testing.T) {
 	lab := harness.Start(t)
 	enableSchedules(t, lab)
 	control, unknown := schedule(t, lab, "/control"), schedule(t, lab, "/unknown")
-	if code := addRetention(t, lab, "/control", "n", "10"); code != 0 {
+	if code, _ := addRetention(t, lab, "/control", "n", "10"); code != 0 {
 		t.Fatalf("control not established: the retention 10n: exit status %d", code)
 	}
 
 	// When the other one gets a retention whose period does not exist.
-	o := observation{Exit: addRetention(t, lab, "/unknown", "T", "2")}
-	o.Control = waitRuns(t, lab, control)
-	o.Unknown = waitRuns(t, lab, unknown)
+	o := observation{Answer: newAnswer(addRetention(t, lab, "/unknown", "T", "2"))}
+	before := map[*snapschedule.Lease]int{control: created(t, lab, control), unknown: created(t, lab, unknown)}
+	o.Control = waitRuns(t, lab, control, before[control])
+	o.Unknown = waitRuns(t, lab, unknown, before[unknown])
 
 	// Then an affected version has deleted its snapshots, and a fixed one has refused
 	// the retention.
@@ -67,26 +68,38 @@ func schedule(t *testing.T, lab *harness.Lab, directory string) *snapschedule.Le
 	return lease
 }
 
-func addRetention(t *testing.T, lab *harness.Lab, directory, period, count string) int {
+func addRetention(t *testing.T, lab *harness.Lab, directory, period, count string) (int, string) {
 	t.Helper()
 	code, out, err := harness.ExecCombined(lab.Ctx, lab.Client, "ceph", "fs", "snap-schedule", "retention", "add", directory, period, count, "--fs", lab.FS.FilesystemName)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Logf("retention %s%s of %s: exit status %d: %s", count, period, directory, code, out)
-	return code
+	return code, string(out)
 }
 
-// waitRuns waits until a schedule has added two snapshots, so that at least one pass of the
-// retention has ended, and counts the snapshots.
-func waitRuns(t *testing.T, lab *harness.Lab, lease *snapschedule.Lease) snapshots {
+// created returns how many snapshots a schedule has added.
+func created(t *testing.T, lab *harness.Lab, lease *snapschedule.Lease) int {
 	t.Helper()
-	created, err := harness.Poll(lab.Ctx, 5*time.Minute, time.Minute, 2*time.Second, func(ctx context.Context) (int, bool, error) {
+	status, err := lease.Status(lab.Ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return status.Created
+}
+
+// waitRuns waits until a schedule has added three snapshots more than before, which was
+// counted after the command for the retention, and counts the snapshots that are left. The
+// first run can have begun without the retention, and a run counts its snapshot before it
+// deletes others. The second run has then ended, and it has read the retention.
+func waitRuns(t *testing.T, lab *harness.Lab, lease *snapschedule.Lease, before int) snapshots {
+	t.Helper()
+	runs, err := harness.Poll(lab.Ctx, 5*time.Minute, time.Minute, 2*time.Second, func(ctx context.Context) (int, bool, error) {
 		status, err := lease.Status(ctx)
-		return status.Created, status.Created >= 2, err
+		return status.Created - before, status.Created >= before+3, err
 	})
 	if err != nil {
-		t.Fatalf("condition not established: %d new snapshots of %s: %v", created.Value, lease.Path, err)
+		t.Fatalf("condition not established: %d new snapshots of %s: %v", runs.Value, lease.Path, err)
 	}
 	names := harness.Decode[[]string](t, lab.Python(listProgram, lab.FS.FilesystemName, lease.Path))
 	t.Logf("%s: %q", lease.Path, names)
