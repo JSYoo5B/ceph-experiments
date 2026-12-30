@@ -3,22 +3,27 @@
 ## Defect
 
 A user can ask with `PutBucketReplication` that the objects of a bucket are copied into
-another bucket. In the affected versions the other zone does not check whether the user
-may write there (Ceph Tracker 69972). Everyone who can create a bucket can so write
+another bucket. In the affected versions the other zone allows the user to write into
+every bucket (Ceph Tracker 69972). Everyone who can create a bucket can so write
 into the private bucket of another user.
 
 The zone runs the replication with the permissions of the user who asked for it. In
 [v19.2.9 rgw_data_sync.cc](https://github.com/ceph/ceph/blob/v19.2.9/src/rgw/driver/rados/rgw_data_sync.cc)
-`RGWUserPermHandler` checks the access control lists of the user and the bucket and no
-policies.
+`RGWUserPermHandler::Init` gives a user without a stored access control list a default
+one, which grants this user full control. The check for the write needs a grant in the
+list of the bucket or in that of the user. The private bucket refuses the user, and the
+default list then allows the write.
 [v20.2.0](https://github.com/ceph/ceph/blob/v20.2.0/src/rgw/driver/rados/rgw_data_sync.cc)
-checks the action `s3:ReplicateObject` with the lists and the policies of both.
+no longer makes this default list. It also checks the action `s3:ReplicateObject` and the
+policies, which the affected versions do not.
 
 Reef and Squid have no correction, and Tentacle has it from its first release.
 [experiment.json](experiment.json) lists the comparison set.
 
-Quincy is not in the set. Its second zone looks the other bucket up without its ID and
-does not find it. `RGWSyncGetBucketSyncPolicyHandlerCR` in
+From the source, the defect is as old as the policies for bucket sync, which arrived with
+Octopus 15.2.0. Quincy 17.2.8 also has it, but is not in the set. Its second zone looks
+the other bucket up without its ID and does not find it.
+`RGWSyncGetBucketSyncPolicyHandlerCR` in
 [v17.2.8 rgw_data_sync.cc](https://github.com/ceph/ceph/blob/v17.2.8/src/rgw/rgw_data_sync.cc)
 then repeats without an end. No object arrives, also not in a bucket of the same user.
 
