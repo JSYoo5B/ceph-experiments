@@ -1,0 +1,39 @@
+# Images of a missing group
+
+## Defect
+
+librbd returns the images of an image group. If the group does not exist, the affected
+versions ignore the error of the inner call and return an empty list (Ceph Tracker 78108).
+A program cannot tell an empty group from a wrong name.
+
+`Group<I>::image_list` in
+[v20.2.6 Group.cc](https://github.com/ceph/ceph/blob/v20.2.6/src/librbd/api/Group.cc) drops the result of `group_image_list`.
+[v21.2.0](https://github.com/ceph/ceph/blob/v21.2.0/src/librbd/api/Group.cc) returns the error.
+
+Umbrella has the correction from 21.2.0. The older series have none up to Quincy 17.2.8,
+Reef 18.2.8, Squid 19.2.9 and Tentacle 20.2.6.
+[experiment.json](experiment.json) lists the comparison set.
+
+## Procedure
+
+```sh
+./experiment run rbd/python_group_images_missing_group_is_empty
+```
+
+One cluster with one OSD and a pool.
+
+1. As the control, the test lists the images of an existing group without images with the
+   Python binding and with `rbd group image list`. Both must succeed without images.
+2. The trigger is the same with the name of a missing group.
+
+## Result
+
+- `REPRODUCED`: the Python binding returns an empty list, and `rbd` exits with 0. librbd
+  only writes to its log that the group is missing.
+- `NOT_REPRODUCED`: the Python binding raises the exception for a missing object, and
+  `rbd` exits with 2.
+- Any other combination fails the run.
+
+## Not covered
+
+Other errors of the same call, such as missing capabilities.
