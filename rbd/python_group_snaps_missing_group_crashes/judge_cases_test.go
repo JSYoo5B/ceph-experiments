@@ -10,7 +10,7 @@ func TestJudge(t *testing.T) {
 		"abort":              {observation{Exit: aborted}, true, false},
 		"segmentation fault": {observation{Exit: segfault}, true, false},
 		"exceptions":         {observation{Missing: rounds}, false, false},
-		"an empty list":      {observation{Empty: rounds}, false, true},
+		"an empty list":      {observation{Empty: rounds}, false, false},
 		"another exception":  {observation{Exit: 1}, false, true},
 		"some exceptions":    {observation{Missing: 1, Empty: rounds - 1}, false, true},
 	} {

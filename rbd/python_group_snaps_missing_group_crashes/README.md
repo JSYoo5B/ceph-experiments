@@ -12,8 +12,11 @@ memory, so that the Python process dies instead of raising an exception (Ceph Tr
 [v20.2.4 rbd.pyx](https://github.com/ceph/ceph/blob/v20.2.4/src/pybind/rbd/rbd.pyx) keeps the number of ten after the failure.
 [v20.2.5](https://github.com/ceph/ceph/blob/v20.2.5/src/pybind/rbd/rbd.pyx) sets it to zero.
 
-Tentacle is corrected in 20.2.5, and Umbrella has the correction from 21.2.0. Quincy
-17.2.8, Reef 18.2.8 and Squid 19.2.9 have none.
+Tentacle has the defect from 20.2.0 to 20.2.4, and Umbrella has the correction from
+21.2.0. Squid 19.2.9 and older series keep the number too, but they call another function
+of librbd. `rbd_group_snap_list` in
+[v19.2.9 librbd.cc](https://github.com/ceph/ceph/blob/v19.2.9/src/librbd/librbd.cc) turns
+the error for a missing group into an empty list, so that this call does not fail there.
 [experiment.json](experiment.json) lists the comparison set.
 
 ## Procedure
@@ -32,9 +35,11 @@ One cluster with one OSD and a pool.
 ## Result
 
 - `REPRODUCED`: a signal ends the program.
-- `NOT_REPRODUCED`: the program gets one hundred exceptions and ends normally.
+- `NOT_REPRODUCED`: the program ends normally after one hundred exceptions, or after one
+  hundred empty lists, as on Squid 19.2.9 and older.
 - Any other combination fails the run.
 
 ## Not covered
 
-Other errors of the same call.
+Other errors of the same call. From the source they can end the process on Squid and older
+series too.
