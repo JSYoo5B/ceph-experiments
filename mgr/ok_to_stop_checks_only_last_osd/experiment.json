@@ -1,0 +1,17 @@
+{
+  "title": "Check for a safe stop of several OSDs",
+  "timeout": "13m",
+  "defects": [
+    {
+      "refs": [{"tracker": 81468}],
+      "versions": {
+        "19.2.9": "before",
+        "20.2.1": "before",
+        "20.2.2": "affected",
+        "20.2.6": "affected",
+        "21.2.0": "affected",
+        "21.2.1": "fixed"
+      }
+    }
+  ]
+}
