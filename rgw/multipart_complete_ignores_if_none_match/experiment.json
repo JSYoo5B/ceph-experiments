@@ -12,7 +12,7 @@
         "20.2.1": "fixed"
       },
       "unavailable": {
-        "before": "Quincy has the defect from 17.2.0 (src/rgw/rgw_op.cc), and ceph-testcontainers-go supports no older release."
+        "before": "From the source, the defect is older than the supported releases: RGWCompleteMultipart in src/rgw/rgw_op.cc and src/rgw/rgw_rest_s3.cc of 14.2.0, 15.2.0, 16.2.0 and 16.2.15 does not use the header either."
       }
     }
   ]
