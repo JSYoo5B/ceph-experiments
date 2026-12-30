@@ -35,7 +35,7 @@ func TestCopyToSelf(t *testing.T) {
 	r := copyObject(t, lab, system, systemBucket, "/object")
 
 	// Then an affected gateway crashes on the destination that it did not set
-	// up, and a fixed one refuses the copy and keeps the object.
+	// up, and a fixed one makes or refuses the copy and keeps the object.
 	lab.Report(judge(r, readGateway(t, lab, r), send(t, lab, system, http.MethodGet, systemBucket+"/object", nil)))
 }
 
