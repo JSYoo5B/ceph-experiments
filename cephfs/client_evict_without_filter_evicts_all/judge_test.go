@@ -41,9 +41,9 @@ type report struct {
 }
 
 // judge returns the symptom that the command without a filter evicted the two
-// clients that were left. Without it the command must be refused for the
-// missing filter, and both must still be served. As controls, all clients are served at first, and the eviction
-// by ID affects only the third one.
+// clients that were left. Without it the command must be refused for the missing
+// filter, and both must still be served. As controls, all clients are served at
+// first, and the eviction by ID affects only the third one.
 func judge(r report) ([]string, error) {
 	left := []client{serving, serving, evicted}
 	switch {
