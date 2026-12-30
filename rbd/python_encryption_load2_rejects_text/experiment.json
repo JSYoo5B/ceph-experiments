@@ -1,0 +1,20 @@
+{
+  "title": "Text passphrases in encryption_load2",
+  "timeout": "20m",
+  "defects": [
+    {
+      "refs": [{"tracker": 80552}],
+      "versions": {
+        "18.2.8": "affected",
+        "19.2.8": "affected",
+        "19.2.9": "fixed",
+        "20.2.6": "affected",
+        "21.2.0": "affected",
+        "21.2.1": "fixed"
+      },
+      "unavailable": {
+        "before": "Quincy has no encryption_load2, and Reef has the defect from 18.2.0, its first release."
+      }
+    }
+  ]
+}
