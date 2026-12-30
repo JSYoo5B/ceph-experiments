@@ -16,7 +16,7 @@ const (
 )
 
 // TestIdleTimeout reports whether an OSD closes its session with the manager as idle
-// although it sends a report every five seconds.
+// although it sends reports all the time.
 func TestIdleTimeout(t *testing.T) {
 	// Given two OSDs that log their reports. One closes a connection that is idle for a
 	// minute, and the other keeps the default of 15 minutes. The option holds for new

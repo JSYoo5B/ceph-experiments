@@ -36,7 +36,8 @@ func (a activity) minus(b activity) activity {
 	return activity{a.Reports - b.Reports, a.Idle - b.Idle, a.Sessions - b.Sessions}
 }
 
-// minReports is the least number of reports in five minutes with a period of five seconds.
+// minReports is the least number of reports in five minutes. Even the default period of five
+// seconds gives 60.
 const minReports = 50
 
 // judge returns the symptom that the OSD with the short timeout closed its session as idle
