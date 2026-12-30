@@ -1,0 +1,19 @@
+{
+  "title": "Monitor with an unknown location in stretch mode",
+  "timeout": "20m",
+  "defects": [
+    {
+      "refs": [{"tracker": 63861}],
+      "versions": {
+        "17.2.8": "affected",
+        "18.2.7": "affected",
+        "18.2.8": "fixed",
+        "19.2.2": "affected",
+        "19.2.3": "fixed"
+      },
+      "unavailable": {
+        "before": "Quincy has the defect from 17.2.0 (src/mon/OSDMonitor.cc), and ceph-testcontainers-go supports no older release."
+      }
+    }
+  ]
+}
