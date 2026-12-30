@@ -6,11 +6,14 @@ import (
 )
 
 // kill is what the program saw. Waited reports whether a create waited for the
-// journal, and Blocklisted whether the MDS had begun to end the session.
+// journal, and Killing whether the MDS had the session in this state before the journal
+// went on. Ended reports whether the MDS answered that the session has ended, which
+// comes after its answer to the create.
 type kill struct {
-	Sessions    int  `json:"sessions"`
-	Waited      bool `json:"waited"`
-	Blocklisted bool `json:"blocklisted"`
+	Sessions int  `json:"sessions"`
+	Waited   bool `json:"waited"`
+	Killing  bool `json:"killing"`
+	Ended    bool `json:"ended"`
 }
 
 // daemon is what the MDS showed. Crash is the report in its log, if it has one.
@@ -30,13 +33,18 @@ func crashReport(log string) string {
 	return strings.TrimSuffix(strings.TrimSpace(condition), ")")
 }
 
-// judge returns the symptom that the MDS aborted because it counted no session.
-func judge(mds daemon) ([]string, error) {
-	switch mds {
-	case daemon{Running: true}:
-		return nil, nil
-	case daemon{Crash: "sessions != 0"}:
+// judge returns the symptom that the MDS aborted because it counted no session. An MDS
+// that runs must have ended the session. One that aborted cannot answer that.
+func judge(k kill, mds daemon) ([]string, error) {
+	switch {
+	case k.Sessions != 1 || !k.Waited || !k.Killing:
+		return nil, fmt.Errorf("condition not established: %+v", k)
+	case mds == daemon{Crash: "sessions != 0"}:
 		return []string{"the MDS aborts when it answers the create"}, nil
+	case mds != daemon{Running: true}:
+		return nil, fmt.Errorf("the MDS ended for another reason: %+v", mds)
+	case !k.Ended:
+		return nil, fmt.Errorf("the MDS runs, but did not end the session: %+v", k)
 	}
-	return nil, fmt.Errorf("the MDS ended for another reason: %+v", mds)
+	return nil, nil
 }

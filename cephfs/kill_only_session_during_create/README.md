@@ -24,11 +24,13 @@ the comparison set.
 ```
 
 One cluster with one OSD, and one filesystem with one MDS. A program mounts the
-filesystem and kills the session of this client with `ceph tell mds session kill`.
+filesystem and kills the session of this client with
+`ceph tell mds session evict`.
 For a create it pauses the OSDs, so that the journal of the MDS stands still, and
 waits until the MDS has the create in its journal queue. The first create of a
-session gets no early answer. The program resumes the OSDs 5 seconds after the
-client is on the blocklist.
+session gets no early answer. The program resumes the OSDs when the MDS shows the
+session in the state `killing`. The MDS answers the command when the end of the session
+is in the journal, behind the create.
 
 1. As controls, the MDS must go on after the end of the session of an idle client,
    and after the same steps with a create while another client has a session.
@@ -38,8 +40,10 @@ client is on the blocklist.
 ## Result
 
 - `REPRODUCED`: the MDS ended with the failed assertion `sessions != 0`.
-- `NOT_REPRODUCED`: the MDS runs.
-- An MDS that ended for another reason fails the run.
+- `NOT_REPRODUCED`: the MDS runs, and the command succeeded, which shows that the MDS
+  answered the create.
+- An MDS that ended for another reason, and one that runs but did not end the session,
+  fail the run.
 
 ## Not covered
 

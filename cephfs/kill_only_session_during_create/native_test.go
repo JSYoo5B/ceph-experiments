@@ -23,8 +23,8 @@ func TestKillOnlySession(t *testing.T) {
 		options []string
 		want    kill
 	}{
-		{nil, kill{Sessions: 1, Blocklisted: true}},
-		{[]string{"create", "other"}, kill{Sessions: 2, Waited: true, Blocklisted: true}},
+		{nil, kill{Sessions: 1, Ended: true}},
+		{[]string{"create", "other"}, kill{Sessions: 2, Waited: true, Killing: true, Ended: true}},
 	} {
 		if k, m := killSession(t, lab, c.options...), readMDS(t, lab); k != c.want || m != (daemon{Running: true}) {
 			t.Fatalf("control not established: %q: %+v, %+v", c.options, k, m)
@@ -32,13 +32,11 @@ func TestKillOnlySession(t *testing.T) {
 	}
 
 	// When the only session is killed during a create.
-	if k := killSession(t, lab, "create"); k != (kill{Sessions: 1, Waited: true, Blocklisted: true}) {
-		t.Fatalf("condition not established: %+v", k)
-	}
+	k := killSession(t, lab, "create")
 
 	// Then an affected MDS aborts, because it counts no session when it answers the
 	// create, and a fixed one runs.
-	lab.Report(judge(readMDS(t, lab)))
+	lab.Report(judge(k, readMDS(t, lab)))
 }
 
 func killSession(t *testing.T, lab *harness.Lab, options ...string) kill {

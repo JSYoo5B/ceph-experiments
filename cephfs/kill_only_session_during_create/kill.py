@@ -2,7 +2,9 @@
 
 With "create" among the arguments a create of this client waits for the journal of
 the MDS at this moment, because the OSDs are paused. With "other" another client
-has a session too. Prints the number of sessions and whether the create waited.
+has a session too. Prints the number of sessions, whether the create waited, whether the
+MDS then had the session in the state "killing", and whether the end of the session
+succeeded.
 """
 import json
 import os
@@ -38,6 +40,10 @@ def waiting():
                for op in ceph("tell", mds, "dump_ops_in_flight")["ops"])
 
 
+def killing():
+    return any(s["id"] == session and s["state"] == "killing" for s in ceph("tell", mds, "session", "ls"))
+
+
 def wait_for(probe, seconds):
     for _ in range(seconds):
         if probe():
@@ -56,23 +62,24 @@ def create():
 
 victim = mount()
 other = mount() if "other" in options else None
-result = {"sessions": len(ceph("tell", mds, "session", "ls")), "waited": False}
+result = {"sessions": len(ceph("tell", mds, "session", "ls")), "waited": False, "killing": False}
 if "create" in options:
     ceph("osd", "set", "pause")
     threading.Thread(target=create, daemon=True).start()
     result["waited"] = wait_for(waiting, 30)
 session = victim.get_instance_id()
-kill = subprocess.Popen(["ceph", "tell", mds, "session", "kill", str(session)],
-                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-# The MDS puts the client on the blocklist and then marks the session.
-result["blocklisted"] = wait_for(lambda: b"/" in subprocess.check_output(["ceph", "osd", "blocklist", "ls"], timeout=60), 30)
-time.sleep(5)
+# Other commands get an answer during "session evict", but not during "session kill".
+evict = subprocess.Popen(["ceph", "tell", mds, "session", "evict", "id=%d" % session],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 if "create" in options:
+    result["killing"] = wait_for(killing, 60)
     ceph("osd", "unset", "pause")
+# The MDS answers when the end of the session is in the journal, behind the create.
 try:
-    kill.wait(30)
+    result["ended"] = evict.wait(30) == 0
 except subprocess.TimeoutExpired:
-    kill.kill()
+    evict.kill()
+    result["ended"] = False
 if other:
     try:
         other.shutdown()

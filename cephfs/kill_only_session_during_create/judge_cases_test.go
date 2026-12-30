@@ -16,16 +16,22 @@ func TestCrashReport(t *testing.T) {
 }
 
 func TestJudge(t *testing.T) {
+	ended, open := kill{1, true, true, true}, kill{1, true, true, false}
 	for name, c := range map[string]struct {
+		kill                  kill
 		mds                   daemon
 		reproduced, wantError bool
 	}{
-		"it runs":                 {daemon{Running: true}, false, false},
-		"it aborts":               {daemon{Crash: "sessions != 0"}, true, false},
-		"it aborts elsewhere":     {daemon{Crash: "in"}, false, true},
-		"it ends without a crash": {daemon{}, false, true},
+		"it runs":                 {ended, daemon{Running: true}, false, false},
+		"it aborts":               {open, daemon{Crash: "sessions != 0"}, true, false},
+		"it aborts elsewhere":     {open, daemon{Crash: "in"}, false, true},
+		"it ends without a crash": {open, daemon{}, false, true},
+		"it does not end it":      {open, daemon{Running: true}, false, true},
+		"it was not killing":      {kill{1, true, false, true}, daemon{Running: true}, false, true},
+		"no create waited":        {kill{1, false, true, true}, daemon{Running: true}, false, true},
+		"another session is left": {kill{2, true, true, true}, daemon{Running: true}, false, true},
 	} {
-		symptoms, err := judge(c.mds)
+		symptoms, err := judge(c.kill, c.mds)
 		if (err != nil) != c.wantError || (len(symptoms) > 0) != c.reproduced {
 			t.Errorf("%s: %q, %v", name, symptoms, err)
 		}
