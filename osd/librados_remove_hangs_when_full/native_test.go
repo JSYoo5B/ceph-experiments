@@ -3,7 +3,6 @@ package librados_remove_hangs_when_full_test
 import (
 	"context"
 	_ "embed"
-	"encoding/json"
 	"fmt"
 	"testing"
 	"time"
@@ -14,6 +13,9 @@ import (
 // quota is the number of objects at which the pool is full. The test writes more,
 // so that the pool stays full after the removal of one.
 const quota = 5
+
+// listPools prints the detailed list of pools.
+var listPools = []string{"ceph", "osd", "pool", "ls", "detail", "--format", "json"}
 
 // poolIO writes or removes objects with librados.
 //
@@ -50,7 +52,11 @@ func TestRemoveWhenFull(t *testing.T) {
 
 	// Then an affected version holds the removal back like the write, and a fixed
 	// one removes the object. The pool is full in both cases.
-	if !isFull(t, lab.Exec("ceph", "osd", "pool", "ls", "detail", "--format", "json")) {
+	full, err := isFull(lab.Exec(listPools...))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !full {
 		t.Fatal("condition not kept: the pool is no longer full")
 	}
 	lab.Report(judge(o))
@@ -68,32 +74,15 @@ func run(t *testing.T, lab *harness.Lab, action string, names ...string) operati
 func waitFull(t *testing.T, lab *harness.Lab) {
 	t.Helper()
 	_, err := harness.Poll(lab.Ctx, 2*time.Minute, 20*time.Second, time.Second, func(ctx context.Context) (string, bool, error) {
-		code, out, err := harness.ExecCombined(ctx, lab.Client, "ceph", "osd", "pool", "ls", "detail", "--format", "json")
+		// A warning on the standard error must not mix with the document.
+		code, out, err := harness.ExecCombined(ctx, lab.Client, append([]string{"sh", "-c", `exec "$0" "$@" 2>/dev/null`}, listPools...)...)
 		if err != nil || code != 0 {
 			return string(out), false, err
 		}
-		return string(out), isFull(t, string(out)), nil
+		full, err := isFull(string(out))
+		return string(out), full, err
 	})
 	if err != nil {
 		t.Fatalf("condition not established: the pool is not full: %v", err)
 	}
-}
-
-// isFull reports whether document, the detailed list of pools, has the flag for
-// an exceeded quota on the pool.
-func isFull(t *testing.T, document string) bool {
-	t.Helper()
-	var pools []struct {
-		Name  string `json:"pool_name"`
-		Flags string `json:"flags_names"`
-	}
-	if err := json.Unmarshal([]byte(document), &pools); err != nil {
-		t.Fatalf("%v: %s", err, document)
-	}
-	for _, p := range pools {
-		if p.Name == "small" {
-			return fullQuota(p.Flags)
-		}
-	}
-	return false
 }
