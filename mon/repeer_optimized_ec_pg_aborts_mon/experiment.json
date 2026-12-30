@@ -1,0 +1,16 @@
+{
+  "title": "Repeering of an optimized EC pool",
+  "timeout": "15m",
+  "defects": [
+    {
+      "refs": [{"tracker": 73897}],
+      "versions": {
+        "20.2.0": "affected",
+        "20.2.1": "fixed"
+      },
+      "unavailable": {
+        "before": "The pool option allow_ec_optimizations arrived with the defect in Tentacle 20.2.0 (src/mon/OSDMonitor.cc). Squid does not have it."
+      }
+    }
+  ]
+}
