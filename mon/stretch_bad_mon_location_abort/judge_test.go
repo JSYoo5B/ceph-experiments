@@ -50,8 +50,8 @@ func aborted(mons []monitor, want int, cause string) (int, error) {
 	return n, nil
 }
 
-// judgeRunning returns the monitors that ended.
-func judgeRunning(mons []monitor) []monitor {
+// notRunning returns the monitors whose container stopped.
+func notRunning(mons []monitor) []monitor {
 	var ended []monitor
 	for _, m := range mons {
 		if !m.Running {
@@ -64,12 +64,15 @@ func judgeRunning(mons []monitor) []monitor {
 // judge returns the symptom that so many of the five monitors aborted on the name
 // of the datacenter that the cluster does not answer. added is the result of the
 // command that adds the monitor, which a crash can leave without an answer.
-// Without the symptom all monitors must run and answer.
+// Without the symptom all monitors must run and answer. The command must have added the
+// monitor, because the condition does not exist otherwise.
 func judge(added, status reply, mons []monitor) ([]string, error) {
 	n, err := aborted(mons, 5, "name_exists(bucket_name)")
 	switch {
 	case err != nil:
 		return nil, err
+	case added.Answered && added != succeeded:
+		return nil, fmt.Errorf("condition not established: the monitor was not added: %+v", added)
 	case n > 0 && !status.Answered:
 		return []string{"monitors aborted on the unknown datacenter and the cluster does not answer"}, nil
 	case n > 0 || status != succeeded || !added.Answered:

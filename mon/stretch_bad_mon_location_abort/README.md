@@ -42,9 +42,9 @@ The two added monitors have addresses that nothing uses and never start.
 
 - `REPRODUCED`: at least one monitor aborted on the assertion about the name, and
   `ceph status` got no answer.
-- `NOT_REPRODUCED`: all five monitors run, and `ceph status` succeeded. The
-  command may have added the monitor or refused it.
-- A monitor that ended for another reason and any other result fail the run.
+- `NOT_REPRODUCED`: all five monitors run, and `ceph status` succeeded.
+- A command that answers with an error, a monitor that ended for another reason and any
+  other result fail the run.
 
 ## Not covered
 

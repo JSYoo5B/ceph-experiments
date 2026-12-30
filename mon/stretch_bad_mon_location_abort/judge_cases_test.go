@@ -23,8 +23,9 @@ func TestJudge(t *testing.T) {
 		reproduced, wantError bool
 	}{
 		"all run":                     {succeeded, succeeded, running, false, false},
-		"the monitor was refused":     {refused, succeeded, running, false, false},
+		"the monitor was refused":     {refused, succeeded, running, false, true},
 		"two aborted":                 {succeeded, noAnswer, []monitor{down, down, up, up, up}, true, false},
+		"refused, and two aborted":    {refused, noAnswer, []monitor{down, down, up, up, up}, false, true},
 		"they aborted before":         {noAnswer, noAnswer, []monitor{down, down, down, up, up}, true, false},
 		"one aborted, others answer":  {succeeded, succeeded, []monitor{down, up, up, up, up}, false, true},
 		"no answer without an abort":  {succeeded, noAnswer, running, false, true},

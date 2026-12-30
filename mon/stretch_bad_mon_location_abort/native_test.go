@@ -42,7 +42,7 @@ func TestUnknownMonLocation(t *testing.T) {
 	if r := run(t, lab, "ceph", "mon", "add", "tc-known", "192.0.2.1", "datacenter=tc-dc1"); r != succeeded {
 		t.Fatalf("control not established: a new monitor in a known datacenter: %+v", r)
 	}
-	if r, mons := settle(t, lab); r != succeeded || len(judgeRunning(mons)) > 0 {
+	if r, mons := settle(t, lab); r != succeeded || len(notRunning(mons)) > 0 {
 		t.Fatalf("control not established: the cluster after it: %+v, %+v", r, mons)
 	}
 
