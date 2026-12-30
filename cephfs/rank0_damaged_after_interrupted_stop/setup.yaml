@@ -1,4 +1,5 @@
 timeout: 15m
+# The test itself adds a standby MDS, which takes over rank 0.
 cluster:
   osds: 1
   filesystems:

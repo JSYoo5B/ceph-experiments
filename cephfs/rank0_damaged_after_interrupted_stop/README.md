@@ -28,14 +28,16 @@ test writes three files.
 1. As the control, the test sets the filesystem down and up again. It must read the files.
 2. The option `mds_kill_shutdown_at` with the value 10 ends the active MDS after its last
    event in the journal.
-3. The trigger is `down true`. The active MDS must die, and the standby takes over.
+3. The trigger is `down true`. The active MDS must die with the assertion of this option,
+   and the standby takes over.
 4. If the rank stops, the test sets the filesystem up again and reads the files.
 
 ## Result
 
-- `REPRODUCED`: rank 0 is damaged.
+- `REPRODUCED`: rank 0 is damaged, and the MDS that took over has logged
+  `No subtrees found for root MDS rank!`.
 - `NOT_REPRODUCED`: the standby stops the rank, and the files can be read afterwards.
-- Any other state fails the run.
+- Any other state, and damage for another reason, fail the run.
 
 ## Not covered
 

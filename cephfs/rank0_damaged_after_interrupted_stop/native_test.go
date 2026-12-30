@@ -3,7 +3,10 @@ package rank0_damaged_after_interrupted_stop_test
 import (
 	"context"
 	_ "embed"
+	"errors"
+	"io"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -42,12 +45,12 @@ func TestInterruptedStop(t *testing.T) {
 	lab.Exec("ceph", "config", "set", "mds."+victim, "mds_kill_shutdown_at", "10")
 	waitOption(t, lab, victim)
 	lab.Exec("ceph", "fs", "set", name, "down", "true")
-	waitDeath(t, lab, victim)
+	waitDeath(t, lab, daemon(t, lab, victim))
 	m := waitStop(t, lab)
 
 	// Then the rank of an affected version is damaged. The standby of a fixed one ends the
 	// stop, and the files are still there.
-	symptoms, err := judge(m)
+	symptoms, err := judge(m, readLog(t, lab, daemon(t, lab, status.Standby[0].Name)))
 	if err == nil && len(symptoms) == 0 {
 		bringUp(t, lab)
 	}
@@ -78,7 +81,10 @@ func bringUp(t *testing.T, lab *harness.Lab) {
 	lab.Exec("ceph", "fs", "set", lab.FS.FilesystemName, "down", "false")
 	last, err := harness.Poll(lab.Ctx, 2*time.Minute, 30*time.Second, time.Second, func(ctx context.Context) (int, bool, error) {
 		status, err := lab.FS.MDSStatus(ctx)
-		return len(status.Active), len(status.Active) == 1 && status.Active[0].State == "up:active", err
+		if err != nil {
+			return 0, false, err
+		}
+		return len(status.Active), len(status.Active) == 1 && status.Active[0].State == "up:active", nil
 	})
 	if err != nil {
 		t.Fatalf("condition not established: %d active MDS daemons after up: %v", last.Value, err)
@@ -97,16 +103,22 @@ func waitOption(t *testing.T, lab *harness.Lab, mds string) {
 	}
 }
 
-// waitDeath waits until the container of an MDS has stopped.
-func waitDeath(t *testing.T, lab *harness.Lab, mds string) {
+func daemon(t *testing.T, lab *harness.Lab, name string) *cephfs.MDS {
 	t.Helper()
 	daemons := lab.FS.MDSs()
-	i := slices.IndexFunc(daemons, func(d *cephfs.MDS) bool { return d.DaemonName == mds })
+	i := slices.IndexFunc(daemons, func(d *cephfs.MDS) bool { return d.DaemonName == name })
 	if i < 0 {
-		t.Fatalf("no container of the MDS %s", mds)
+		t.Fatalf("no container of the MDS %s", name)
 	}
+	return daemons[i]
+}
+
+// waitDeath waits until the container of an MDS has stopped, and requires that the option
+// has ended the MDS.
+func waitDeath(t *testing.T, lab *harness.Lab, mds *cephfs.MDS) {
+	t.Helper()
 	if _, err := harness.Poll(lab.Ctx, 3*time.Minute, 30*time.Second, time.Second, func(ctx context.Context) (bool, bool, error) {
-		state, err := daemons[i].State(ctx)
+		state, err := mds.State(ctx)
 		if err != nil {
 			return false, false, err
 		}
@@ -114,4 +126,20 @@ func waitDeath(t *testing.T, lab *harness.Lab, mds string) {
 	}); err != nil {
 		t.Fatalf("condition not established: the MDS still runs: %v", err)
 	}
+	if !strings.Contains(readLog(t, lab, mds), killPoint) {
+		t.Fatalf("condition not established: the MDS %s did not end at the kill point", mds.DaemonName)
+	}
+}
+
+func readLog(t *testing.T, lab *harness.Lab, mds *cephfs.MDS) string {
+	t.Helper()
+	logs, err := mds.Logs(lab.Ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	log, err := io.ReadAll(logs)
+	if err := errors.Join(err, logs.Close()); err != nil {
+		t.Fatal(err)
+	}
+	return string(log)
 }
