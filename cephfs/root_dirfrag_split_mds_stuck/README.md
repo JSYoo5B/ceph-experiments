@@ -5,11 +5,12 @@
 An MDS can split a large directory into fragments, and an administrator can do so
 with a command. The affected versions also do it with the root directory of a
 filesystem. The filesystem still works, but the next MDS that starts does not
-become active (Ceph Tracker 72043).
+find the root and marks its rank as damaged (Ceph Tracker 72043).
 
 At its start the MDS opens the root as a directory with one fragment, for example
 in `MDCache::open_root` in
 [v20.2.6 MDCache.cc](https://github.com/ceph/ceph/blob/v20.2.6/src/mds/MDCache.cc).
+The split has replaced the RADOS object of this fragment, so the read of it fails.
 `MDCache::can_fragment` in
 [v21.2.0](https://github.com/ceph/ceph/blob/v21.2.0/src/mds/MDCache.cc) refuses the
 root.
@@ -32,14 +33,16 @@ such small fragments again after a few seconds.
    their data.
 2. The trigger is `dirfrag split` for the root, followed by `flush journal`. The
    test reads the number of fragments.
-3. The MDS is restarted. It gets three minutes to become active.
+3. The MDS is restarted. It gets three minutes to become active. The test reads the
+   state of the rank and the log of the MDS since this start.
 
 ## Result
 
-- `REPRODUCED`: the root had two fragments, and the MDS did not become active.
+- `REPRODUCED`: the root had two fragments, the rank is damaged, and the MDS
+  has logged the error `dir 0x1 object missing on disk`.
 - `NOT_REPRODUCED`: the MDS became active, and all files have their data.
-- An MDS that does not come back without a split of the root and missing files fail
-  the run.
+- An MDS that does not come back for another reason or without a split of the root, and
+  missing files, fail the run.
 
 ## Not covered
 
