@@ -5,13 +5,12 @@
     {
       "refs": [{"tracker": 80439}],
       "versions": {
-        "20.2.0": "affected",
         "20.2.6": "affected",
         "21.2.0": "affected",
         "21.2.1": "fixed"
       },
       "unavailable": {
-        "before": "Runs of 17.2.8, 18.2.8 and 19.2.9 did not reach the condition: the period commit of the failback fails with ENOENT, because the first zone has never synced. Their src/rgw/driver/rados/rgw_sync.cc (17.2.8: src/rgw/rgw_sync.cc) has the same unchecked read."
+        "before": "Runs of 17.2.8, 18.2.8, 19.2.9 and 20.2.0 did not reach the condition: the period commit of the failback fails with ENOENT, because the first zone has never synced. Their src/rgw/driver/rados/rgw_sync.cc (17.2.8: src/rgw/rgw_sync.cc) has the same unchecked read."
       }
     }
   ]

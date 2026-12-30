@@ -17,9 +17,10 @@ reads it without a look at its size.
 [v21.2.1](https://github.com/ceph/ceph/blob/v21.2.1/src/rgw/driver/rados/rgw_sync.cc) skips the
 shards without an entry.
 
-Umbrella is corrected in 21.2.1. Tentacle has no correction up to 20.2.6. Quincy, Reef and
-Squid have the same read, but the experiment cannot make the empty list there: the commit
-of the failback fails with `ENOENT`, because the first zone has no sync state.
+Umbrella is corrected in 21.2.1. Tentacle has no correction up to 20.2.6. Quincy 17.2.8,
+Reef 18.2.8, Squid 19.2.9 and Tentacle 20.2.0 have the same read, but the experiment
+cannot make the empty list there: the commit of the failback fails with `ENOENT`, because
+the first zone has no sync state.
 [experiment.json](experiment.json) lists the comparison set.
 
 ## Procedure
