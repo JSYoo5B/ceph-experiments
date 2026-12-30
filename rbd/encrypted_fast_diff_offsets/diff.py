@@ -44,7 +44,8 @@ for name in ("plain", "encrypted"):
             image.write(b"x" * 4096, offset)
         image.flush()
         result[name] = {"size": size, "parts": extents(image, False), "objects": extents(image, True)}
-        # Without a valid map a diff reads the objects, and whole_object changes nothing.
+        # Without a valid map a diff lists the snapshots of each object instead. That path
+        # reports the right whole objects on every version.
         result[name]["fast_diff"] = (bool(image.features() & rbd.RBD_FEATURE_FAST_DIFF)
                                      and not image.flags() & rbd.RBD_FLAG_FAST_DIFF_INVALID)
 print(json.dumps(result))

@@ -12,7 +12,8 @@ type extent [2]int64
 
 // image has the size that a client sees, and the extents with data that a diff
 // reports without and with whole_object. FastDiff tells whether the image has the feature
-// and its object map was valid after the diff. Without that whole_object has no effect.
+// and its object map was valid after the diff. Without that a diff takes another path, which
+// reports the right whole objects on every version.
 type image struct {
 	Size           int64
 	Parts, Objects []extent
