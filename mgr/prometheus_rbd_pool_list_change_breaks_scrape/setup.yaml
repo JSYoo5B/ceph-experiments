@@ -1,0 +1,14 @@
+timeout: 10m
+cluster:
+  osds: 3
+  pools:
+    - name: tc-kept
+      application: rbd
+      pgs: 8
+    - name: tc-removed
+      application: rbd
+      pgs: 8
+  ceph_options:
+    osd:
+      # Skip the benchmark that each new OSD runs at its start.
+      osd_mclock_skip_benchmark: true
