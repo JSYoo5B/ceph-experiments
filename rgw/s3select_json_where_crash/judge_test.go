@@ -38,17 +38,26 @@ func crashReport(log string) string {
 	return "*** Caught signal " + report
 }
 
-// judge returns the symptom that the query ended the gateway with a signal.
+// fromClause is the function that reads the first part of the FROM clause.
+const fromClause = "s3selectEngine::json_object::init_json_processor("
+
+// crashedInFromClause reports whether report has a signal in this function.
 // Reading the first element of an empty list is undefined, so the signal can be
-// a segmentation fault or an abort. Without the symptom the query must have an
+// a segmentation fault or an abort.
+func crashedInFromClause(report string) bool {
+	return (strings.HasPrefix(report, "*** Caught signal (Segmentation fault) **") ||
+		strings.HasPrefix(report, "*** Caught signal (Aborted) **")) &&
+		strings.Contains(report, fromClause)
+}
+
+// judge returns the symptom that the query ended the gateway with a signal while
+// it read the FROM clause. Without the symptom the query must have an
 // answer, whether it is an error or not, and the GET of the object after it must
 // succeed.
 func judge(query reply, g gateway, get reply) ([]string, error) {
-	crashed := strings.HasPrefix(g.Crash, "*** Caught signal (Segmentation fault) **") ||
-		strings.HasPrefix(g.Crash, "*** Caught signal (Aborted) **")
 	switch {
-	case query.Lost && !g.Running && get.Lost && crashed:
-		return []string{"the gateway crashed and the query got no complete answer"}, nil
+	case query.Lost && !g.Running && get.Lost && crashedInFromClause(g.Crash):
+		return []string{"the gateway crashed while it read the FROM clause, and the query got no complete answer"}, nil
 	case query.Lost || !g.Running || g.Crash != "" || get.Status != http.StatusOK || get.Body != data:
 		return nil, fmt.Errorf("the gateway failed in another way: %+v, %+v, GET %+v", query, g, get)
 	case query.Status != http.StatusOK && query.Status != http.StatusBadRequest:

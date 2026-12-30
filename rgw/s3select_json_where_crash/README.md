@@ -34,10 +34,12 @@ One cluster with one OSD, one gateway and one object with a small JSON document.
 ## Result
 
 - `REPRODUCED`: the query got no complete answer, and the gateway ended with a
-  segmentation fault or an abort. Which of them depends on the build.
+  segmentation fault or an abort in `json_object::init_json_processor`. Which signal
+  it is depends on the build.
 - `NOT_REPRODUCED`: the query has an answer, with an error or not, and the gateway
   runs and returns the object.
-- Any other end of the gateway or the connection fails the run.
+- A crash in another function and any other end of the gateway or the connection fails the
+  run.
 
 ## Not covered
 
