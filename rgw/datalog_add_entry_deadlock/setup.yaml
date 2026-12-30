@@ -1,0 +1,15 @@
+timeout: 15m
+clusters:
+  # The gateway under test. The second OSD is for the pool of the logs.
+  first:
+    osds: 2
+    replicas: 1
+    min_size: 1
+  second: {osds: 1}
+# One zone per cluster. A gateway writes the data log for the other zone.
+multisite:
+  zonegroups:
+    us: [first, second]
+s3_client:
+  # A request has this time to end, also after the pause of the OSD.
+  timeout: 90s
