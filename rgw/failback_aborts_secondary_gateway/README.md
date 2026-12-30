@@ -3,19 +3,24 @@
 ## Defect
 
 The metadata of a realm has one master zone. A new master starts a new period, which
-records how far the zone had synced each shard of the log. A zone that has not synced
-since the last change of the master has nothing to record. If it becomes the master by
-force, the list in the new period is empty. The other zone goes through the periods to
-sync again. The affected versions read the first entry of the empty list, and the gateway
+records how far the zone had synced each shard of the log. On the affected versions this
+list is empty after `radosgw-admin zone modify --master`, also for a zone that has synced:
+the commit of the period reads the sync status of the zone, but the zone already counts as
+the master, and the read returns nothing. When another zone becomes the master, the
+previous one goes through the periods to sync again. For each period it reads the list of
+the next one. The affected versions read an entry of the empty list, and the gateway
 aborts (Ceph Tracker 80439). It does so again after every start.
 
 `RGWPeriod::update_sync_status` in
 [v20.2.6 rgw_period.cc](https://github.com/ceph/ceph/blob/v20.2.6/src/rgw/driver/rados/rgw_period.cc)
-makes the list, and `RGWMetaSyncCR::operate` in
+makes the list, and `RGWRemoteMetaLog::read_sync_status` and `RGWMetaSyncCR::operate` in
 [v20.2.6 rgw_sync.cc](https://github.com/ceph/ceph/blob/v20.2.6/src/rgw/driver/rados/rgw_sync.cc)
-reads it without a look at its size.
+return nothing for the master and read the list without a look at its size.
 [v21.2.1](https://github.com/ceph/ceph/blob/v21.2.1/src/rgw/driver/rados/rgw_sync.cc) skips the
-shards without an entry.
+shards without an entry. It also reads the state that the zone has stored
+([rgw_period.cc](https://github.com/ceph/ceph/blob/v21.2.1/src/rgw/rgw_period.cc)), so that a
+zone that has synced fills the list. A zone without a stored state still makes an empty
+one.
 
 Umbrella is corrected in 21.2.1. Tentacle has no correction up to 20.2.6. Quincy 17.2.8,
 Reef 18.2.8, Squid 19.2.9 and Tentacle 20.2.0 have the same read, but the experiment
@@ -37,16 +42,18 @@ Two clusters with one OSD, one gateway and one zone each. The zone `first` is th
    metadata sync must also have reached the current realm epoch.
 3. The gateway of `first` stops, and `second` becomes the master. 20.2.6 asks for
    `--yes-i-really-mean-it`, although `second` has synced, so the test uses the option on
-   all versions. The list in this period is empty on 20.2.6 and 21.2.0, and has the state
-   of `second` on 21.2.1. The test prints it. A user is created in `second`.
+   all versions. The list in this period is empty on 20.2.6 and 21.2.0, and the gateway of
+   `second` reads it after the failback. On 21.2.1 it has the state of `second`. The test
+   prints the list. A user is created in `second`.
 4. The trigger is the failback. `first` pulls the period and becomes the master again with
    `--yes-i-really-mean-it`, because it has not synced. The list in this period must be
-   empty. Then its gateway starts, and a last user is created in `first`.
+   empty too, because 21.2.1 then has to skip it. Then its gateway starts, and a last user
+   is created in `first`.
 
 ## Result
 
 - `REPRODUCED`: the gateway of `second` aborts at the assertion that an index is less than
-  the size of a vector.
+  the size of a vector, with `RGWMetaSyncCR::operate` in the backtrace.
 - `NOT_REPRODUCED`: the gateway runs, and the last user arrives in `second`.
 - Any other result fails the run.
 

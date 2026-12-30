@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -54,7 +55,7 @@ func TestFailback(t *testing.T) {
 	}
 	createUser(t, lab, "first", "tc-failback")
 
-	// Then the gateway of an affected second zone aborts, and a fixed one syncs the user.
+	// Then the gateway of an affected second zone aborts at the empty list of the failover, and a fixed one syncs the user.
 	lab.Report(judge(waitUser(t, lab, "tc-failback")))
 }
 
@@ -115,7 +116,14 @@ func waitUser(t *testing.T, lab *harness.Lab, user string) observation {
 		if err != nil || !state.Running {
 			return observation{}, true, err
 		}
-		users := harness.Decode[[]string](t, string(admin(t, lab, "second", "user", "list")))
+		out, err := lab.Realm.ZoneAdmin(ctx, "second", "user", "list")
+		if err != nil {
+			return observation{Running: true}, false, err
+		}
+		var users []string
+		if err := json.Unmarshal(out, &users); err != nil {
+			return observation{Running: true}, false, err
+		}
 		o := observation{Running: true, Synced: slices.Contains(users, user)}
 		return o, o.Synced, nil
 	})
@@ -130,6 +138,9 @@ func waitUser(t *testing.T, lab *harness.Lab, user string) observation {
 			t.Fatal(err)
 		}
 		o.Crash = crashReport(string(log))
+		if _, backtrace, found := strings.Cut(string(log), "*** Caught signal"); found {
+			t.Logf("the abort of the gateway:%.4000s", backtrace)
+		}
 	}
 	t.Logf("the user %s in the second zone: %+v, %v", user, o, err)
 	return o
