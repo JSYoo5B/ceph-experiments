@@ -410,6 +410,7 @@ var cephOptions = map[string]func(string) bool{
 	"debug_rgw":                            optionText,
 	"osd_max_object_name_len":              optionInt,
 	"osd_mclock_skip_benchmark":            optionBool,
+	"rados_osd_op_timeout":                 optionInt,
 	"rgw_crypt_require_ssl":                optionBool,
 	"rgw_crypt_s3_kms_backend":             optionOneOf("vault", "testing"),
 	"rgw_crypt_s3_kms_encryption_keys":     optionText,
