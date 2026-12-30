@@ -17,22 +17,17 @@ type outcome struct {
 
 var intact = outcome{Queued: true, LaterStatus: http.StatusOK, Later: true}
 
-// judge returns the symptoms that the events of tenant two are lost.
+// removed is the outcome without the queue. The gateway reserves room for the event of the
+// later upload, gets EINVAL for the removed queue and refuses the upload.
+var removed = outcome{LaterStatus: http.StatusBadRequest, LaterCode: "InvalidArgument"}
+
+// judge returns the symptoms that the queue of tenant two is gone.
 func judge(o outcome) ([]string, error) {
-	if o == intact {
+	switch o {
+	case intact:
 		return nil, nil
+	case removed:
+		return []string{"the waiting event of the other tenant is lost", "a later upload of the other tenant is refused"}, nil
 	}
-	var symptoms []string
-	if !o.Queued {
-		symptoms = append(symptoms, "the waiting event of the other tenant is lost")
-	}
-	switch {
-	case o.LaterStatus != http.StatusOK && !o.Later:
-		symptoms = append(symptoms, fmt.Sprintf("a later upload of the other tenant fails with status %d", o.LaterStatus))
-	case o.LaterStatus != http.StatusOK:
-		return nil, fmt.Errorf("an upload failed, but its event arrived: %+v", o)
-	case !o.Later:
-		symptoms = append(symptoms, "the event of a later upload of the other tenant is lost")
-	}
-	return symptoms, nil
+	return nil, fmt.Errorf("neither a queue of its own nor a removed one: %+v", o)
 }

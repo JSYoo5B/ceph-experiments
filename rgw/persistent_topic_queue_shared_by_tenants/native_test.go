@@ -84,6 +84,9 @@ func deleteOther(t *testing.T, lab *harness.Lab, one, two harness.S3Client, topi
 	harness.S3Require(t, put(t, lab, two, bucketTwo+"/queued", "data"), http.StatusOK)
 	// The gateway tries to deliver the event and keeps it.
 	time.Sleep(5 * time.Second)
+	if slices.Contains(strings.Fields(lab.Exec("cat", received)), topicTwo+"-second-queued") {
+		t.Fatal("condition not established: the event does not wait")
+	}
 	harness.S3Require(t, sns(t, lab, one, url.Values{"Action": {"DeleteTopic"}, "TopicArn": {arn}}), http.StatusOK)
 	startEndpoint(t, lab)
 	later := put(t, lab, two, bucketTwo+"/later", "data")
