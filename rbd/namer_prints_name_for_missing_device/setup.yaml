@@ -1,0 +1,4 @@
+timeout: 15m
+# The helper talks to no cluster. The test only needs the tools of the client.
+cluster:
+  osds: 1
