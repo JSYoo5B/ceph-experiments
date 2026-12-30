@@ -1,0 +1,8 @@
+timeout: 15m
+clusters:
+  master: {osds: 1}
+  secondary: {osds: 1}
+# One zone per cluster. The test cuts the link of the second.
+multisite:
+  zonegroups:
+    us: [master, secondary]
