@@ -42,9 +42,10 @@ the listing of an affected version is complete.
 
 ## Result
 
-- `REPRODUCED`: the listing misses at least one object.
+- `REPRODUCED`: the listing misses one object. The bucket has 2100 entries, so there is
+  one part of 1100 with an entry after it.
 - `NOT_REPRODUCED`: the listing has every object once.
-- A key in excess fails the run.
+- A listing that misses more objects or has a key in excess fails the run.
 
 ## Not covered
 

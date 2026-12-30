@@ -16,7 +16,9 @@ func TestJudge(t *testing.T) {
 		"all in order":       {all, false, false},
 		"all in another":     {reversed, false, false},
 		"one is missing":     {all[1:], true, false},
-		"nothing is listed":  {nil, true, false},
+		"two are missing":    {all[2:], false, true},
+		"it is cut off":      {all[:400], false, true},
+		"nothing is listed":  {nil, false, true},
 		"one is there twice": {append(slices.Clone(all), all[0]), false, true},
 		"an unknown key":     {append(slices.Clone(all[1:]), "upload-0001"), false, true},
 	} {

@@ -45,8 +45,8 @@ func TestUnorderedListing(t *testing.T) {
 	// When the bucket with the uploads is listed without an order.
 	listed := list(t, lab, busy, true)
 
-	// Then an affected gateway leaves out objects at the ends of its pages, and a
-	// fixed one returns all.
+	// Then an affected gateway leaves out the object after the first part of 1100
+	// entries that it reads from the index, and a fixed one returns all.
 	lab.Report(judge(listed))
 }
 
@@ -60,15 +60,19 @@ func list(t *testing.T, lab *harness.Lab, bucket string, unordered bool) []strin
 	}
 	for pages := 1; ; pages++ {
 		var page struct {
+			XMLName   xml.Name `xml:"ListBucketResult"`
 			Keys      []string `xml:"Contents>Key"`
-			Truncated bool     `xml:"IsTruncated"`
+			Truncated *bool    `xml:"IsTruncated"`
 			Next      string   `xml:"NextContinuationToken"`
 		}
 		if err := xml.Unmarshal(request(t, lab, http.MethodGet, "/"+bucket+"?"+query.Encode(), "").Body, &page); err != nil {
 			t.Fatal(err)
 		}
+		if page.Truncated == nil {
+			t.Fatalf("page %d of %s does not say whether it is the last one", pages, bucket)
+		}
 		found = append(found, page.Keys...)
-		if !page.Truncated {
+		if !*page.Truncated {
 			t.Logf("%s, unordered %t: %d keys in %d pages", bucket, unordered, len(found), pages)
 			return found
 		}
