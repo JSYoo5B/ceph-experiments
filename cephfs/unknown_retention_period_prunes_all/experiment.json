@@ -1,0 +1,20 @@
+{
+  "title": "Retention with an unknown period",
+  "timeout": "20m",
+  "defects": [
+    {
+      "refs": [{"tracker": 72131}],
+      "versions": {
+        "17.2.8": "affected",
+        "18.2.8": "affected",
+        "19.2.4": "affected",
+        "19.2.5": "fixed",
+        "20.2.2": "affected",
+        "20.2.3": "fixed"
+      },
+      "unavailable": {
+        "before": "Quincy has the defect from 17.2.0 (src/pybind/mgr/snap_schedule/fs/schedule.py), and ceph-testcontainers-go supports no older release."
+      }
+    }
+  ]
+}
