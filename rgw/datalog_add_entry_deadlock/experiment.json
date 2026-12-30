@@ -1,0 +1,15 @@
+{
+  "title": "Data log blocks all threads",
+  "timeout": "20m",
+  "defects": [
+    {
+      "refs": [{"tracker": 63373}],
+      "versions": {
+        "17.2.8": "before",
+        "18.2.0": "affected",
+        "18.2.2": "affected",
+        "18.2.4": "fixed"
+      }
+    }
+  ]
+}

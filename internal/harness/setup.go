@@ -408,6 +408,7 @@ func optionOneOf(values ...string) func(string) bool {
 // experiment tests. Add an option here before the first use.
 var cephOptions = map[string]func(string) bool{
 	"debug_rgw":                            optionText,
+	"osd_heartbeat_grace":                  optionInt,
 	"osd_max_object_name_len":              optionInt,
 	"osd_mclock_skip_benchmark":            optionBool,
 	"rados_osd_op_timeout":                 optionInt,

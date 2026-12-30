@@ -1,0 +1,20 @@
+timeout: 15m
+clusters:
+  # The gateway under test. The second OSD is for the pool of the logs.
+  first:
+    osds: 2
+    replicas: 1
+    min_size: 1
+    ceph_options:
+      osd:
+        # While the OSD is paused, its read leases must not expire: a PG without replicas
+        # can wait for ever then. They last for 0.8 times this many seconds.
+        osd_heartbeat_grace: 1000
+  second: {osds: 1}
+# One zone per cluster. A gateway writes the data log for the other zone.
+multisite:
+  zonegroups:
+    us: [first, second]
+s3_client:
+  # A request has this time to end, also after the pause of the OSD.
+  timeout: 90s
