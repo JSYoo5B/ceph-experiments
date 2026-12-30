@@ -1,0 +1,20 @@
+{
+  "title": "Session of a reporting daemon with the manager",
+  "timeout": "18m",
+  "defects": [
+    {
+      "refs": [{"tracker": 81784}],
+      "versions": {
+        "17.2.8": "affected",
+        "18.2.8": "affected",
+        "19.2.9": "affected",
+        "20.2.6": "affected",
+        "21.2.0": "affected",
+        "21.2.1": "fixed"
+      },
+      "unavailable": {
+        "before": "Quincy has the defect from 17.2.0 (src/mgr/MgrClient.cc), and ceph-testcontainers-go supports no older release."
+      }
+    }
+  ]
+}
