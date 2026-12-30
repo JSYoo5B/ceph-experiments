@@ -25,8 +25,9 @@ comparison set.
 ```
 
 Two clusters with one OSD and one gateway each are the zones `first` and `second`
-of one zonegroup. Each bucket has one index shard, because a zone lists each shard
-by itself and a page has 1000 names.
+of one zonegroup. A page has 1000 names. From the source, a zone lists each index
+shard by itself in Quincy, and the whole bucket in the later releases. Each bucket has one
+index shard, so that all versions have the same end of a page.
 
 1. The test creates two buckets, turns their synchronization off and stores 1500
    objects in each. The keys are `obj-0000` to `obj-1499` in one bucket and
