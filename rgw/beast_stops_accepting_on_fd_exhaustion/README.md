@@ -33,13 +33,16 @@ container of the gateway.
    this time the gateway must have reached the limit, and its log must say that it
    could not accept a connection. After five more seconds it must have free
    descriptors.
-4. The program sends another GET and waits 30 seconds for the answer.
+4. The program sends another GET and waits 30 seconds for the answer. Without one it
+   reads in `/proc/net/tcp` whether the gateway has accepted the connection.
 
 ## Result
 
-- `REPRODUCED`: the gateway runs, but the last GET got no answer.
+- `REPRODUCED`: the gateway runs, but the last GET got no answer in 30 seconds, and
+  its connection was still not accepted.
 - `NOT_REPRODUCED`: the last GET was answered.
-- A flood that did not reach the limit and a gateway that ended fail the run.
+- A connection that was accepted without an answer, one that was reset or closed, a
+  flood that did not reach the limit and a gateway that ended fail the run.
 
 ## Not covered
 

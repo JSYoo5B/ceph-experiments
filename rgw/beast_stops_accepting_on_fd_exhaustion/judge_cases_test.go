@@ -10,7 +10,9 @@ func TestCountRefusals(t *testing.T) {
 }
 
 func TestJudge(t *testing.T) {
-	seen := func(before, after, flood, closed int) report {
+	yes, no := true, false
+	ok, waiting := answer{Status: 200}, answer{Error: "timeout", Accepted: &no}
+	seen := func(before, after answer, flood, closed int) report {
 		return report{Before: before, After: after, Limit: 164, Idle: 100, Flood: flood, Closed: closed}
 	}
 	up := gateway{Running: true, Refusals: 1}
@@ -19,14 +21,17 @@ func TestJudge(t *testing.T) {
 		gateway               gateway
 		reproduced, wantError bool
 	}{
-		"no answer":              {seen(200, 0, 164, 100), up, true, false},
-		"an answer":              {seen(200, 200, 164, 100), up, false, false},
-		"no answer before":       {seen(0, 0, 164, 100), up, false, true},
-		"the limit was not hit":  {seen(200, 200, 150, 100), up, false, true},
-		"nothing in the log":     {seen(200, 0, 164, 100), gateway{Running: true}, false, true},
-		"it has no free ones":    {seen(200, 0, 164, 164), up, false, true},
-		"the gateway ended":      {seen(200, 0, 164, 100), gateway{Refusals: 1}, false, true},
-		"an error in the answer": {seen(200, 503, 164, 100), up, false, true},
+		"not accepted":             {seen(ok, waiting, 164, 100), up, true, false},
+		"an answer":                {seen(ok, ok, 164, 100), up, false, false},
+		"accepted, but no answer":  {seen(ok, answer{Error: "timeout", Accepted: &yes}, 164, 100), up, false, true},
+		"no trace of a connection": {seen(ok, answer{Error: "timeout"}, 164, 100), up, false, true},
+		"a reset connection":       {seen(ok, answer{Error: "ConnectionResetError(104)"}, 164, 100), up, false, true},
+		"no answer before":         {seen(waiting, waiting, 164, 100), up, false, true},
+		"the limit was not hit":    {seen(ok, ok, 150, 100), up, false, true},
+		"nothing in the log":       {seen(ok, waiting, 164, 100), gateway{Running: true}, false, true},
+		"it has no free ones":      {seen(ok, waiting, 164, 164), up, false, true},
+		"the gateway ended":        {seen(ok, waiting, 164, 100), gateway{Refusals: 1}, false, true},
+		"an error in the answer":   {seen(ok, answer{Status: 503}, 164, 100), up, false, true},
 	} {
 		symptoms, err := judge(c.report, c.gateway)
 		if (err != nil) != c.wantError || (len(symptoms) > 0) != c.reproduced {

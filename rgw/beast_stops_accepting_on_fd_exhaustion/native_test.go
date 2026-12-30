@@ -25,7 +25,7 @@ func TestAcceptAfterFlood(t *testing.T) {
 	r := harness.Decode[report](t, lab.ExecIn(lab.Gateway, "python3", "-c", floodProgram, "64", "200"))
 	t.Logf("%+v", r)
 
-	// Then an affected gateway runs, but does not answer a new connection, and a
+	// Then an affected gateway runs, but does not accept a new connection, and a
 	// fixed one answers.
 	lab.Report(judge(r, readGateway(t, lab)))
 }
