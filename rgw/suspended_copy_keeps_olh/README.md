@@ -34,9 +34,12 @@ One cluster with one OSD, one gateway and two buckets. One never has versioning.
 ## Result
 
 - `REPRODUCED`: the copy in the bucket with suspended versioning does not exist or
-  is empty, or the request for it ended the gateway.
+  is empty, or the gateway aborted in the request for it. 17.2.7 aborts: nobody catches
+  the exception `end_of_buffer` from the decoding of an attribute. The log of the gateway
+  must have this exception and the signal after the start of a request that did not
+  finish.
 - `NOT_REPRODUCED`: the copy has its data.
-- Any other answer and an end of the gateway at another time fail the run.
+- Any other answer and any other end of the gateway fail the run.
 
 ## Not covered
 

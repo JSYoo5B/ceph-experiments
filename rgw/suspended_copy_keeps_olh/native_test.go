@@ -1,6 +1,7 @@
 package suspended_copy_keeps_olh_test
 
 import (
+	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -48,7 +49,7 @@ func TestCopyInSuspendedBucket(t *testing.T) {
 	// an affected gateway reads the copy through the deleted source, and a fixed
 	// one returns its data.
 	control, copied := send(t, lab, http.MethodGet, plain+"/copy", "", nil), send(t, lab, http.MethodGet, suspended+"/copy", "", nil)
-	lab.Report(judge(control, copied, isRunning(t, lab, copied)))
+	lab.Report(judge(control, copied, readGateway(t, lab, copied)))
 }
 
 func require(t *testing.T, r reply, status int) {
@@ -87,19 +88,28 @@ func send(t *testing.T, lab *harness.Lab, method, path, body string, headers htt
 	return r
 }
 
-// isRunning reports whether the gateway still runs. radosgw is the first process
+// readGateway reads the state and the log of the gateway. radosgw is the first process
 // of its container, so the container stops with it. After a lost connection it
-// gets half a minute to end.
-func isRunning(t *testing.T, lab *harness.Lab, r reply) bool {
+// gets a minute to write its report and end.
+func readGateway(t *testing.T, lab *harness.Lab, r reply) gateway {
 	t.Helper()
 	state, err := lab.Gateway.State(lab.Ctx)
-	for deadline := time.Now().Add(30 * time.Second); err == nil && r.Lost && state.Running && time.Now().Before(deadline); {
+	for deadline := time.Now().Add(time.Minute); err == nil && r.Lost && state.Running && time.Now().Before(deadline); {
 		time.Sleep(time.Second)
 		state, err = lab.Gateway.State(lab.Ctx)
 	}
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Logf("gateway running %t, exit code %d", state.Running, state.ExitCode)
-	return state.Running
+	logs, err := lab.Gateway.Logs(lab.Ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	log, err := io.ReadAll(logs)
+	if err := errors.Join(err, logs.Close()); err != nil {
+		t.Fatal(err)
+	}
+	g := gateway{Running: state.Running, Crash: crashInRequest(string(log))}
+	t.Logf("gateway running %t, exit code %d, crash in a request:\n%s", g.Running, state.ExitCode, g.Crash)
+	return g
 }
