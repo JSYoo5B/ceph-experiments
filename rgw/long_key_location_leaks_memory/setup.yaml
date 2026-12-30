@@ -1,0 +1,8 @@
+timeout: 10m
+cluster:
+  osds: 1
+  # The default of Ceph. The test cluster allows only 256, too few for a long key.
+  ceph_options:
+    osd:
+      osd_max_object_name_len: 2048
+gateway: {}

@@ -403,6 +403,7 @@ func optionOneOf(values ...string) func(string) bool {
 // experiment tests. Add an option here before the first use.
 var cephOptions = map[string]func(string) bool{
 	"debug_rgw":                            optionText,
+	"osd_max_object_name_len":              optionInt,
 	"osd_mclock_skip_benchmark":            optionBool,
 	"rgw_crypt_require_ssl":                optionBool,
 	"rgw_crypt_s3_kms_backend":             optionOneOf("vault"),
