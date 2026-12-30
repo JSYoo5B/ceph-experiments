@@ -37,11 +37,11 @@ it.
 1. One bucket never has versioning. Another one gets versioning, which is then
    suspended. The test stores an object in each and sets a rule that expires
    objects after one day.
-2. The trigger is `radosgw-admin lc process` for both buckets, three times with
-   four seconds before each. An object that stays has so not only missed one pass. In
-   17.2.8 each pass takes the same way. From the source, the later passes of 18.2.8
-   and 19.2.0 fail for this object before they reach the index, because of the mark of
-   the first one. The command does not report this.
+2. The trigger is `radosgw-admin lc process` for both buckets, three times with four
+   seconds before each. Three passes make sure that an object that stays was not just
+   missed by a single one. In 17.2.8 each pass takes the same way. From the source, the
+   later passes of 18.2.8 and 19.2.0 fail for this object before they reach the index,
+   because of the mark of the first one. The command does not report this.
 3. The test gets both objects, lists both buckets and looks for the head objects in
    the data pool. As the control, the object
    of the bucket without versioning must be gone.
@@ -52,8 +52,8 @@ it.
   head object is still in the data pool. The run prints the status of a GET, which was
   404 on all three affected versions.
 - `NOT_REPRODUCED`: both objects are gone, also from the data pool.
-- An object that is listed without its data, or that can be read and is not listed,
-  fails the run.
+- An object that is listed without its data, or that is not listed but can be read or
+  still has its head object in the data pool, fails the run.
 
 ## Not covered
 
