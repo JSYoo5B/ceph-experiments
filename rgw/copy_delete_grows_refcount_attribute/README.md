@@ -25,12 +25,15 @@ Squid is corrected in 19.2.9 and Umbrella in 21.2.1. Quincy, Reef and Tentacle u
 ```
 
 One cluster with one OSD and one gateway. An object of 8 MiB has one tail object. A round
-copies it to another key, deletes the copy and runs the garbage collection.
+copies it to another key, deletes the copy and collects all garbage.
 
 1. As controls, the tail object must have no attribute `refcount` before the first copy.
    An object of 4 bytes has no tail object, and must not have the attribute after a round.
-2. The test measures the attribute after one round.
-3. The trigger is 500 more copies and deletes, and one garbage collection.
+2. The test measures the attribute after one round. It must exist, which shows that the
+   copy shared the tail object. The size is that of the stored value and not of the text
+   that `rados getxattr` prints for this attribute.
+3. The trigger is 500 more copies and deletes. The test then collects all garbage and
+   measures the attribute again.
 
 ## Result
 
