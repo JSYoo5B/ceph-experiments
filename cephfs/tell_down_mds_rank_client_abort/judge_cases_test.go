@@ -21,7 +21,12 @@ func TestJudge(t *testing.T) {
 		reproduced, wantError bool
 	}{
 		"it aborted":                     {command{134, terminate}, true, false},
-		"it reported an error":           {command{11, "Error EAGAIN: "}, false, false},
+		"it reported the rank as down":   {command{11, "Error EAGAIN: "}, false, false},
+		"it found no such MDS":           {command{2, "Error ENOENT: "}, false, true},
+		"it could not authenticate":      {command{13, "[errno 13] RADOS permission denied"}, false, true},
+		"timeout could not run it":       {command{127, ""}, false, true},
+		"the code of the error alone":    {command{11, ""}, false, true},
+		"the text of the error alone":    {command{1, "Error EAGAIN: "}, false, true},
 		"it aborted for another reason":  {command{134, "ceph_assert"}, false, true},
 		"another signal":                 {command{139, ""}, false, true},
 		"it succeeded":                   {command{0, "[]"}, false, true},

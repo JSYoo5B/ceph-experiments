@@ -13,7 +13,7 @@ ceph-mgr.
 looks up the MDS of the rank with a function that throws an exception for a rank
 that is down, and nothing catches it.
 [v18.2.5](https://github.com/ceph/ceph/blob/v18.2.5/src/client/Client.cc) tests
-the rank first and returns an error.
+the rank first and returns `EAGAIN`.
 
 Quincy has no correction. Reef is corrected in 18.2.5 and Squid in 19.2.1, and
 Tentacle has the correction from 20.2.0. [experiment.json](experiment.json) lists
@@ -37,9 +37,10 @@ One cluster with two OSDs and one filesystem with one MDS and no standby.
 
 - `REPRODUCED`: `SIGABRT` ended the command, and its output has the exception
   `std::out_of_range`.
-- `NOT_REPRODUCED`: the command reported an error.
-- A success, a command that does not end in a minute and any other signal fail
-  the run.
+- `NOT_REPRODUCED`: the command reported `Error EAGAIN`, the error for a rank that is
+  down, and exited with 11.
+- A success, any other error, a command that does not end in a minute and any other
+  signal fail the run.
 
 ## Not covered
 

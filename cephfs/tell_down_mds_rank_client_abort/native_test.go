@@ -25,7 +25,7 @@ func TestTellDownRank(t *testing.T) {
 	}
 	c := listSessions(t, lab, fs)
 
-	// Then an affected client aborts, and a fixed one reports an error.
+	// Then an affected client aborts, and a fixed one reports that the rank is down.
 	lab.Report(judge(c))
 }
 

@@ -10,8 +10,8 @@ import (
 // aborted is the exit code of a command that SIGABRT ended.
 const aborted = 128 + 6
 
-// timedOut is the exit code of timeout for a command that did not end.
-const timedOut = 124
+// tryAgain is the exit code of ceph for EAGAIN, the error for a rank that is down.
+const tryAgain = 11
 
 // command is the exit code and the output of a ceph command.
 type command struct {
@@ -34,13 +34,14 @@ func failedRanks(t *testing.T, document string) []int {
 }
 
 // judge returns the symptom that the command aborted on the exception for an
-// unknown rank. Without it the command must report an error.
+// unknown rank. Without it the command must report the error for a
+// rank that is down.
 func judge(c command) ([]string, error) {
 	switch {
 	case c.Exit == aborted && strings.Contains(c.Output, "std::out_of_range"):
 		return []string{"the ceph command aborted"}, nil
-	case c.Exit == 0 || c.Exit == timedOut || c.Exit > 128 || strings.Contains(c.Output, "terminate called"):
-		return nil, fmt.Errorf("the command neither aborted on the rank nor reported an error: %+v", c)
+	case c.Exit == tryAgain && strings.Contains(c.Output, "Error EAGAIN"):
+		return nil, nil
 	}
-	return nil, nil
+	return nil, fmt.Errorf("the command neither aborted on the rank nor reported that it is down: %+v", c)
 }
