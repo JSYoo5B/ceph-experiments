@@ -120,19 +120,17 @@ func readZone(ctx context.Context, lab *harness.Lab, name string) (zone, error) 
 	}
 	z.Instances = slices.DeleteFunc(z.Instances, func(name string) bool { return !strings.HasPrefix(name, bucket) })
 	for _, instance := range z.Instances {
-		var metadata struct {
-			Data struct {
-				Info struct {
-					Layout struct {
-						Logs []struct{ Layout struct{ Type string } }
-					}
-				} `json:"bucket_info"`
+		// The metadata of the instance as JSON does not have the logs of its layout.
+		var answer struct {
+			Layout struct {
+				Logs []struct{ Layout struct{ Type string } }
 			}
 		}
-		if err := get(&metadata, "metadata", "get", "bucket.instance:"+instance); err != nil {
+		name, id, _ := strings.Cut(instance, ":")
+		if err := get(&answer, "bucket", "layout", "--bucket", name, "--bucket-id", id); err != nil {
 			return z, err
 		}
-		logs := metadata.Data.Info.Layout.Logs
+		logs := answer.Layout.Logs
 		if len(logs) == 0 {
 			return z, fmt.Errorf("the instance %s has no log layout", instance)
 		}
