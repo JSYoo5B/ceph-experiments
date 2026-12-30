@@ -31,7 +31,8 @@ of one zonegroup. The test gives `archive` the tier type `archive`.
 
 1. The owner creates a bucket without versioning in the first zone. When the
    archive zone has it, the owner adds a tag and a policy that denies one user to
-   read the objects. As a control, the archive zone must return both.
+   read the objects. As a control, the archive zone must return both and must
+   accept the credentials of this user, for which a list of its buckets is requested.
 2. The trigger is the first object of the bucket. Its ACL is `public-read`, so only
    the policy keeps the user from reading it.
 3. When the object has reached the archive zone, the test reads the policy and the

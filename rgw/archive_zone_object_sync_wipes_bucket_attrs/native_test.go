@@ -32,6 +32,11 @@ func TestArchiveZoneAttributes(t *testing.T) {
 		return get(t, lab, archive, bucket+"?policy") == http.StatusOK && get(t, lab, archive, bucket+"?tagging") == http.StatusOK
 	})
 
+	// The gateway also answers 403 to a user that the zone does not have.
+	user := archive
+	user.AccessKey, user.SecretKey = denied.AccessKey, denied.SecretKey
+	wait(t, "the user", func() bool { return get(t, lab, user, "/") == http.StatusOK })
+
 	// When the first object of the bucket is stored and reaches the archive zone.
 	// Everybody could read it without the policy.
 	put(t, lab, first, object, "data", http.Header{"X-Amz-Acl": {"public-read"}})
