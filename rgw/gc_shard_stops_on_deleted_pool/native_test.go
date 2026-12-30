@@ -59,8 +59,8 @@ func storeAndDelete(t *testing.T, lab *harness.Lab, class, pool string) {
 	}
 }
 
-// collect runs one pass of garbage collection. The command can report the missing
-// pool as an error.
+// collect runs one pass of garbage collection. The command also succeeds when a shard
+// stops at the missing pool.
 func collect(t *testing.T, lab *harness.Lab) {
 	t.Helper()
 	code, out, err := harness.ExecCombined(lab.Ctx, lab.Gateway, "radosgw-admin", "gc", "process", "--include-all")
@@ -68,6 +68,9 @@ func collect(t *testing.T, lab *harness.Lab) {
 		t.Fatal(err)
 	}
 	t.Logf("gc process: exit code %d %s", code, out)
+	if code != 0 {
+		t.Fatalf("garbage collection failed with the exit code %d", code)
+	}
 }
 
 // read counts what garbage collection still has to do and the objects in the
