@@ -33,14 +33,13 @@ Two clusters with one OSD, one gateway and one zone each. The zone `first` is th
 2. As the control, the test commits the period without another master. The gateway of
    `second` must load the new period and go on to sync, which a further user shows. Its
    metadata sync must also have reached the current realm epoch.
-3. The gateway of `first` stops, and `second` becomes the master. 20.2.6 and 21.2.0 ask
-   for `--yes-i-really-mean-it`, although `second` has synced, and make an empty list. The
-   other versions record the state of `second`. The test uses the option on all versions
-   and prints the list. A user is created in `second`.
+3. The gateway of `first` stops, and `second` becomes the master. 20.2.6 asks for
+   `--yes-i-really-mean-it`, although `second` has synced, so the test uses the option on
+   all versions. The list in this period is empty on 20.2.6 and 21.2.0, and has the state
+   of `second` on the others. The test prints it. A user is created in `second`.
 4. The trigger is the failback. `first` pulls the period and becomes the master again with
    `--yes-i-really-mean-it`, because it has not synced. The list in this period must be
-   empty. Then its gateway starts, and a
-   last user is created in `first`.
+   empty. Then its gateway starts, and a last user is created in `first`.
 
 ## Result
 
