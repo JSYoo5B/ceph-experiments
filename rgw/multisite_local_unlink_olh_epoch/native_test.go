@@ -2,6 +2,8 @@ package multisite_local_unlink_olh_epoch_test
 
 import (
 	"context"
+	"fmt"
+	"io"
 	"net/http"
 	"testing"
 	"time"
@@ -28,6 +30,9 @@ func TestDeletes(t *testing.T) {
 		deleted.upload(master, content)
 		control.upload(master, content)
 	}
+	for version, content := range []string{"1", "2", "3"} {
+		deleted.requireVersion(secondary, version, content)
+	}
 	deleted.requireCurrent(secondary, "3")
 	control.requireCurrent(secondary, "3")
 	link, err := lab.Realm.InterruptZoneLink(lab.Ctx, "secondary")
@@ -41,6 +46,8 @@ func TestDeletes(t *testing.T) {
 	// link comes back.
 	deleted.remove(secondary, 0)
 	deleted.remove(secondary, 1)
+	deleted.requireVersion(secondary, 0, "")
+	deleted.requireVersion(secondary, 1, "")
 	if got := deleted.read(secondary, ""); got != "3" {
 		t.Fatalf("condition not established: the secondary zone returns %q with a cut link, want version 3", got)
 	}
@@ -88,24 +95,46 @@ func (o *object) remove(client harness.S3Client, version int) {
 // nothing if the zone does not have it.
 func (o *object) read(client harness.S3Client, version string) string {
 	o.t.Helper()
+	content, err := o.get(o.lab.Ctx, client, version)
+	if err != nil {
+		o.t.Fatal(err)
+	}
+	return content
+}
+
+func (o *object) get(ctx context.Context, client harness.S3Client, version string) (string, error) {
 	path := "/" + bucket + "/" + o.key
 	if version != "" {
 		path += "?versionId=" + version
 	}
-	r := harness.S3Do(o.t, o.lab.Ctx, client, "s3", http.MethodGet, path, nil, nil)
-	harness.S3Require(o.t, r, http.StatusOK, http.StatusNotFound)
-	if r.Code != http.StatusOK {
-		return ""
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, client.Endpoint+path, nil)
+	if err != nil {
+		return "", err
 	}
-	return string(r.Body)
+	harness.S3Sign(request, client, nil, time.Now().UTC(), "s3")
+	response, err := client.HTTP.Do(request)
+	if err != nil {
+		return "", err
+	}
+	body, err := io.ReadAll(response.Body)
+	_ = response.Body.Close()
+	switch {
+	case err != nil:
+		return "", err
+	case response.StatusCode == http.StatusNotFound:
+		return "", nil
+	case response.StatusCode != http.StatusOK:
+		return "", fmt.Errorf("GET %s: status %d %s", path, response.StatusCode, harness.S3ErrorCode(body))
+	}
+	return string(body), nil
 }
 
 // waitCurrent waits for the content of the current version and returns the last one read.
 func (o *object) waitCurrent(client harness.S3Client, want string, bound time.Duration) string {
 	o.t.Helper()
-	last, err := harness.Poll(o.lab.Ctx, bound, 30*time.Second, 2*time.Second, func(context.Context) (string, bool, error) {
-		got := o.read(client, "")
-		return got, got == want, nil
+	last, err := harness.Poll(o.lab.Ctx, bound, 30*time.Second, 2*time.Second, func(ctx context.Context) (string, bool, error) {
+		got, err := o.get(ctx, client, "")
+		return got, err == nil && got == want, err
 	})
 	if err != nil {
 		o.t.Logf("%s is not at version %s: %v", o.key, want, err)
@@ -120,13 +149,14 @@ func (o *object) requireCurrent(client harness.S3Client, want string) {
 	}
 }
 
+// requireVersion waits until a zone has a version, or does not have it if want is empty.
 func (o *object) requireVersion(client harness.S3Client, version int, want string) {
 	o.t.Helper()
-	last, err := harness.Poll(o.lab.Ctx, 4*time.Minute, 30*time.Second, 2*time.Second, func(context.Context) (string, bool, error) {
-		got := o.read(client, o.versions[version])
-		return got, got == want, nil
+	last, err := harness.Poll(o.lab.Ctx, 4*time.Minute, 30*time.Second, 2*time.Second, func(ctx context.Context) (string, bool, error) {
+		got, err := o.get(ctx, client, o.versions[version])
+		return got, err == nil && got == want, err
 	})
 	if err != nil {
-		o.t.Fatalf("condition not established: version %s of %s did not arrive, got %q: %v", want, o.key, last.Value, err)
+		o.t.Fatalf("condition not established: version %d of %s has the content %q, want %q: %v", version+1, o.key, last.Value, want, err)
 	}
 }

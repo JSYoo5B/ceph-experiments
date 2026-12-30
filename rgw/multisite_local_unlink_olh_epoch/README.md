@@ -30,11 +30,13 @@ Two clusters with one gateway each are the two zones of one zonegroup. They shar
 versioned bucket.
 
 1. The test uploads three versions of two objects to the master zone and waits until the
-   secondary zone returns the third ones.
+   secondary zone returns the third ones. It must also have the two older versions of the
+   object that gets the deletes.
 2. It cuts the link of the secondary gateway to the other zone. Clients still reach both
    gateways. The master zone gets a fourth version of both objects.
 3. The trigger is the delete of the two oldest versions of one object in the secondary
-   zone. The other object is the control and has no deletes.
+   zone, which must not have them afterwards. The other object is the control and has no
+   deletes.
 4. The test restores the link and waits until the secondary zone has both fourth versions.
    The control must then have the fourth version as the current one in both zones. The
    other object has one more minute for this.
