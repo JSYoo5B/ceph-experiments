@@ -1,0 +1,18 @@
+{
+  "title": "RGW default retention of more than 24855 days",
+  "timeout": "15m",
+  "defects": [
+    {
+      "refs": [{"tracker": 56993}],
+      "versions": {
+        "17.2.7": "affected",
+        "17.2.8": "fixed",
+        "18.2.0": "affected",
+        "18.2.1": "fixed"
+      },
+      "unavailable": {
+        "before": "Quincy has the defect from 17.2.0 (src/rgw/rgw_object_lock.cc), and ceph-testcontainers-go supports no older release."
+      }
+    }
+  ]
+}

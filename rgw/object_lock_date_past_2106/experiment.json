@@ -1,0 +1,18 @@
+{
+  "title": "RGW object lock retention until a date after 2106",
+  "timeout": "15m",
+  "defects": [
+    {
+      "refs": [{"tracker": 63537}],
+      "versions": {
+        "17.2.7": "affected",
+        "17.2.8": "fixed",
+        "18.2.2": "affected",
+        "18.2.4": "fixed"
+      },
+      "unavailable": {
+        "before": "Quincy has the defect from 17.2.0 (src/rgw/rgw_object_lock.h), and ceph-testcontainers-go supports no older release."
+      }
+    }
+  ]
+}

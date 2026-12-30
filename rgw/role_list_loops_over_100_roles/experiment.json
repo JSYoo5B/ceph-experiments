@@ -1,0 +1,17 @@
+{
+  "title": "Listing of more than 100 RGW roles",
+  "timeout": "20m",
+  "defects": [
+    {
+      "refs": [{"tracker": 76776}],
+      "versions": {
+        "18.2.8": "before",
+        "19.2.8": "before",
+        "20.2.0": "affected",
+        "20.2.4": "affected",
+        "20.2.5": "fixed",
+        "21.2.0": "fixed"
+      }
+    }
+  ]
+}

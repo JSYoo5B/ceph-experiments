@@ -1,0 +1,10 @@
+timeout: 10m
+cluster:
+  osds: 1
+  ceph_options:
+    client.admin:
+      # A form has no token, so the gateway takes the owner of the container
+      # from the account in the URL.
+      rgw_swift_account_in_url: true
+# An HTTP listener and an S3 user.
+gateway: {}
