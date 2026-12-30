@@ -1,0 +1,10 @@
+timeout: 12m
+cluster:
+  # The root of a device class has the same three OSDs as the default root.
+  osds: 3
+  replicas: 3
+  min_size: 2
+  ceph_options:
+    osd:
+      # Skip the benchmark that each new OSD runs at its start.
+      osd_mclock_skip_benchmark: true
