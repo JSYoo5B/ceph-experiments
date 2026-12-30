@@ -14,8 +14,9 @@ there is none. [v19.2.9](https://github.com/ceph/ceph/blob/v19.2.9/src/rgw/rgw_o
 delete markers. [v17.2.8](https://github.com/ceph/ceph/blob/v17.2.8/src/rgw/rgw_orphan.cc)
 prints only the names of heads that it finds.
 
-Quincy does not have the defect. Reef 18.2.8, Tentacle 20.2.6 and Umbrella 21.2.2 have it,
-and only Squid has a correction, in 19.2.9.
+Quincy, Reef up to 18.2.7 and Squid up to 19.2.2 do not have the defect. Reef has it in
+18.2.8, Squid from 19.2.3 and Tentacle from 20.2.0. Only Squid has a correction, in
+19.2.9. Tentacle 20.2.6 and Umbrella 21.2.2 still have the defect.
 [experiment.json](experiment.json) lists the comparison set.
 
 ## Procedure
@@ -32,10 +33,11 @@ those that `rados ls` finds for the bucket.
 
 ## Result
 
-- `REPRODUCED`: the list has one name that no object has.
+- `REPRODUCED`: the list has the name of a head object for the version of the delete
+  marker, and no object has this name.
 - `NOT_REPRODUCED`: both are equal.
 - Any other difference fails the run.
 
 ## Not covered
 
-The tool `rgw-gap-list`, which uses the list, and the first Reef release with the defect.
+The tool `rgw-gap-list`, which uses the list.

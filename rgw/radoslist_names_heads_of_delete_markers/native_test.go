@@ -17,7 +17,7 @@ func TestDeleteMarker(t *testing.T) {
 	lab.OwnBuckets(bucket)
 	harness.RGWSetVersioning(t, lab.Ctx, lab.S3, bucket, "Enabled")
 	harness.S3Require(t, harness.S3Do(t, lab.Ctx, lab.S3, "s3", http.MethodPut, "/"+bucket+"/key", []byte("data"), nil), http.StatusOK)
-	if d := compare(t, lab, bucket); d != (difference{}) {
+	if d, _ := compare(t, lab, bucket); !d.none() {
 		t.Fatalf("control not established: the bucket without a delete marker: %+v", d)
 	}
 
@@ -27,16 +27,20 @@ func TestDeleteMarker(t *testing.T) {
 	if r.Headers.Get("X-Amz-Delete-Marker") != "true" {
 		t.Fatal("condition not established: the delete has not added a delete marker")
 	}
-	d := compare(t, lab, bucket)
+	version := r.Headers.Get("X-Amz-Version-Id")
+	if version == "" {
+		t.Fatal("condition not established: the delete marker has no version")
+	}
+	d, id := compare(t, lab, bucket)
 
 	// Then the list of an affected version has a name that does not exist, and that of a
 	// fixed one is still right.
-	lab.Report(judge(d))
+	lab.Report(judge(d, id+"__:"+version+"_key"))
 }
 
 // compare compares the names that radosgw-admin bucket radoslist prints for a bucket with
-// the RADOS objects of the bucket.
-func compare(t *testing.T, lab *harness.Lab, bucket string) difference {
+// the RADOS objects of the bucket. It also returns the ID with which these names begin.
+func compare(t *testing.T, lab *harness.Lab, bucket string) (difference, string) {
 	t.Helper()
 	listed := strings.Fields(string(harness.RGWAdmin(t, lab.Ctx, lab.Gateway, "bucket", "radoslist", "--bucket", bucket)))
 	stats := harness.Decode[struct{ Marker string }](t, string(harness.RGWAdmin(t, lab.Ctx, lab.Gateway, "bucket", "stats", "--bucket", bucket)))
@@ -50,5 +54,5 @@ func compare(t *testing.T, lab *harness.Lab, bucket string) difference {
 	}
 	d := diff(listed, stored)
 	t.Logf("%s: listed %q, stored %q: %+v", bucket, listed, stored, d)
-	return d
+	return d, stats.Marker
 }
