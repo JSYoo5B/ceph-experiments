@@ -1,0 +1,13 @@
+timeout: 10m
+cluster:
+  osds: 1
+  ceph_options:
+    client.admin:
+      # With a website name the gateway takes any other host for a bucket, so the
+      # host of the S3 endpoint needs a name too.
+      rgw_dns_name: localhost
+      rgw_dns_s3website_name: website.test
+      # Accept the website configuration of a bucket.
+      rgw_enable_static_website: true
+# An HTTP listener and an S3 user.
+gateway: {}

@@ -1,0 +1,11 @@
+timeout: 10m
+cluster:
+  osds: 1
+  ceph_options:
+    client.admin:
+      # The quota thread looks at changed buckets every two seconds.
+      rgw_user_quota_bucket_sync_interval: 2
+      # It logs each bucket at this level.
+      debug_rgw: 20/20
+# An HTTP listener and an S3 user, without further settings.
+gateway: {}
