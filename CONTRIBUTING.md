@@ -13,9 +13,9 @@ replace `observe` and keep the directory, so that its name and records stay.
 
 ## Adding an experiment
 
-Add `<service>/<case>/`, where the service is `cephfs`, `mgr`, `mon`, `rbd` or
-`rgw`, with a test, its fixture in `setup.yaml`, `experiment.json`, a manual and
-the recorded results.
+Add `<service>/<case>/`, where the service is `cephfs`, `mgr`, `mon`, `osd`,
+`rbd` or `rgw`, with a test, its fixture in `setup.yaml`, `experiment.json`, a
+manual and the recorded results.
 
 ### The test
 
