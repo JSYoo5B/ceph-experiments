@@ -1,6 +1,9 @@
 package ec_pool_reuses_stale_crush_rule_test
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 func TestFailureDomain(t *testing.T) {
 	for document, want := range map[string]string{
@@ -15,16 +18,30 @@ func TestFailureDomain(t *testing.T) {
 	}
 }
 
+func TestPGStates(t *testing.T) {
+	got, err := pgStates(`{"pg_stats":[{"state":"active+clean"},{"state":"incomplete"}]}`)
+	if err != nil || !slices.Equal(got, []string{"active+clean", "incomplete"}) {
+		t.Errorf("got %q, %v", got, err)
+	}
+	for _, document := range []string{`{"pg_stats":[]}`, `{}`, `x`, ""} {
+		if got, err := pgStates(document); err == nil {
+			t.Errorf("%q: got %q", document, got)
+		}
+	}
+}
+
 func TestAllActive(t *testing.T) {
-	for document, want := range map[string]bool{
-		`{"pg_stats":[{"state":"active+clean"},{"state":"active+undersized"}]}`: true,
-		`{"pg_stats":[{"state":"active+clean"},{"state":"incomplete"}]}`:        false,
-		`{"pg_stats":[{"state":"creating+activating"}]}`:                        false,
-		`{"pg_stats":[]}`: false,
-		`x`:               false,
+	for name, c := range map[string]struct {
+		states []string
+		want   bool
+	}{
+		"all active":     {[]string{"active+clean", "active+undersized"}, true},
+		"one incomplete": {[]string{"active+clean", "incomplete"}, false},
+		"activating":     {[]string{"creating+activating"}, false},
+		"none":           {nil, false},
 	} {
-		if got := allActive(document); got != want {
-			t.Errorf("%s: %t", document, got)
+		if got := allActive(c.states); got != c.want {
+			t.Errorf("%s: %t", name, got)
 		}
 	}
 }

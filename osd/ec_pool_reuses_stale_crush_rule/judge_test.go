@@ -3,6 +3,7 @@ package ec_pool_reuses_stale_crush_rule_test
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -37,23 +38,30 @@ func failureDomain(document string) string {
 	return ""
 }
 
-// allActive reports whether document, the list of the placement groups of a pool,
-// has only active ones.
-func allActive(document string) bool {
+// pgStates returns the states in document, the list of the placement groups of a
+// pool, which must have some.
+func pgStates(document string) ([]string, error) {
 	var list struct {
 		Stats []struct {
 			State string `json:"state"`
 		} `json:"pg_stats"`
 	}
-	if json.Unmarshal([]byte(document), &list) != nil || len(list.Stats) == 0 {
-		return false
+	if err := json.Unmarshal([]byte(document), &list); err != nil {
+		return nil, fmt.Errorf("%w: %s", err, document)
 	}
+	if len(list.Stats) == 0 {
+		return nil, fmt.Errorf("no placement groups: %s", document)
+	}
+	var states []string
 	for _, pg := range list.Stats {
-		if !strings.HasPrefix(pg.State, "active") {
-			return false
-		}
+		states = append(states, pg.State)
 	}
-	return true
+	return states, nil
+}
+
+// allActive reports whether there are states and all are active.
+func allActive(states []string) bool {
+	return len(states) > 0 && !slices.ContainsFunc(states, func(s string) bool { return !strings.HasPrefix(s, "active") })
 }
 
 // judge returns the symptoms that the pool with the profile for OSDs has the rule

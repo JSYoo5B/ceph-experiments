@@ -25,8 +25,9 @@ the comparison set.
 
 One cluster with three OSDs, which the test moves to one CRUSH host, and two
 profiles with two data shards and one coding shard. One spreads the shards over
-hosts, the other over OSDs. For each pool the test reads the failure domain of its rule, waits at most
-one minute until its placement groups are active and writes an object.
+hosts, the other over OSDs. For each pool the test reads the failure domain of its
+rule, waits at most one minute until its placement groups are active and writes an
+object.
 
 1. As the control, a pool with the profile for OSDs must have a rule for OSDs and
    take the write.
@@ -41,7 +42,8 @@ one minute until its placement groups are active and writes an object.
   not active, and the write got no answer.
 - `NOT_REPRODUCED`: the rule is for OSDs, the placement groups are active, and the
   write succeeded.
-- Any other combination fails the run.
+- Any other combination and placement groups whose states cannot be read fail the
+  run.
 
 ## Not covered
 

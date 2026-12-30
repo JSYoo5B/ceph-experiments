@@ -3,6 +3,7 @@ package ec_pool_reuses_stale_crush_rule_test
 import (
 	"context"
 	_ "embed"
+	"fmt"
 	"testing"
 	"time"
 
@@ -56,18 +57,45 @@ func createPool(t *testing.T, lab *harness.Lab, name, profile string) pool {
 	}
 	r := harness.Decode[ruleName](t, lab.Exec("ceph", "osd", "pool", "get", name, "crush_rule", "--format", "json"))
 	p := pool{Domain: failureDomain(lab.Exec("ceph", "osd", "crush", "rule", "dump", r.Rule, "--format", "json"))}
-	_, err := harness.Poll(lab.Ctx, time.Minute, 20*time.Second, time.Second, func(ctx context.Context) (string, bool, error) {
-		code, out, err := harness.ExecCombined(ctx, lab.Client, "ceph", "pg", "ls-by-pool", name, "--format", "json")
-		if err != nil || code != 0 {
-			return string(out), false, err
+	states := waitActive(t, lab, name)
+	p.Active = allActive(states)
+	p.Written = harness.Decode[bool](t, lab.Python(writeObject, name))
+	t.Logf("%s with %s: rule %s, %+v, placement groups %q", name, profile, r.Rule, p, states)
+	return p
+}
+
+// waitActive waits at most a minute until all placement groups of the pool are
+// active and returns the states that it read last. Without active ones the wait
+// must take the whole minute and end with a list of them, so that a list that could
+// not be read does not look like inactive ones.
+func waitActive(t *testing.T, lab *harness.Lab, name string) []string {
+	t.Helper()
+	const bound, fresh = time.Minute, 10 * time.Second
+	var states []string
+	var read time.Time
+	started := time.Now()
+	polled, err := harness.Poll(lab.Ctx, bound, 20*time.Second, time.Second, func(ctx context.Context) (string, bool, error) {
+		// A warning on the standard error must not mix with the document.
+		code, out, err := harness.ExecCombined(ctx, lab.Client, "sh", "-c", `exec "$0" "$@" 2>/dev/null`, "ceph", "pg", "ls-by-pool", name, "--format", "json")
+		if err != nil {
+			return "", false, err
 		}
-		p.Active = allActive(string(out))
-		return string(out), p.Active, nil
+		if code != 0 {
+			return fmt.Sprintf("exit code %d: %s", code, out), false, nil
+		}
+		// A new pool can have no placement groups yet.
+		found, err := pgStates(string(out))
+		if err != nil {
+			return err.Error(), false, nil
+		}
+		states, read = found, time.Now()
+		return "", allActive(states), nil
 	})
 	if lab.Ctx.Err() != nil {
 		t.Fatal(lab.Ctx.Err())
 	}
-	p.Written = harness.Decode[bool](t, lab.Python(writeObject, name))
-	t.Logf("%s with %s: rule %s, %+v (%v)", name, profile, r.Rule, p, err)
-	return p
+	if err != nil && (time.Since(started) < bound || time.Since(read) > fresh) {
+		t.Fatalf("the placement groups of %s cannot be read: %v; last answer %q", name, err, polled.Value)
+	}
+	return states
 }
