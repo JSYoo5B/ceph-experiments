@@ -5,7 +5,7 @@
 RGW stores a large upload as tail objects and then writes the head object, which
 makes it visible. If this last write runs into a timeout, the affected versions
 take the upload as failed and delete the tail objects. The OSD can still do the
-write later. The object is then visible without most of its data (Ceph Tracker
+write later. A `HEAD` request then finds the object, but its data is gone (Ceph Tracker
 57519).
 
 `AtomicObjectProcessor::complete` in
@@ -37,8 +37,8 @@ with the heads, and the other all other pools. `noout` and `nodown` are set.
 
 ## Result
 
-- `REPRODUCED`: a `HEAD` request finds the object, but a read does not return all of its
-  data.
+- `REPRODUCED`: a `HEAD` request finds the object, but a read answers 404 with the code
+  `NoSuchKey`, because the head has no data and the tail objects are gone.
 - `NOT_REPRODUCED`: a read returns the data.
 - Any other answer fails the run.
 

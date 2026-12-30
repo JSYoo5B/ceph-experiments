@@ -3,10 +3,7 @@ package head_write_timeout_deletes_tails_test
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
-	"io"
-	"net"
 	"net/http"
 	"strings"
 	"testing"
@@ -123,29 +120,12 @@ func waitObjects(t *testing.T, lab *harness.Lab, pool, suffix string, want int) 
 	}
 }
 
-// read reads an object. An answer that ends too early, or stops until the client gives up,
-// is an observation.
+// read reads an object. An answer that stops before its end fails the test.
 func read(t *testing.T, lab *harness.Lab, name string, payload []byte) object {
 	t.Helper()
-	o := object{Head: harness.S3Do(t, lab.Ctx, lab.S3, "s3", http.MethodHead, bucket+name, nil, nil).Code}
-	ctx, cancel := context.WithTimeout(lab.Ctx, 30*time.Second)
-	defer cancel()
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, lab.S3.Endpoint+bucket+name, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	harness.S3Sign(request, lab.S3, nil, time.Now().UTC(), "s3")
-	response, err := lab.S3.HTTP.Do(request)
-	if err != nil {
-		t.Fatal(err)
-	}
-	body, readErr := io.ReadAll(response.Body)
-	_ = response.Body.Close()
-	var stopped net.Error
-	if readErr != nil && !errors.Is(readErr, io.ErrUnexpectedEOF) && !(errors.As(readErr, &stopped) && stopped.Timeout()) {
-		t.Fatal(readErr)
-	}
-	o.Get, o.Length, o.Right = response.StatusCode, len(body), bytes.Equal(body, payload)
-	t.Logf("read %s: %+v, %v", name, o, readErr)
+	head := harness.S3Do(t, lab.Ctx, lab.S3, "s3", http.MethodHead, bucket+name, nil, nil)
+	get := harness.S3Do(t, lab.Ctx, lab.S3, "s3", http.MethodGet, bucket+name, nil, nil)
+	o := object{Head: head.Code, Get: get.Code, Code: harness.S3ErrorCode(get.Body), Right: bytes.Equal(get.Body, payload)}
+	t.Logf("read %s: %+v, %d bytes", name, o, len(get.Body))
 	return o
 }

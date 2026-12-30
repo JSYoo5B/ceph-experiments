@@ -7,11 +7,14 @@ func TestJudge(t *testing.T) {
 		late             object
 		symptom, failure bool
 	}{
-		"the read fails":            {object{200, 404, 200, false}, true, false},
-		"the answer ends early":     {object{200, 200, 4 << 20, false}, true, false},
-		"the object is whole":       {whole, false, false},
-		"the object is not visible": {object{404, 404, 200, false}, false, true},
-		"it has other data":         {object{200, 200, size, false}, false, true},
+		"the data is gone":       {object{200, 404, "NoSuchKey", false}, true, false},
+		"the object is whole":    {whole, false, false},
+		"the read has a timeout": {object{200, 408, "RequestTimeout", false}, false, true},
+		"the read fails":         {object{200, 500, "InternalError", false}, false, true},
+		"the gateway is busy":    {object{200, 503, "SlowDown", false}, false, true},
+		"another code":           {object{200, 404, "NoSuchBucket", false}, false, true},
+		"HEAD does not find it":  {object{404, 404, "NoSuchKey", false}, false, true},
+		"it has other data":      {object{200, 200, "", false}, false, true},
 	} {
 		symptoms, err := judge(c.late)
 		if (len(symptoms) > 0) != c.symptom || (err != nil) != c.failure {
