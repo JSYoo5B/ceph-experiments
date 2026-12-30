@@ -3,6 +3,8 @@ package lc_expiry_versioning_suspended_test
 import (
 	"encoding/xml"
 	"net/http"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -30,7 +32,7 @@ func TestExpirationSuspended(t *testing.T) {
 	for _, bucket := range []string{plain, suspended} {
 		request(t, lab, http.MethodPut, bucket+"/"+object, "data")
 		request(t, lab, http.MethodPut, bucket+"?lifecycle", rule)
-		if s := read(t, lab, bucket); s != (state{Status: http.StatusOK, Listed: true}) {
+		if s := read(t, lab, bucket); s != (state{Status: http.StatusOK, Listed: true, Stored: true}) {
 			t.Fatalf("condition not established: the object in %s: %+v", bucket, s)
 		}
 	}
@@ -56,7 +58,8 @@ func request(t *testing.T, lab *harness.Lab, method, path, data string) harness.
 	return r
 }
 
-// read gets the object of bucket and looks for it in the list of the bucket.
+// read gets the object of bucket and looks for it in the list of the bucket and in
+// the data pool.
 func read(t *testing.T, lab *harness.Lab, bucket string) state {
 	t.Helper()
 	var list struct {
@@ -68,7 +71,22 @@ func read(t *testing.T, lab *harness.Lab, bucket string) state {
 	s := state{
 		Status: harness.S3Do(t, lab.Ctx, lab.S3, "s3", http.MethodGet, "/"+bucket+"/"+object, nil, nil).Code,
 		Listed: len(list.Keys) > 0,
+		Stored: slices.Contains(strings.Fields(lab.Exec("rados", "--pool", "default.rgw.buckets.data", "ls")), marker(t, lab, bucket)+"_"+object),
 	}
 	t.Logf("%s: %+v", bucket, s)
 	return s
+}
+
+// marker returns the prefix of the names that the objects of bucket have in the data
+// pool.
+func marker(t *testing.T, lab *harness.Lab, bucket string) string {
+	t.Helper()
+	type stats struct {
+		Marker string `json:"marker"`
+	}
+	m := harness.Decode[stats](t, string(harness.RGWAdmin(t, lab.Ctx, lab.Gateway, "bucket", "stats", "--bucket", bucket))).Marker
+	if m == "" {
+		t.Fatalf("the bucket %s has no marker", bucket)
+	}
+	return m
 }

@@ -5,15 +5,18 @@
 A lifecycle rule with `Expiration` removes the current objects of a bucket after
 some days. In a bucket whose versioning is suspended the affected versions never
 remove an object that was stored after the suspension (Ceph Tracker 65772). It is
-still listed and takes space, although each pass of lifecycle succeeds.
+still listed and takes space, although `radosgw-admin lc process` succeeds.
 
 The expiration of current objects in
 [v19.2.0 rgw_lc.cc](https://github.com/ceph/ceph/blob/v19.2.0/src/rgw/rgw_lc.cc)
 sets a delete marker if the bucket ever had versioning. With suspended versioning
 the marker has the same key as the object, the null version. The bucket index
 takes the marker for an old change and leaves the object, without an error. The
-gateway has prepared the head object for the marker by then. In 17.2.8 a GET does not
-find the object after that, although its data and its index entry are unchanged.
+gateway has marked the head object as pending for the marker by then. While this mark
+is there, a GET does not find the object, although its data and its index entry are
+still there. From the source, the gateway drops a mark that is older than
+`rgw_olh_pending_timeout_sec`, one hour by default, so that a GET could find the
+object again. This was not run.
 [v19.2.1](https://github.com/ceph/ceph/blob/v19.2.1/src/rgw/rgw_lc.cc) sets a
 marker only while versioning is enabled, and otherwise removes the object.
 
@@ -35,16 +38,22 @@ it.
    suspended. The test stores an object in each and sets a rule that expires
    objects after one day.
 2. The trigger is `radosgw-admin lc process` for both buckets, three times with
-   four seconds before each.
-3. The test gets both objects and lists both buckets. As the control, the object
+   four seconds before each. An object that stays has so not only missed one pass. In
+   17.2.8 each pass takes the same way. From the source, the later passes of 18.2.8
+   and 19.2.0 fail for this object before they reach the index, because of the mark of
+   the first one. The command does not report this.
+3. The test gets both objects, lists both buckets and looks for the head objects in
+   the data pool. As the control, the object
    of the bucket without versioning must be gone.
 
 ## Result
 
-- `REPRODUCED`: the bucket with suspended versioning still lists the object. The
-  run prints the status of a GET.
-- `NOT_REPRODUCED`: both objects are gone.
-- An object that can be read and is not listed fails the run.
+- `REPRODUCED`: the bucket with suspended versioning still lists the object, and its
+  head object is still in the data pool. The run prints the status of a GET, which was
+  404 on all three affected versions.
+- `NOT_REPRODUCED`: both objects are gone, also from the data pool.
+- An object that is listed without its data, or that can be read and is not listed,
+  fails the run.
 
 ## Not covered
 
