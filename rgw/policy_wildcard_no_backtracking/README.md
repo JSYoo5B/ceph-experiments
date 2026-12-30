@@ -7,11 +7,11 @@ affected versions a pattern such as `*.js` does not match `test.1.js`. A Deny
 statement with such a pattern is then skipped, and the request is allowed
 (Ceph Tracker 62292).
 
-`match_policy` in
-[v18.2.4 rgw_common.cc](https://github.com/ceph/ceph/blob/v18.2.4/src/rgw/rgw_common.cc)
-uses a matcher that ends the star at the first character that equals the next one
-in the pattern, here the first dot, and does not try a later one.
-[v18.2.5](https://github.com/ceph/ceph/blob/v18.2.5/src/rgw/rgw_common.cc) uses
+`match_wildcards` in
+[v18.2.4 rgw_string.cc](https://github.com/ceph/ceph/blob/v18.2.4/src/rgw/rgw_string.cc)
+ends the star at the first character that equals the next one in the pattern,
+here the first dot, and does not try a later one.
+[v18.2.5](https://github.com/ceph/ceph/blob/v18.2.5/src/rgw/rgw_string.cc) uses
 `fnmatch` of the C library.
 
 Quincy is corrected in 17.2.8 and Reef in 18.2.5.
@@ -41,5 +41,5 @@ After each upload the test gets the object.
 
 ## Not covered
 
-Wildcards in actions, principals and conditions, which use the same matcher, and
-the question mark.
+Wildcards in actions and conditions, which use the same matcher, and the question
+mark.

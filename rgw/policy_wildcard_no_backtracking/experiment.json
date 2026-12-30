@@ -11,7 +11,7 @@
         "18.2.5": "fixed"
       },
       "unavailable": {
-        "before": "Quincy has the defect from 17.2.0 (src/rgw/rgw_common.cc), and ceph-testcontainers-go supports no older release."
+        "before": "Quincy has the defect from 17.2.0 (src/rgw/rgw_string.cc), and ceph-testcontainers-go supports no older release."
       }
     }
   ]
