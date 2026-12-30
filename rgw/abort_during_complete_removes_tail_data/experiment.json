@@ -1,0 +1,20 @@
+{
+  "title": "Abort during the completion of an upload",
+  "timeout": "20m",
+  "defects": [
+    {
+      "refs": [{"tracker": 68982}],
+      "versions": {
+        "17.2.8": "affected",
+        "18.2.4": "affected",
+        "18.2.5": "fixed",
+        "18.2.8": "fixed",
+        "19.2.2": "affected",
+        "19.2.3": "fixed"
+      },
+      "unavailable": {
+        "before": "Quincy has the defect from 17.2.0 (src/rgw/rgw_op.cc), and ceph-testcontainers-go supports no older release."
+      }
+    }
+  ]
+}

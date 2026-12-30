@@ -1,0 +1,41 @@
+# Abort during the completion of an upload
+
+## Defect
+
+`CompleteMultipartUpload` holds a lock on the upload while it writes the head object. In
+the affected versions `AbortMultipartUpload` does not look at this lock. It sends the
+parts to the garbage collection while the completion still waits (Ceph Tracker 68982).
+Both requests succeed, and the object is listed, but its data is gone.
+
+`RGWAbortMultipart::execute` in
+[v19.2.2 rgw_op.cc](https://github.com/ceph/ceph/blob/v19.2.2/src/rgw/rgw_op.cc) calls `abort`
+at once. [v19.2.3](https://github.com/ceph/ceph/blob/v19.2.3/src/rgw/rgw_op.cc) takes the lock of
+the completion first.
+
+Reef is corrected in 18.2.5 and Squid in 19.2.3. Quincy has no correction up to 17.2.8.
+[experiment.json](experiment.json) lists the comparison set.
+
+## Procedure
+
+```sh
+./experiment run rgw/abort_during_complete_removes_tail_data
+```
+
+One cluster with two OSDs and one gateway. The pool of the data is alone on one OSD. Each
+upload has one part of 5 MiB. The test collects all garbage before it reads an object.
+
+1. As controls, an upload that is completed without a pause must be readable, and also one
+   that is completed during a pause of the OSD.
+2. The trigger is a pause in which the test completes an upload, waits three seconds and
+   aborts it. The abort must end during the pause, and the completion must not.
+
+## Result
+
+- `REPRODUCED`: both requests succeed, and a download answers 404, although `HeadObject`
+  finds the object.
+- `NOT_REPRODUCED`: the abort is refused, and the download has the data.
+- Any other combination fails the run.
+
+## Not covered
+
+Tentacle and Umbrella, and an abort at other points of the completion.

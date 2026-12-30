@@ -1,0 +1,9 @@
+timeout: 15m
+cluster:
+  # The test puts one pool on the first OSD and all others on the second.
+  osds: 2
+  replicas: 1
+  min_size: 1
+gateway: {}
+s3_client:
+  timeout: 90s
