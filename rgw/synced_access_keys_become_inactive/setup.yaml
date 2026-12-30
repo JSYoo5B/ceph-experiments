@@ -1,0 +1,10 @@
+timeout: 20m
+clusters:
+  # The test makes a zone of each cluster. Only the gateway of the secondary zone runs the
+  # version under test. A realm of ceph-testcontainers-go starts with two zones, so this zone
+  # comes third.
+  master: &reef
+    image: quay.io/ceph/ceph:v18.2.8
+    osds: 1
+  witness: *reef
+  secondary: *reef
