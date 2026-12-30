@@ -1,0 +1,20 @@
+{
+  "title": "Subvolume names that lead to a parent directory",
+  "timeout": "13m",
+  "defects": [
+    {
+      "refs": [{"tracker": 79962}],
+      "versions": {
+        "17.2.8": "affected",
+        "18.2.8": "affected",
+        "19.2.8": "affected",
+        "19.2.9": "fixed",
+        "20.2.6": "affected",
+        "21.2.2": "affected"
+      },
+      "unavailable": {
+        "before": "Quincy has the defect from 17.2.0 (src/pybind/mgr/volumes/fs/operations/versions/subvolume_v1.py), and ceph-testcontainers-go supports no older release."
+      }
+    }
+  ]
+}

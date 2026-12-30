@@ -1,0 +1,5 @@
+timeout: 8m
+cluster:
+  osds: 1
+  filesystems:
+    - tc-fs
