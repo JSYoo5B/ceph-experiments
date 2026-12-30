@@ -2,6 +2,7 @@ package autotrim_removes_archived_bucket_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"slices"
@@ -26,29 +27,35 @@ func TestAutotrim(t *testing.T) {
 	for i := range 3 {
 		send(t, lab, client, http.MethodPut, fmt.Sprintf("/object-%d", i), http.StatusOK)
 	}
-	waitArchive(t, lab, "the bucket", func(names []string) bool { return slices.Contains(names, bucket) })
+	waitArchive(t, lab, "the bucket", func(z zone) bool { return slices.Contains(z.Buckets, bucket) })
 	for i := range 3 {
 		send(t, lab, client, http.MethodDelete, fmt.Sprintf("/object-%d", i), http.StatusNoContent)
 	}
 	send(t, lab, client, http.MethodDelete, "", http.StatusNoContent)
-	waitArchive(t, lab, "the renamed bucket", func(names []string) bool {
-		return !slices.Contains(names, bucket) && slices.ContainsFunc(names, func(name string) bool { return strings.HasPrefix(name, bucket+"-deleted-") })
-	})
-	kept := instances(t, lab)
-	if code := autotrim(t, lab, "normal"); code != 0 || len(kept) == 0 {
-		t.Fatalf("control not established: exit status %d in the normal zone, %d instances", code, len(kept))
+	normal, err := readZone(lab.Ctx, lab, "normal")
+	if err != nil {
+		t.Fatal(err)
 	}
-	if left := instances(t, lab); !slices.Equal(left, kept) {
-		t.Fatalf("control not established: the instances changed from %q to %q", kept, left)
+	o := observation{Marked: len(normal.Removable) > 0}
+	kept := waitArchive(t, lab, "the renamed bucket and the mark of the deletion", func(z zone) bool {
+		return !slices.Contains(z.Buckets, bucket) && len(z.Removable) > 0 == o.Marked &&
+			slices.ContainsFunc(z.Buckets, func(name string) bool { return strings.HasPrefix(name, bucket+"-deleted-") })
+	})
+	t.Logf("the normal zone %+v, the archive zone %+v", normal, kept)
+	if code, output := autotrim(t, lab, "normal"); code != 0 {
+		t.Fatalf("control not established: exit status %d in the normal zone: %s", code, output)
+	}
+	if left := archive(t, lab); !slices.Equal(left.Instances, kept.Instances) || !slices.Equal(left.Removable, kept.Removable) {
+		t.Fatalf("control not established: the archive zone changed from %+v to %+v", kept, left)
 	}
 
 	// When an operator runs the trim in the archive zone.
-	o := observation{Kept: len(kept), Left: len(kept)}
+	o.Removable, o.Kept, o.Left = len(kept.Removable), len(kept.Instances), len(kept.Instances)
 	for range 5 {
-		o.Exit = autotrim(t, lab, "archive")
-		left := instances(t, lab)
-		t.Logf("exit status %d, instances: %q", o.Exit, left)
-		o.Left = len(left)
+		o.Exit, o.Output = autotrim(t, lab, "archive")
+		left := archive(t, lab)
+		t.Logf("exit status %d, %+v", o.Exit, left)
+		o.Left = len(left.Instances)
 		if o.Exit != 0 || o.Left != o.Kept {
 			break
 		}
@@ -89,32 +96,91 @@ func send(t *testing.T, lab *harness.Lab, client harness.S3Client, method, path 
 	harness.S3Require(t, harness.S3Do(t, lab.Ctx, client, "s3", method, "/"+bucket+path, nil, nil), status)
 }
 
-// waitArchive waits until the buckets of the archive zone are as expected and the zone has
-// synced all metadata.
-func waitArchive(t *testing.T, lab *harness.Lab, what string, done func([]string) bool) {
-	t.Helper()
-	last, err := harness.Poll(lab.Ctx, 4*time.Minute, time.Minute, 2*time.Second, func(context.Context) ([]string, bool, error) {
-		names := harness.Decode[[]string](t, admin(t, lab, "metadata", "list", "bucket"))
-		return names, done(names) && strings.Contains(admin(t, lab, "sync", "status"), "metadata is caught up with master"), nil
-	})
-	if err != nil {
-		t.Fatalf("condition not established: %s in the archive zone: %q: %v", what, last.Value, err)
+// zone is what a zone has of the bucket. Removable has the instances whose last log has the
+// type Deleted, which the trim can remove.
+type zone struct {
+	Buckets, Instances, Removable []string
+}
+
+func readZone(ctx context.Context, lab *harness.Lab, name string) (zone, error) {
+	var z zone
+	gateway := lab.Zone(name).Gateway
+	get := func(result any, args ...string) error {
+		out, err := gateway.Admin(ctx, args...)
+		if err != nil {
+			return err
+		}
+		return json.Unmarshal(out, result)
 	}
+	if err := get(&z.Buckets, "metadata", "list", "bucket"); err != nil {
+		return z, err
+	}
+	if err := get(&z.Instances, "metadata", "list", "bucket.instance"); err != nil {
+		return z, err
+	}
+	z.Instances = slices.DeleteFunc(z.Instances, func(name string) bool { return !strings.HasPrefix(name, bucket) })
+	for _, instance := range z.Instances {
+		var metadata struct {
+			Data struct {
+				Info struct {
+					Layout struct {
+						Logs []struct{ Layout struct{ Type string } }
+					}
+				} `json:"bucket_info"`
+			}
+		}
+		if err := get(&metadata, "metadata", "get", "bucket.instance:"+instance); err != nil {
+			return z, err
+		}
+		logs := metadata.Data.Info.Layout.Logs
+		if len(logs) == 0 {
+			return z, fmt.Errorf("the instance %s has no log layout", instance)
+		}
+		if logs[len(logs)-1].Layout.Type == "Deleted" {
+			z.Removable = append(z.Removable, instance)
+		}
+	}
+	return z, nil
 }
 
-// instances returns the bucket instances that the archive zone has of the bucket.
-func instances(t *testing.T, lab *harness.Lab) []string {
+func archive(t *testing.T, lab *harness.Lab) zone {
 	t.Helper()
-	all := harness.Decode[[]string](t, admin(t, lab, "metadata", "list", "bucket.instance"))
-	return slices.DeleteFunc(all, func(name string) bool { return !strings.HasPrefix(name, bucket) })
-}
-
-// autotrim runs the trim in a zone and returns its exit status.
-func autotrim(t *testing.T, lab *harness.Lab, zone string) int {
-	t.Helper()
-	code, _, err := harness.ExecCombined(lab.Ctx, lab.Zone(zone).Gateway, "radosgw-admin", "bilog", "autotrim")
+	z, err := readZone(lab.Ctx, lab, "archive")
 	if err != nil {
 		t.Fatal(err)
 	}
-	return code
+	return z
+}
+
+// waitArchive waits until the archive zone is as expected and has synced all metadata.
+func waitArchive(t *testing.T, lab *harness.Lab, what string, done func(zone) bool) zone {
+	t.Helper()
+	var lastErr error
+	last, err := harness.Poll(lab.Ctx, 4*time.Minute, time.Minute, 2*time.Second, func(ctx context.Context) (zone, bool, error) {
+		z, err := readZone(ctx, lab, "archive")
+		if err != nil {
+			// An instance can go away between the list and the read.
+			lastErr = err
+			return z, false, nil
+		}
+		status, err := lab.Zone("archive").Gateway.Admin(ctx, "sync", "status")
+		if err != nil {
+			return z, false, err
+		}
+		return z, done(z) && strings.Contains(string(status), "metadata is caught up with master"), nil
+	})
+	if err != nil {
+		t.Fatalf("condition not established: %s in the archive zone: %+v: %v; last error: %v", what, last.Value, err, lastErr)
+	}
+	return last.Value
+}
+
+// autotrim runs the trim in a zone and returns its exit status and its output.
+func autotrim(t *testing.T, lab *harness.Lab, zone string) (int, string) {
+	t.Helper()
+	code, output, err := harness.ExecCombined(lab.Ctx, lab.Zone(zone).Gateway, "radosgw-admin", "bilog", "autotrim")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return code, string(output)
 }
