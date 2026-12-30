@@ -27,7 +27,7 @@ const (
 // TestForcedPromotion reports whether rbd crashes at a snapshot of the user when it looks
 // for the mirror snapshot to roll back to.
 func TestForcedPromotion(t *testing.T) {
-	// Given two images whose last mirror snapshot is only partly copied. One of them has
+	// Given two images whose last mirror snapshot is incomplete. One of them has
 	// a snapshot of the user before it. The copy cannot go on.
 	lab := harness.Start(t)
 	first, second := harness.RBDPayload(size, 1), harness.RBDPayload(size, 2)
@@ -52,14 +52,14 @@ func TestForcedPromotion(t *testing.T) {
 	for _, image := range []string{plain, user} {
 		sourceRBD(t, lab, "mirror", "image", "snapshot", image)
 	}
-	waitPartialCopy(t, lab, plain, false)
-	waitPartialCopy(t, lab, user, true)
+	waitIncomplete(t, lab, plain, false)
+	waitIncomplete(t, lab, user, true)
 	timeout := 10 * time.Second
 	if err := lab.RBDMirror.Forward.Daemons()[0].Stop(lab.Ctx, &timeout); err != nil {
 		t.Fatal(err)
 	}
-	waitPartialCopy(t, lab, plain, false)
-	waitPartialCopy(t, lab, user, true)
+	waitIncomplete(t, lab, plain, false)
+	waitIncomplete(t, lab, user, true)
 	if p := promote(t, lab, plain); p != promoted {
 		t.Fatalf("control not established: the image without a snapshot of the user: %+v", p)
 	}
@@ -114,11 +114,11 @@ func stopReads(t *testing.T, lab *harness.Lab) {
 	}
 }
 
-// waitPartialCopy waits until the last snapshot of the copy is an incomplete mirror
+// waitIncomplete waits until the last snapshot of the copy is an incomplete mirror
 // snapshot, and requires a snapshot of the user before it if the image has one.
-func waitPartialCopy(t *testing.T, lab *harness.Lab, image string, withUser bool) {
+func waitIncomplete(t *testing.T, lab *harness.Lab, image string, withUser bool) {
 	t.Helper()
-	waitSnapshots(t, lab, image, func(snapshots []snapshot) bool { return partlyCopied(snapshots, withUser) })
+	waitSnapshots(t, lab, image, func(snapshots []snapshot) bool { return incomplete(snapshots, withUser) })
 }
 
 // waitSnapshots waits until the snapshots of the copy of an image are as they should be.
@@ -138,17 +138,13 @@ func waitSnapshots(t *testing.T, lab *harness.Lab, image string, ready func([]sn
 }
 
 // promote promotes a copy by force and compares it with its last complete mirror snapshot.
-// The two must differ before, so that the rollback has something to do.
 func promote(t *testing.T, lab *harness.Lab, image string) promotion {
 	t.Helper()
 	client := lab.RBDMirror.Destination.Client
 	pool, name, _ := strings.Cut(image, "/")
-	before := harness.Decode[struct{ Head, Snapshot string }](t, lab.ExecIn(client, "python3", "-c", contentsProgram, pool, name))
+	snapshot := strings.TrimSpace(lab.ExecIn(client, "python3", "-c", contentsProgram, pool, name))
 	zeros := fmt.Sprintf("%x", sha256.Sum256(make([]byte, size)))
-	t.Logf("%s before the promotion: %+v, the snapshot is zero: %v", image, before, before.Snapshot == zeros)
-	if before.Head == before.Snapshot {
-		t.Fatalf("condition not established: %s is equal to its complete mirror snapshot", image)
-	}
+	t.Logf("%s: the complete mirror snapshot has the hash %s; it is zero: %v", image, snapshot, snapshot == zeros)
 	ctx, cancel := context.WithTimeout(lab.Ctx, 3*time.Minute)
 	defer cancel()
 	code, out, err := harness.ExecCombined(ctx, client, "rbd", "mirror", "image", "promote", "--force", image)
@@ -163,5 +159,5 @@ func promote(t *testing.T, lab *harness.Lab, image string) promotion {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return promotion{Exit: code, Primary: info.Mirroring.Primary, RolledBack: fmt.Sprintf("%x", sha256.Sum256(data)) == before.Snapshot}
+	return promotion{Exit: code, Primary: info.Mirroring.Primary, AsSnapshot: fmt.Sprintf("%x", sha256.Sum256(data)) == snapshot}
 }

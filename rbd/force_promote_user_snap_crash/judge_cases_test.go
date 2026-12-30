@@ -24,7 +24,7 @@ func TestJudge(t *testing.T) {
 	}
 }
 
-func TestPartlyCopied(t *testing.T) {
+func TestIncomplete(t *testing.T) {
 	const (
 		mine     = `{"name": "tc-user", "namespace": {"type": "user"}}`
 		complete = `{"name": "m1", "namespace": {"type": "mirror", "state": "non-primary", "complete": true}}`
@@ -46,7 +46,7 @@ func TestPartlyCopied(t *testing.T) {
 		if err := json.Unmarshal([]byte("["+c.listing+"]"), &snapshots); err != nil {
 			t.Fatal(err)
 		}
-		if got := partlyCopied(snapshots, c.withUser); got != c.want {
+		if got := incomplete(snapshots, c.withUser); got != c.want {
 			t.Errorf("%s: got %v", name, got)
 		}
 		if got, want := copied(snapshots), name == "all is complete"; got != want {

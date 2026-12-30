@@ -23,9 +23,9 @@ func copied(snapshots []snapshot) bool {
 	return last.Type == "mirror" && last.State == "non-primary" && last.Complete != nil && *last.Complete
 }
 
-// partlyCopied reports whether the last snapshot is an incomplete mirror snapshot, and
+// incomplete reports whether the last snapshot is an incomplete mirror snapshot, and
 // whether there is a snapshot of the user before it exactly if there should be one.
-func partlyCopied(snapshots []snapshot, withUser bool) bool {
+func incomplete(snapshots []snapshot, withUser bool) bool {
 	if len(snapshots) == 0 {
 		return false
 	}
@@ -34,13 +34,14 @@ func partlyCopied(snapshots []snapshot, withUser bool) bool {
 		withUser == slices.ContainsFunc(snapshots, func(s snapshot) bool { return s.Name == userSnapshot })
 }
 
-// promotion is the exit status of rbd and the state of the image afterwards.
+// promotion is the exit status of rbd and the state of the image afterwards. AsSnapshot tells
+// whether it has the data of its last complete mirror snapshot.
 type promotion struct {
 	Exit                int
-	Primary, RolledBack bool
+	Primary, AsSnapshot bool
 }
 
-var promoted = promotion{Primary: true, RolledBack: true}
+var promoted = promotion{Primary: true, AsSnapshot: true}
 
 // judge returns the symptom that a signal ended rbd. The exit status is then 128 and the
 // number of the signal: 6 for an uncaught exception or 11 for an invalid address.
