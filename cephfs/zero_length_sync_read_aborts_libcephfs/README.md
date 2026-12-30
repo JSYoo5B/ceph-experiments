@@ -24,7 +24,8 @@ Quincy, Reef, Squid and Tentacle have no correction. Umbrella has it from 21.2.0
 
 One cluster with one OSD and one filesystem. A program opens a file twice, for
 writing without `O_SYNC` and for reading. It writes 4 MiB and at once reads through
-the other handle.
+the other handle. Between both it asks the admin socket of its own client whether the
+client has unflushed data of the file, and a run without this fails.
 
 1. As controls, a read of one byte with `O_SYNC` must return it, and a read of zero
    bytes without `O_SYNC` must return nothing.

@@ -17,10 +17,10 @@ func TestZeroLengthSyncRead(t *testing.T) {
 	// Given a client with written data that it has not flushed. It can read one byte
 	// with O_SYNC, and zero bytes without it.
 	lab := harness.Start(t)
-	if r := read(t, lab, "sync", 1); r != (result{Output: "1"}) {
+	if r := read(t, lab, "sync", 1); r != (result{Unflushed: true, Output: "1"}) {
 		t.Fatalf("control not established: one byte with O_SYNC: %+v", r)
 	}
-	if r := read(t, lab, "plain", 0); r != (result{Output: "0"}) {
+	if r := read(t, lab, "plain", 0); r != (result{Unflushed: true, Output: "0"}) {
 		t.Fatalf("control not established: zero bytes without O_SYNC: %+v", r)
 	}
 
