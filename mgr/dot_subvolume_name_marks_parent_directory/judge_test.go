@@ -8,25 +8,25 @@ import (
 // exitInvalid is the exit status for EINVAL.
 const exitInvalid = 22
 
-// observation has the exit status of the command with a bad name, the flag for a subvolume
-// on the directory to which the name leads, and the exit status of the create of a
-// subvolume below it.
+// observation has the exit status of the command with a bad name, whether the MDS takes
+// the directory to which the name leads for a subvolume, and the exit status of the create
+// of a subvolume below it.
 type observation struct {
 	Command int
-	Flag    string
+	Marked  bool
 	Create  int
 }
 
-// judge returns the symptoms that every bad name puts the flag on the directory, and that
+// judge returns the symptoms that every bad name marks the directory, and that
 // no subvolume can be created below it any more. Without them every name must be refused,
 // and nothing may change.
 func judge(names map[string]observation) ([]string, error) {
 	var symptoms []string
 	for name, o := range names {
 		switch {
-		case o.Flag == "1" && o.Create == exitInvalid:
+		case o.Marked && o.Create == exitInvalid:
 			symptoms = append(symptoms, fmt.Sprintf("the name %q makes a subvolume of a parent directory, and no other can be created below it", name))
-		case o != observation{exitInvalid, "0", 0}:
+		case o != observation{exitInvalid, false, 0}:
 			return nil, fmt.Errorf("the name %q neither marks the directory nor is refused: %+v", name, o)
 		}
 	}

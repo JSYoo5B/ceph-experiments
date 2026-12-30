@@ -26,18 +26,18 @@ Umbrella 21.2.2 have the defect.
 One cluster with one OSD and one filesystem. Three groups have one subvolume each.
 
 1. As controls, a command for an unknown name must fail with `ENOENT`, and the directories
-   must not have the flag `ceph.dir.subvolume` after it.
+   must not be subvolumes for the MDS after it.
 2. The triggers are `ceph fs subvolume info` with the name `.`,
    `ceph fs subvolume metadata set` with an empty name, and `ceph fs subvolume info` with
    the name `..`. Each uses a group of its own.
-3. After each command the test reads the flag of the directory to which the name leads,
+3. After each command the test asks the MDS about the directory to which the name leads,
    and creates another subvolume in the group.
 
 ## Result
 
-- `REPRODUCED`: after each command the directory has the flag, and the create fails with
+- `REPRODUCED`: after each command the directory is a subvolume, and the create fails with
   `EINVAL`.
-- `NOT_REPRODUCED`: each command fails with `EINVAL`, no directory has the flag, and the
+- `NOT_REPRODUCED`: each command fails with `EINVAL`, no directory is a subvolume, and the
   creates work.
 - Any other combination fails the run.
 

@@ -2,15 +2,16 @@ package dot_subvolume_name_marks_parent_directory_test
 
 import (
 	_ "embed"
+	"strings"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-experiments/internal/harness"
 )
 
-// readFlag prints the flag for a subvolume of a directory.
+// readInode prints the inode number of a directory.
 //
-//go:embed flag.py
-var readFlag string
+//go:embed inode.py
+var readInode string
 
 const (
 	filesystem = "tc-fs"
@@ -34,8 +35,8 @@ func TestDotSubvolume(t *testing.T) {
 		t.Fatalf("control not established: an unknown name: exit status %d", code)
 	}
 	for _, path := range []string{"/volumes", "/volumes/tc-dot", "/volumes/tc-empty"} {
-		if f := flag(t, lab, path); f != "0" {
-			t.Fatalf("control not established: the flag of %s is %q", path, f)
+		if marked(t, lab, path) {
+			t.Fatalf("control not established: %s is a subvolume", path)
 		}
 	}
 
@@ -50,7 +51,7 @@ func TestDotSubvolume(t *testing.T) {
 		{"..", "tc-dots", "/volumes", []string{"info", filesystem, ".."}},
 	} {
 		o := observation{Command: run(t, lab, append(c.command, "--group_name", c.group)...)}
-		o.Flag = flag(t, lab, c.directory)
+		o.Marked = marked(t, lab, c.directory)
 		o.Create = create(t, lab, c.group, "second")
 		t.Logf("%q: %+v", c.name, o)
 		names[c.name] = o
@@ -77,7 +78,17 @@ func run(t *testing.T, lab *harness.Lab, args ...string) int {
 	return code
 }
 
-func flag(t *testing.T, lab *harness.Lab, path string) string {
+// marked reports whether the MDS takes the directory for a subvolume.
+func marked(t *testing.T, lab *harness.Lab, path string) bool {
 	t.Helper()
-	return harness.Decode[string](t, lab.Python(readFlag, filesystem, path))
+	inode := strings.TrimSpace(lab.Python(readInode, filesystem, path))
+	out := lab.ExecIn(lab.Client, "sh", "-c", `exec "$0" "$@" 2>/dev/null`, "ceph", "tell", "mds."+filesystem+":0", "dump", "inode", inode)
+	dump := harness.Decode[struct {
+		Path      string `json:"path"`
+		Subvolume *bool  `json:"is_subvolume"`
+	}](t, out)
+	if dump.Path != path || dump.Subvolume == nil {
+		t.Fatalf("the inode %s of %s: %+v", inode, path, dump)
+	}
+	return *dump.Subvolume
 }
