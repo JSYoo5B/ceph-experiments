@@ -2,6 +2,8 @@ package synced_access_keys_become_inactive_test
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"net/http"
 	"testing"
 	"time"
@@ -78,20 +80,26 @@ func startZones(t *testing.T, lab *harness.Lab) map[string]*rgw.Gateway {
 // waitUser waits until a zone has the user with its key and returns the key.
 func waitUser(t *testing.T, lab *harness.Lab, gateway *rgw.Gateway, key accessKey) accessKey {
 	t.Helper()
+	var last error
 	found, err := harness.Poll(lab.Ctx, 3*time.Minute, 30*time.Second, 2*time.Second, func(ctx context.Context) (accessKey, bool, error) {
 		out, err := gateway.Admin(ctx, "user", "info", "--uid", user)
 		if err != nil {
-			// The user is not there yet.
+			// The user can be missing until the zone has replicated it.
+			last = err
 			return accessKey{}, false, nil
 		}
-		keys := harness.Decode[account](t, string(out)).Keys
-		if len(keys) != 1 || keys[0].ID != key.ID {
+		var a account
+		if err := json.Unmarshal(out, &a); err != nil {
+			return accessKey{}, false, fmt.Errorf("the user: %w", err)
+		}
+		if len(a.Keys) != 1 || a.Keys[0].ID != key.ID {
+			last = fmt.Errorf("the user has %d keys, or another one", len(a.Keys))
 			return accessKey{}, false, nil
 		}
-		return keys[0], true, nil
+		return a.Keys[0], true, nil
 	})
 	if err != nil {
-		t.Fatalf("condition not established: the replicated user: %v", err)
+		t.Fatalf("condition not established: the replicated user: %v; last answer: %v", err, last)
 	}
 	return found.Value
 }

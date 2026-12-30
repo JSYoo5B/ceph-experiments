@@ -3,17 +3,17 @@
 ## Defect
 
 Squid can disable single access keys. An older master zone knows nothing about this and
-sends its users without such a flag. Squid 19.2.0 then stores all keys of these users as
-inactive (Ceph Tracker 68985), and nobody can use them in this zone.
+sends its users without such a flag. Squid 19.2.0 then stores the S3 access keys of these
+users as inactive (Ceph Tracker 68985), and nobody can use them in this zone.
 
 `RGWAccessKey::decode_json` in
 [v19.2.0 rgw_common.cc](https://github.com/ceph/ceph/blob/v19.2.0/src/rgw/rgw_common.cc)
 sets the flag to false if it is missing.
 [v19.2.1](https://github.com/ceph/ceph/blob/v19.2.1/src/rgw/rgw_common.cc) then leaves the
-default, which is true.
+default, which is true. This is only for S3 keys.
 
-Quincy and Reef have no such flag. Squid is corrected in 19.2.1, and Tentacle has the
-correction from its first release.
+Quincy and Reef have no such flag. For S3 keys, Squid is corrected in 19.2.1, and Tentacle
+has the correction from its first release.
 [experiment.json](experiment.json) lists the comparison set.
 
 ## Procedure
@@ -38,6 +38,10 @@ last.
 - Any other combination fails the run.
 
 ## Not covered
+
+Swift keys. The overload of `decode_json` for them still sets a missing flag to false in
+19.2.1, 19.2.9 and 20.2.0, so the correction does not reach them. This is read from the
+source and was not run.
 
 A Quincy master, a zone whose cluster runs the version under test too, and keys that were
 stored as inactive before an upgrade to 19.2.1.
