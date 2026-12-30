@@ -4,9 +4,9 @@
 
 `Group.list_snaps` of the Python binding asks for the snapshots of an image group. It
 reserves room for ten of them first. If the group does not exist, the call fails without
-filling this room. The affected versions still release ten names from it, which are random
-memory, so that the Python process dies instead of raising an exception (Ceph Tracker
-78034).
+filling this room. The affected versions still release ten entries with the pointers in
+them, which are random memory, so that the Python process dies instead of raising an
+exception (Ceph Tracker 78034).
 
 `GroupSnapIterator` in
 [v20.2.4 rbd.pyx](https://github.com/ceph/ceph/blob/v20.2.4/src/pybind/rbd/rbd.pyx) keeps the number of ten after the failure.
@@ -15,8 +15,11 @@ memory, so that the Python process dies instead of raising an exception (Ceph Tr
 Tentacle has the defect from 20.2.0 to 20.2.4, and Umbrella has the correction from
 21.2.0. Squid 19.2.9 and older series keep the number too, but they call another function
 of librbd. `rbd_group_snap_list` in
-[v19.2.9 librbd.cc](https://github.com/ceph/ceph/blob/v19.2.9/src/librbd/librbd.cc) turns
-the error for a missing group into an empty list, so that this call does not fail there.
+[v19.2.9 librbd.cc](https://github.com/ceph/ceph/blob/v19.2.9/src/librbd/librbd.cc) first
+fills the room with zeros, so that a release of the ten entries does nothing. It also
+turns the error for a missing group into an empty list. `rbd_group_snap_list2` in
+[v20.2.4 librbd.cc](https://github.com/ceph/ceph/blob/v20.2.4/src/librbd/librbd.cc), which
+the binding calls since Tentacle, does neither.
 [experiment.json](experiment.json) lists the comparison set.
 
 ## Procedure
@@ -41,5 +44,4 @@ One cluster with one OSD and a pool.
 
 ## Not covered
 
-Other errors of the same call. From the source they can end the process on Squid and older
-series too.
+Other errors of the same call, such as missing capabilities.
