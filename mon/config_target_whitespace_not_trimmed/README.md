@@ -7,9 +7,9 @@ affected monitors keep spaces behind the name. The option then belongs to a targ
 daemon has, so that it has no effect. A removal with the right name does not delete it
 (Ceph Tracker 77598).
 
-The handling of `config set` in
-[v20.2.2 ConfigMonitor.cc](https://github.com/ceph/ceph/blob/v20.2.2/src/mon/ConfigMonitor.cc) takes the target as it is.
-[v20.2.3](https://github.com/ceph/ceph/blob/v20.2.3/src/mon/ConfigMonitor.cc) removes the spaces first.
+`config set` and `config rm` pass the target to `ConfigMap::parse_mask`. In
+[v20.2.2 ConfigMap.cc](https://github.com/ceph/ceph/blob/v20.2.2/src/mon/ConfigMap.cc) this function takes the target as it is.
+[v20.2.3](https://github.com/ceph/ceph/blob/v20.2.3/src/mon/ConfigMap.cc) removes the spaces around each part of it.
 
 Tentacle is corrected in 20.2.3, and Umbrella has the correction from 21.2.0. Quincy
 17.2.8, Reef 18.2.8 and Squid 19.2.9 have no correction.

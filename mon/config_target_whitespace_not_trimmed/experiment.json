@@ -13,7 +13,7 @@
         "21.2.0": "fixed"
       },
       "unavailable": {
-        "before": "Quincy has the defect from 17.2.0 (src/mon/ConfigMonitor.cc), and ceph-testcontainers-go supports no older release."
+        "before": "Quincy has the defect from 17.2.0 (src/mon/ConfigMap.cc), and ceph-testcontainers-go supports no older release."
       }
     }
   ]
