@@ -1,0 +1,20 @@
+{
+  "title": "Replication of a delete in a bucket with suspended versioning",
+  "timeout": "25m",
+  "defects": [
+    {
+      "refs": [{"tracker": 73540}],
+      "versions": {
+        "17.2.8": "affected",
+        "18.2.8": "affected",
+        "19.2.8": "affected",
+        "19.2.9": "fixed",
+        "20.2.1": "affected",
+        "20.2.2": "fixed"
+      },
+      "unavailable": {
+        "before": "Quincy has the defect from 17.2.0 (src/rgw/rgw_cr_rados.cc), and ceph-testcontainers-go supports no older release."
+      }
+    }
+  ]
+}
