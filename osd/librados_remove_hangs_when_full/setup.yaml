@@ -1,0 +1,8 @@
+timeout: 10m
+cluster:
+  osds: 1
+  pools:
+    # The test gives it a quota of objects.
+    - name: small
+      application: rados
+      pgs: 8

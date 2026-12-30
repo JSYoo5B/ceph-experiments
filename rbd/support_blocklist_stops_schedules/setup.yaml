@@ -1,0 +1,9 @@
+timeout: 18m
+cluster:
+  osds: 1
+  replicas: 1
+  min_size: 1
+  pools:
+    - name: mirrored
+      application: rbd
+      pgs: 8

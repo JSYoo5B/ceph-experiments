@@ -1,0 +1,20 @@
+{
+  "title": "fsync under a write delegation",
+  "timeout": "15m",
+  "defects": [
+    {
+      "refs": [{"tracker": 73298}],
+      "versions": {
+        "17.2.8": "affected",
+        "18.2.8": "affected",
+        "19.2.8": "affected",
+        "19.2.9": "fixed",
+        "20.2.1": "affected",
+        "20.2.2": "fixed"
+      },
+      "unavailable": {
+        "before": "Quincy has the defect from 17.2.0 (src/client/Client.cc), and ceph-testcontainers-go supports no older release."
+      }
+    }
+  ]
+}
