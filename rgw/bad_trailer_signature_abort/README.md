@@ -39,7 +39,8 @@ checksum.
 ## Result
 
 - `REPRODUCED`: the upload got no answer, the gateway ended, and its log reports
-  an abort.
+  an abort after `std::system_error` with the error 2027, which nobody caught.
+  This is `ERR_SIGNATURE_NO_MATCH`, which the check of the trailer throws.
 - `NOT_REPRODUCED`: the upload got `403 SignatureDoesNotMatch`, and the gateway
   still serves the first object.
 - A gateway that ended for another reason, a lost connection to a running one and

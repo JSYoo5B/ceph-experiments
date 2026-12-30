@@ -102,7 +102,7 @@ func readGateway(t *testing.T, lab *harness.Lab, r reply) gateway {
 	if err := errors.Join(err, logs.Close()); err != nil {
 		t.Fatal(err)
 	}
-	g := gateway{Running: state.Running, Crash: crashReport(string(log))}
-	t.Logf("gateway running %t, exit code %d, crash report:\n%s", g.Running, state.ExitCode, g.Crash)
+	g := gateway{Running: state.Running, Crash: crashReport(string(log)), Cause: abortCause(string(log))}
+	t.Logf("gateway running %t, exit code %d, exception %q, crash report:\n%s", g.Running, state.ExitCode, g.Cause, g.Crash)
 	return g
 }

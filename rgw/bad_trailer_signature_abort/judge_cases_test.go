@@ -22,6 +22,22 @@ func TestCrashReport(t *testing.T) {
 	}
 }
 
+func TestAbortCause(t *testing.T) {
+	const thrown = "terminate called after throwing an instance of 'std::system_error'\n  what():  Unknown error 2027\n"
+	for log, want := range map[string]string{
+		"started\n" + thrown + crash: signatureError,
+		"terminate called after throwing an instance of 'std::bad_alloc'\n  what():  std::bad_alloc\n" + crash: "std::bad_alloc: std::bad_alloc",
+		"terminate called without an active exception\n" + crash:                                               "",
+		"started\n" + crash: "",
+		crash + thrown:      "",
+		thrown:              "",
+	} {
+		if got := abortCause(log); got != want {
+			t.Errorf("%q: got %q, want %q", log, got, want)
+		}
+	}
+}
+
 // TestChunkedUpload requires that a wrong upload differs from a correct one only
 // in the signature of the trailer.
 func TestChunkedUpload(t *testing.T) {
@@ -49,7 +65,7 @@ func TestChunkedUpload(t *testing.T) {
 
 func TestJudge(t *testing.T) {
 	lost, ok, refused := reply{Lost: true}, reply{Status: 200, Body: payload}, reply{Status: 403, Code: "SignatureDoesNotMatch"}
-	aborted, up := gateway{Crash: crash}, gateway{Running: true}
+	aborted, up := gateway{Crash: crash, Cause: signatureError}, gateway{Running: true}
 	for name, c := range map[string]struct {
 		upload                reply
 		gateway               gateway
@@ -62,6 +78,9 @@ func TestJudge(t *testing.T) {
 		"refused for another reason":    {reply{Status: 403, Code: "AccessDenied"}, up, ok, false, true},
 		"only the connection was lost":  {lost, up, ok, false, true},
 		"another signal":                {lost, gateway{Crash: "*** Caught signal (Segmentation fault) **\n"}, lost, false, true},
+		"another exception":             {lost, gateway{Crash: crash, Cause: "std::bad_alloc: std::bad_alloc"}, lost, false, true},
+		"another system error":          {lost, gateway{Crash: crash, Cause: "std::system_error: Broken pipe"}, lost, false, true},
+		"an abort without a cause":      {lost, gateway{Crash: crash}, lost, false, true},
 		"the gateway stopped otherwise": {lost, gateway{}, lost, false, true},
 		"it aborted but still serves":   {lost, aborted, ok, false, true},
 		"it no longer serves":           {refused, up, lost, false, true},
