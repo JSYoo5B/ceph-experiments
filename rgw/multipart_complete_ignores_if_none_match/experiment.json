@@ -1,0 +1,19 @@
+{
+  "title": "If-None-Match for the completion of a multipart upload",
+  "timeout": "15m",
+  "defects": [
+    {
+      "refs": [{"tracker": 73076}],
+      "versions": {
+        "17.2.8": "affected",
+        "18.2.8": "affected",
+        "19.2.9": "affected",
+        "20.2.0": "affected",
+        "20.2.1": "fixed"
+      },
+      "unavailable": {
+        "before": "From the source, the defect is older than the supported releases: RGWCompleteMultipart in src/rgw/rgw_op.cc and src/rgw/rgw_rest_s3.cc of 14.2.0, 15.2.0, 16.2.0 and 16.2.15 does not use the header either."
+      }
+    }
+  ]
+}
