@@ -1,0 +1,17 @@
+{
+  "title": "Mirror snapshot schedule after a blocklisted manager client",
+  "timeout": "22m",
+  "defects": [
+    {
+      "refs": [{"tracker": 56724}],
+      "versions": {
+        "17.2.6": "affected",
+        "17.2.7": "fixed",
+        "18.2.0": "fixed"
+      },
+      "unavailable": {
+        "before": "Quincy has the defect from 17.2.0 (src/pybind/mgr/rbd_support/module.py), and ceph-testcontainers-go supports no older release."
+      }
+    }
+  ]
+}

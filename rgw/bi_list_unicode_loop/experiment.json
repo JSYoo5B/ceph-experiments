@@ -1,0 +1,20 @@
+{
+  "title": "Bucket index listing with non-ASCII names",
+  "timeout": "20m",
+  "defects": [
+    {
+      "refs": [{"tracker": 74207}],
+      "versions": {
+        "17.2.8": "affected",
+        "18.2.8": "affected",
+        "19.2.8": "affected",
+        "19.2.9": "fixed",
+        "20.2.6": "affected",
+        "21.2.0": "fixed"
+      },
+      "unavailable": {
+        "before": "Quincy has the defect from 17.2.0 (src/cls/rgw/cls_rgw.cc), and ceph-testcontainers-go supports no older release."
+      }
+    }
+  ]
+}
