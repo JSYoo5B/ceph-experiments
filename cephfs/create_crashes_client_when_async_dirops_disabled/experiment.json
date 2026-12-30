@@ -1,0 +1,19 @@
+{
+  "title": "Creates without asynchronous directory operations",
+  "timeout": "20m",
+  "defects": [
+    {
+      "refs": [{"tracker": 78844}],
+      "versions": {
+        "18.2.8": "affected",
+        "19.2.8": "affected",
+        "19.2.9": "fixed",
+        "20.2.6": "affected",
+        "21.2.2": "affected"
+      },
+      "unavailable": {
+        "before": "The client has the defect from Quincy 17.2.0, but only an MDS with the option mds_allow_async_dirops triggers it. Quincy has no such option."
+      }
+    }
+  ]
+}
