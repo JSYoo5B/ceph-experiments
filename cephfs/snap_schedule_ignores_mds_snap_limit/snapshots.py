@@ -1,6 +1,6 @@
 """Creates argv[3] snapshots of the new directory argv[2] in filesystem argv[1].
 
-They have the names of scheduled snapshots, one for each minute of an hour in the past.
+They have the names of scheduled snapshots, one for each minute from 2020-01-01 00:00 UTC.
 """
 import datetime
 import sys

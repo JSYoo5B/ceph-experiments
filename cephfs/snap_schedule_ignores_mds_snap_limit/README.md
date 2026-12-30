@@ -24,14 +24,18 @@ Quincy has no correction. Reef is corrected in 18.2.5 and Squid in 19.2.4.
 ```
 
 One cluster with one OSD, one MDS, one filesystem and the module `snap_schedule`. For each
-of two directories the test creates 130 snapshots with the names of old scheduled ones. It
-adds a schedule for every minute with a retention of 150 snapshots and waits for the
-second new snapshot, so that at least one pass of the retention has ended.
+of three directories the test creates 130 snapshots with the names of old scheduled ones.
+It adds a schedule for every minute with a retention and waits for the second new
+snapshot. The module makes this one after the first pass of the retention.
 
-1. As the control, the limit is 200 in the section `global`, which the manager also reads.
-   All old snapshots must be left.
-2. The trigger is the same with the limit only in the section `mds`. The test asks the MDS
-   for its limit before each step.
+1. As the first control, a retention of 10 snapshots must delete the surplus. The limit is
+   200 in the section `global`, which the manager also reads.
+2. As the second control, a retention of 150 snapshots must leave all old ones with the
+   same limit.
+3. The trigger is a retention of 150 snapshots with the limit only in the section `mds`.
+
+The test asks the MDS and the active manager for their own limit before each step. The one
+of the manager must be 200 for the controls and 100, the default, for the trigger.
 
 ## Result
 
@@ -41,5 +45,5 @@ second new snapshot, so that at least one pass of the retention has ended.
 
 ## Not covered
 
-Other periods of the retention, and versions before 17.2.7 and 18.2.1, which keep at most
-50 snapshots whatever the limit is.
+Other periods of the retention, and 17.2.0 to 17.2.6 and 18.2.0, which keep at most 50
+snapshots whatever the limit is.

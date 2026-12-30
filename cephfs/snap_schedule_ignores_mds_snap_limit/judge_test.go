@@ -5,22 +5,27 @@ import "fmt"
 // old is the number of old snapshots of each directory.
 const old = 130
 
+// few is a retention that is smaller than old and than any limit.
+const few = 10
+
 // snapshots counts the old snapshots that are left and those that the schedule added.
 type snapshots struct {
 	Old, New int
 }
 
-// observation has the snapshots with the limit for all daemons and with the one that is
-// only for the MDS.
+// observation has the snapshots with a retention of few, and those with the large retention
+// with the limit for all daemons and with the one that is only for the MDS.
 type observation struct {
-	Global, MDS snapshots
+	Few, Global, MDS snapshots
 }
 
 // judge returns the symptom that the retention kept the snapshots of the default limit of
 // 100 only. A new snapshot can be there before the oldest one is deleted for it.
 func judge(o observation) ([]string, error) {
-	total := o.MDS.Old + o.MDS.New
+	total, kept := o.MDS.Old+o.MDS.New, o.Few.Old+o.Few.New
 	switch {
+	case o.Few.New < 2 || kept != few && kept != few+1:
+		return nil, fmt.Errorf("control not established: a retention of %d snapshots: %+v", few, o.Few)
 	case o.Global.Old != old || o.Global.New < 2:
 		return nil, fmt.Errorf("control not established: the limit for all daemons: %+v", o.Global)
 	case o.MDS.New < 2:
