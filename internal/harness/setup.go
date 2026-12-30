@@ -435,6 +435,7 @@ var cephOptions = map[string]func(string) bool{
 	"rgw_lc_debug_interval":                optionInt,
 	"rgw_list_buckets_max_chunk":           optionInt,
 	"rgw_opa_url":                          optionText,
+	"rgw_override_bucket_index_max_shards": optionInt,
 	"rgw_s3_auth_use_sts":                  optionBool,
 	"rgw_sts_key":                          optionText,
 	"rgw_swift_account_in_url":             optionBool,
