@@ -1,0 +1,16 @@
+{
+  "title": "Autotrim in an archive zone",
+  "timeout": "20m",
+  "defects": [
+    {
+      "refs": [{"tracker": 78364}],
+      "versions": {
+        "19.2.9": "before",
+        "20.2.0": "affected",
+        "20.2.4": "affected",
+        "20.2.5": "fixed",
+        "21.2.0": "fixed"
+      }
+    }
+  ]
+}

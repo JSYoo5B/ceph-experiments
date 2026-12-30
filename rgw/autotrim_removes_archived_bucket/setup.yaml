@@ -1,0 +1,11 @@
+timeout: 15m
+clusters:
+  normal: {osds: 1}
+  archive: {osds: 1}
+# One zone per cluster. The test makes an archive zone of the second.
+multisite:
+  zonegroups:
+    us: [normal, archive]
+s3_client:
+  # The gateways load each new period again and answer no request meanwhile.
+  timeout: 90s
