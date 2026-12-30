@@ -1,0 +1,17 @@
+{
+  "title": "PG autoscaler without a budget for bulk pools",
+  "timeout": "17m",
+  "defects": [
+    {
+      "refs": [{"tracker": 81130}],
+      "versions": {
+        "19.2.9": "before",
+        "20.2.4": "before",
+        "20.2.5": "affected",
+        "20.2.6": "affected",
+        "21.2.0": "affected",
+        "21.2.1": "fixed"
+      }
+    }
+  ]
+}

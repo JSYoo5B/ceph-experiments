@@ -1,0 +1,11 @@
+timeout: 12m
+cluster:
+  # The budget of the autoscaler is the number of OSDs times mon_target_pg_per_osd, which
+  # the test sets.
+  osds: 3
+  replicas: 3
+  min_size: 2
+  ceph_options:
+    osd:
+      # Skip the benchmark that each new OSD runs at its start.
+      osd_mclock_skip_benchmark: true
