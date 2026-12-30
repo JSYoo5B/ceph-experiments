@@ -16,18 +16,18 @@ func TestUnderscore(t *testing.T) {
 	upload(t, lab, "tc-normal", "key", true)
 	upload(t, lab, "tc-plain", "_key", false)
 	for _, bucket := range []string{"tc-normal", "tc-plain"} {
-		if d := compare(t, lab, bucket); d != (difference{}) {
+		if d, _ := compare(t, lab, bucket); !d.none() {
 			t.Fatalf("control not established: %s: %+v", bucket, d)
 		}
 	}
 
 	// When a versioned key begins with an underscore.
 	upload(t, lab, "tc-versioned", "_key", true)
-	d := compare(t, lab, "tc-versioned")
+	d, id := compare(t, lab, "tc-versioned")
 
 	// Then the list of an affected version does not have the head object, and that of a
 	// fixed one is complete.
-	lab.Report(judge(d))
+	lab.Report(judge(d, id))
 }
 
 func upload(t *testing.T, lab *harness.Lab, bucket, key string, versioned bool) {
@@ -40,8 +40,8 @@ func upload(t *testing.T, lab *harness.Lab, bucket, key string, versioned bool) 
 }
 
 // compare compares the names that radosgw-admin bucket radoslist prints for a bucket with
-// the RADOS objects of the bucket.
-func compare(t *testing.T, lab *harness.Lab, bucket string) difference {
+// the RADOS objects of the bucket. It also returns the ID with which these names begin.
+func compare(t *testing.T, lab *harness.Lab, bucket string) (difference, string) {
 	t.Helper()
 	listed := strings.Fields(string(harness.RGWAdmin(t, lab.Ctx, lab.Gateway, "bucket", "radoslist", "--bucket", bucket)))
 	stats := harness.Decode[struct{ Marker string }](t, string(harness.RGWAdmin(t, lab.Ctx, lab.Gateway, "bucket", "stats", "--bucket", bucket)))
@@ -55,5 +55,5 @@ func compare(t *testing.T, lab *harness.Lab, bucket string) difference {
 	}
 	d := diff(listed, stored)
 	t.Logf("%s: listed %q, stored %q: %+v", bucket, listed, stored, d)
-	return d
+	return d, stats.Marker
 }
