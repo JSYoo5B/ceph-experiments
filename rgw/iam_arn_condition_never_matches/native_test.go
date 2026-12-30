@@ -34,12 +34,12 @@ func TestArnCondition(t *testing.T) {
 	require(t, store(t, lab, "arn-one", keyOne), http.StatusOK)
 	r := store(t, lab, "arn-two", keyTwo)
 	stored := harness.S3Do(t, lab.Ctx, lab.S3, "s3", http.MethodHead, bucket+"/arn-two", nil, nil)
-	key := stored.Headers.Get("X-Amz-Server-Side-Encryption-Aws-Kms-Key-Id")
-	t.Logf("HEAD of the object with the second key: %d, key %q", stored.Code, key)
+	head := object{Status: stored.Code, Key: stored.Headers.Get("X-Amz-Server-Side-Encryption-Aws-Kms-Key-Id")}
+	t.Logf("HEAD of the object with the second key: %+v", head)
 
 	// Then an affected gateway stores the object with the second key, because the
 	// condition never matches, and a fixed one denies it.
-	lab.Report(judge(r, key))
+	lab.Report(judge(r, head))
 }
 
 // setPolicy denies uploads unless their KMS key is the first one.

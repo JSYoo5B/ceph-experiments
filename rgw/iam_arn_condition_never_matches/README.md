@@ -33,13 +33,14 @@ whose IDs are ARNs.
    first one must let the first key through and refuse the second.
 2. The test replaces the operator by `ArnNotEquals`. As a control, an upload with
    the first key must succeed.
-3. The trigger is an upload with the second key. The test reads the key of the
-   stored object, if there is one.
+3. The trigger is an upload with the second key. A HEAD then reads the key of
+   the stored object.
 
 ## Result
 
 - `REPRODUCED`: the upload succeeded, and the object has the second key.
-- `NOT_REPRODUCED`: the upload answered `403 AccessDenied`, and there is no object.
+- `NOT_REPRODUCED`: the upload answered `403 AccessDenied`, and the HEAD answered
+  `404`.
 - Any other combination fails the run.
 
 ## Not covered
