@@ -31,8 +31,9 @@ Two clusters with one OSD, one gateway and one zone each. The test changes the s
 to an archive zone.
 
 1. The test creates a bucket with three objects in the normal zone and waits until the
-   archive zone has the bucket. It does not wait for the objects. It then deletes the
-   objects and the bucket in the normal zone.
+   archive zone has the bucket and its instance. A zone that gets the instance only after
+   the deletion adds no log of the type `Deleted`. The test does not wait for the objects.
+   It then deletes the objects and the bucket in the normal zone.
 2. The test waits until the archive zone has renamed its copy. If the normal zone has
    added a log of the type `Deleted` to its instance, an instance of the archive zone must
    have one too. Without it there is nothing that the trim can remove, as in Squid.

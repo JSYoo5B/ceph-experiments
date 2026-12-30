@@ -27,7 +27,11 @@ func TestAutotrim(t *testing.T) {
 	for i := range 3 {
 		send(t, lab, client, http.MethodPut, fmt.Sprintf("/object-%d", i), http.StatusOK)
 	}
-	waitArchive(t, lab, "the bucket", func(z zone) bool { return slices.Contains(z.Buckets, bucket) })
+	// A zone that gets the instance only after the deletion does not mark it.
+	synced := waitArchive(t, lab, "the bucket and its instance", func(z zone) bool {
+		return slices.Contains(z.Buckets, bucket) && len(z.Instances) == 1
+	})
+	t.Logf("the archive zone before the deletion %+v", synced)
 	for i := range 3 {
 		send(t, lab, client, http.MethodDelete, fmt.Sprintf("/object-%d", i), http.StatusNoContent)
 	}
