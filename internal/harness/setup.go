@@ -442,6 +442,7 @@ var cephOptions = map[string]func(string) bool{
 	"rgw_gc_processor_period":              optionInt,
 	"rgw_lc_debug_interval":                optionInt,
 	"rgw_list_buckets_max_chunk":           optionInt,
+	"rgw_mp_lock_max_time":                 optionInt,
 	"rgw_opa_url":                          optionText,
 	"rgw_override_bucket_index_max_shards": optionInt,
 	"rgw_restore_processor_period":         optionInt,
