@@ -2,17 +2,30 @@
 
 ## Defect
 
-An archive zone keeps the buckets that are deleted in the other zones. It has a renamed
-copy of such a bucket, and also the metadata of the instance under the original name.
-Since Tentacle a deletion adds a log of the type `Deleted` to this instance, and the trim
-of the bucket index logs removes the instance when no zone needs its log any more. The
-gateway of an archive zone never runs this trim. The affected versions of `radosgw-admin
-bilog autotrim` run it there too, and remove the instance under the original name (Ceph
-Tracker 78364). The renamed copy has no such log and stays.
+An archive zone keeps the buckets that are deleted in the other zones under a new name.
+Since Tentacle a deletion adds a log of the type `Deleted` to the instance of the bucket,
+and the trim of the bucket index logs removes the instance when no zone needs its log any
+more. The gateway of an archive zone never runs this trim. The affected versions of
+`radosgw-admin bilog autotrim` run it there too, and remove the instance that has this log
+(Ceph Tracker 78364).
+
+Which instance has the log depends on the order in which the archive zone syncs the
+deletion. The mark of the instance and the removal of the bucket are separate entries:
+
+- If the mark arrives before the rename, the copy gets the log together with the rest of
+  the instance, and the original instance goes away. By the source, the trim then removes
+  the renamed copy, which is the archived bucket itself.
+- If the mark arrives during the rename, the copy does not have the log. The original
+  instance has it and stays next to the copy. The trim removes the original instance.
+
+`RGWBucketInstanceMetadataHandler::put_prepare` and
+`RGWArchiveBucketMetadataHandler::remove` in
+[v20.2.4 rgw_bucket.cc](https://github.com/ceph/ceph/blob/v20.2.4/src/rgw/driver/rados/rgw_bucket.cc)
+add the log and rename the bucket.
 
 `BucketTrimInstanceCR::operate` in
 [v20.2.4 rgw_trim_bilog.cc](https://github.com/ceph/ceph/blob/v20.2.4/src/rgw/driver/rados/rgw_trim_bilog.cc)
-removes the instance. The handling of `OPT::BILOG_AUTOTRIM` in
+looks only at the log and not at the name. The handling of `OPT::BILOG_AUTOTRIM` in
 [v20.2.5 radosgw-admin.cc](https://github.com/ceph/ceph/blob/v20.2.5/src/rgw/radosgw-admin/radosgw-admin.cc)
 refuses the command in a zone that does not export data.
 
@@ -36,14 +49,16 @@ to an archive zone.
    It then deletes the objects and the bucket in the normal zone.
 2. The test waits until the archive zone has renamed its copy. If the normal zone has
    added a log of the type `Deleted` to its instance, an instance of the archive zone must
-   have one too. Without it there is nothing that the trim can remove, as in Squid.
+   have one too, under either name. Without it there is nothing that the trim can remove,
+   as in Squid.
 3. As the control, the command must work in the normal zone, and the archive zone must
    still have all its instances of the bucket.
 4. The trigger is the command in the archive zone, up to five times.
 
 ## Result
 
-- `REPRODUCED`: the command succeeds, and an instance of the bucket is gone.
+- `REPRODUCED`: the command succeeds, and an instance of the bucket is gone, under either
+  name.
 - `NOT_REPRODUCED`: all instances are still there. The command succeeds each time, as in
   Squid, or it refuses to run in a zone that does not export data, as in the corrected
   versions.
@@ -52,4 +67,4 @@ to an archive zone.
 ## Not covered
 
 The option `--yes-i-really-mean-it` of the corrected command, and the objects of the
-bucket.
+bucket. The test does not control which of the two instances has the log.
