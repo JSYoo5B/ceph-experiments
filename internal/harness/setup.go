@@ -437,6 +437,7 @@ var cephOptions = map[string]func(string) bool{
 	"rgw_swift_account_in_url":             optionBool,
 	"rgw_usage_log_flush_threshold":        optionInt,
 	"rgw_usage_log_tick_interval":          optionInt,
+	"rgw_user_quota_bucket_sync_interval":  optionInt,
 }
 
 var cephSections = []string{"global", "mon", "mgr", "osd", "mds", "client", "client.admin"}
