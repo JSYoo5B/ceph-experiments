@@ -33,7 +33,8 @@ upload has one part of 5 MiB. The test collects all garbage before it reads an o
 
 - `REPRODUCED`: both requests succeed, and a download answers 404, although `HeadObject`
   finds the object.
-- `NOT_REPRODUCED`: the abort is refused, and the download has the data.
+- `NOT_REPRODUCED`: the abort is refused with 409 for the lock, and the download has
+  the data.
 - Any other combination fails the run.
 
 ## Not covered

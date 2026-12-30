@@ -171,13 +171,18 @@ func (u upload) send(t *testing.T, lab *harness.Lab, method, body string) <-chan
 // download collects the garbage and returns whether the object has its content.
 func (u upload) download(t *testing.T, lab *harness.Lab) (int, bool) {
 	t.Helper()
-	last, err := harness.Poll(lab.Ctx, 2*time.Minute, time.Minute, time.Second, func(context.Context) (int, bool, error) {
-		harness.RGWAdmin(t, lab.Ctx, lab.Gateway, "gc", "process", "--include-all")
-		left := harness.Decode[[]any](t, string(harness.RGWAdmin(t, lab.Ctx, lab.Gateway, "gc", "list", "--include-all")))
-		return len(left), len(left) == 0, nil
-	})
-	if err != nil {
-		t.Fatalf("condition not established: %d entries left for the garbage collection: %v", last.Value, err)
+	ctx, cancel := context.WithTimeout(lab.Ctx, 2*time.Minute)
+	defer cancel()
+	for left := []any{nil}; len(left) > 0; time.Sleep(time.Second) {
+		_, err := lab.Gateway.Admin(ctx, "gc", "process", "--include-all")
+		if err != nil {
+			t.Fatalf("condition not established: %d entries left for the garbage collection: %v", len(left), err)
+		}
+		out, err := lab.Gateway.Admin(ctx, "gc", "list", "--include-all")
+		if err != nil {
+			t.Fatalf("condition not established: the list of the garbage collection: %v", err)
+		}
+		left = harness.Decode[[]any](t, string(out))
 	}
 	harness.S3Require(t, harness.S3Do(t, lab.Ctx, lab.S3, "s3", http.MethodHead, u.path, nil, nil), http.StatusOK)
 	r := harness.S3Do(t, lab.Ctx, lab.S3, "s3", http.MethodGet, u.path, nil, nil)
