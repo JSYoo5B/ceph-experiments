@@ -1,0 +1,20 @@
+{
+  "title": "Time of an object after a failed write",
+  "timeout": "15m",
+  "defects": [
+    {
+      "refs": [{"tracker": 81668}],
+      "versions": {
+        "17.2.8": "affected",
+        "18.2.8": "affected",
+        "19.2.9": "affected",
+        "20.2.6": "affected",
+        "21.2.0": "affected",
+        "21.2.1": "fixed"
+      },
+      "unavailable": {
+        "before": "The defect arrived in Quincy with olh_cancel_modification in 17.2.7 (src/rgw/rgw_rados.cc). 17.2.0 to 17.2.6 have no option rgw_debug_inject_set_olh_err (src/common/options/rgw.yaml.in), so the trigger does not work there."
+      }
+    }
+  ]
+}
