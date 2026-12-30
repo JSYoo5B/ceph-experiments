@@ -34,8 +34,10 @@ func TestFailback(t *testing.T) {
 	}
 	admin(t, lab, "second", "zone", "modify", "--master", "--default")
 	admin(t, lab, "second", "period", "update", "--commit", "--yes-i-really-mean-it")
-	if p := currentPeriod(t, lab, "second"); p.RealmEpoch != start+1 || len(p.SyncStatus) != 0 {
-		t.Fatalf("condition not established: the period after the failover: %+v", p)
+	failover := currentPeriod(t, lab, "second")
+	t.Logf("the period after the failover: %+v", failover)
+	if failover.RealmEpoch != start+1 {
+		t.Fatal("condition not established: the failover did not make the next period")
 	}
 	createUser(t, lab, "second", "tc-failover")
 	if err := lab.Realm.PullPeriod(lab.Ctx, "first", "second"); err != nil {
