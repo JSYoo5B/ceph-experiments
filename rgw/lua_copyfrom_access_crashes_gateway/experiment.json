@@ -1,0 +1,18 @@
+{
+  "title": "Lua script of RGW that reads the source of a copy",
+  "timeout": "15m",
+  "defects": [
+    {
+      "refs": [{"tracker": 59381}],
+      "versions": {
+        "17.2.7": "affected",
+        "17.2.8": "fixed",
+        "18.2.2": "affected",
+        "18.2.4": "fixed"
+      },
+      "unavailable": {
+        "before": "Quincy has the defect from 17.2.0 (src/rgw/rgw_lua_request.cc), and ceph-testcontainers-go supports no older release."
+      }
+    }
+  ]
+}

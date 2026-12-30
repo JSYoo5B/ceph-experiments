@@ -1,0 +1,18 @@
+{
+  "title": "Truncate to a whole stripe on an optimized erasure coded pool",
+  "timeout": "15m",
+  "defects": [
+    {
+      "refs": [{"tracker": 74128}],
+      "versions": {
+        "20.2.0": "affected",
+        "20.2.1": "fixed",
+        "20.2.6": "fixed",
+        "21.2.0": "fixed"
+      },
+      "unavailable": {
+        "before": "Squid has no allow_ec_optimizations (src/mon/MonCommands.h in 19.2.9), and Tentacle has the defect from 20.2.0."
+      }
+    }
+  ]
+}

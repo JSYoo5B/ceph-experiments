@@ -145,7 +145,7 @@ func TestRepositoryExperiments(t *testing.T) {
 			}
 		}
 	}
-	for _, service := range []string{"cephfs", "mgr", "mon", "rbd", "rgw"} {
+	for _, service := range []string{"cephfs", "mgr", "mon", "osd", "rbd", "rgw"} {
 		dirs, err := filepath.Glob(filepath.Join(root, service, "*"))
 		if err != nil || len(dirs) == 0 {
 			t.Fatalf("%s: %v, %v", service, dirs, err)
