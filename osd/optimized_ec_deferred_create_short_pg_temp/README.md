@@ -42,8 +42,9 @@ active, and all daemons must run. The trigger is the same with a pool that has t
 ## Result
 
 - `REPRODUCED`: monitors or OSDs abort with a failed assertion in
-  `OSDMap::pgtemp_undo_primaryfirst`. In the recorded run this was the monitor, before the
-  OSDs got the new map.
+  `OSDMap::pgtemp_undo_primaryfirst`. The leader of the monitors maps the new acting set with
+  this function in `OSDMap::clean_temps` before it publishes the map to the OSDs, so it can
+  abort first.
 - `NOT_REPRODUCED`: all daemons run, and the 16 groups are active and clean.
 - A daemon that ends for another reason, or groups that stay inactive, fail the run.
 

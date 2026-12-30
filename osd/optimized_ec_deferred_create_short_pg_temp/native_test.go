@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-experiments/internal/harness"
-	"github.com/JSYoo5B/ceph-testcontainers-go/ceph"
 	"github.com/testcontainers/testcontainers-go"
 )
 
@@ -70,7 +69,11 @@ func deferCreate(t *testing.T, lab *harness.Lab, pool string) outcome {
 			o.Daemons = readDaemons(t, lab)
 			break
 		}
-		if o.Active = countActive(t, lab, pool); o.Active == groups {
+		active, err := countActive(lab.Ctx, lab, pool)
+		if err != nil {
+			t.Logf("no list of groups: %v", err)
+		}
+		if o.Active = active; o.Active == groups {
 			break
 		}
 	}
@@ -86,47 +89,43 @@ func setLimit(t *testing.T, lab *harness.Lab, groups string) {
 	t.Helper()
 	lab.Exec("ceph", "config", "set", "osd.0", "osd_max_pg_per_osd_hard_ratio", "1")
 	lab.Exec("ceph", "config", "set", "osd.0", "mon_max_pg_per_osd", groups)
-	_, err := harness.Poll(lab.Ctx, time.Minute, 30*time.Second, time.Second, func(context.Context) (string, bool, error) {
-		value := harness.Decode[map[string]string](t, lab.Exec("ceph", "tell", "osd.0", "config", "get", "mon_max_pg_per_osd"))["mon_max_pg_per_osd"]
-		return value, value == groups, nil
+	var last error
+	_, err := harness.Poll(lab.Ctx, time.Minute, 30*time.Second, time.Second, func(ctx context.Context) (string, bool, error) {
+		var config map[string]string
+		if last = query(ctx, lab, &config, "tell", "osd.0", "config", "get", "mon_max_pg_per_osd"); last != nil {
+			return "", false, nil
+		}
+		return config["mon_max_pg_per_osd"], config["mon_max_pg_per_osd"] == groups, nil
 	})
 	if err != nil {
-		t.Fatalf("condition not established: the limit of osd.0: %v", err)
+		t.Fatalf("condition not established: the limit of osd.0: %v (last request: %v)", err, last)
 	}
 }
 
 func waitActive(t *testing.T, lab *harness.Lab, pool string, want int) {
 	t.Helper()
-	_, err := harness.Poll(lab.Ctx, 3*time.Minute, time.Minute, time.Second, func(context.Context) (int, bool, error) {
-		n := countActive(t, lab, pool)
-		return n, n == want, nil
+	var last error
+	_, err := harness.Poll(lab.Ctx, 3*time.Minute, time.Minute, time.Second, func(ctx context.Context) (n int, ok bool, _ error) {
+		n, last = countActive(ctx, lab, pool)
+		return n, last == nil && n == want, nil
 	})
 	if err != nil {
-		t.Fatalf("condition not established: the groups of %s: %v", pool, err)
+		t.Fatalf("condition not established: the groups of %s: %v (last request: %v)", pool, err, last)
 	}
 }
 
-// countActive counts the groups of the pool that are active and clean. It is 0 if
-// the cluster gives no answer.
-func countActive(t *testing.T, lab *harness.Lab, pool string) int {
-	t.Helper()
-	result, err := lab.Cluster.RunNativeCommand(lab.Ctx, lab.Client, ceph.NativeCommand{
-		Argv: []string{"ceph", "pg", "ls-by-pool", pool, "--format", "json"}, Timeout: 30 * time.Second, MaxStdout: 1 << 20, MaxStderr: 16 << 10, Label: "pg",
-	})
-	if err != nil && !(result.TimedOut && errors.Is(err, ceph.ErrNativeCommandIncomplete)) {
-		t.Fatal(err)
-	}
-	if result.TimedOut || result.ExitCode != 0 {
-		t.Logf("no list of groups: exit code %d, timeout %t", result.ExitCode, result.TimedOut)
-		return 0
-	}
+// countActive counts the groups of the pool that are active and clean. An answer that does
+// not come within 30 seconds is an error.
+func countActive(ctx context.Context, lab *harness.Lab, pool string) (int, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
 	var list struct {
 		Stats []struct {
 			State string `json:"state"`
 		} `json:"pg_stats"`
 	}
-	if err := json.Unmarshal([]byte(result.Stdout), &list); err != nil {
-		t.Fatal(err)
+	if err := query(ctx, lab, &list, "pg", "ls-by-pool", pool); err != nil {
+		return 0, err
 	}
 	n := 0
 	for _, group := range list.Stats {
@@ -134,7 +133,20 @@ func countActive(t *testing.T, lab *harness.Lab, pool string) int {
 			n++
 		}
 	}
-	return n
+	return n, nil
+}
+
+// query decodes the answer to a ceph command. The command ends itself after 25 seconds,
+// so that none stays behind a request that was given up.
+func query(ctx context.Context, lab *harness.Lab, into any, args ...string) error {
+	code, out, err := harness.ExecCombined(ctx, lab.Client, append([]string{"sh", "-c", `exec timeout 25 ceph "$@" --format json 2>/dev/null`, "sh"}, args...)...)
+	if err != nil {
+		return err
+	}
+	if code != 0 {
+		return fmt.Errorf("ceph %q: exit code %d", args, code)
+	}
+	return json.Unmarshal(out, into)
 }
 
 // waitWithheld waits until osd.0 reports groups of the pool that it does not
