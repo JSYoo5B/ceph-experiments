@@ -1,0 +1,16 @@
+{
+  "title": "A read by part number of an encrypted object",
+  "timeout": "15m",
+  "defects": [
+    {
+      "refs": [{"tracker": 68292}],
+      "versions": {
+        "18.2.7": "before",
+        "18.2.8": "affected",
+        "19.2.0": "affected",
+        "19.2.1": "fixed",
+        "20.2.0": "fixed"
+      }
+    }
+  ]
+}
