@@ -1,8 +1,9 @@
 """Destroys the OSD argv[2] through the leader, whose address is argv[1].
 
 With the key argv[3] another client sets this config-key 1.5 seconds before.
-Prints the results of the commands. One without an answer in 60 seconds has none.
-A command that gets EAGAIN is sent again every second, at most for 30 seconds.
+Prints the results of the commands. One without an answer 100 seconds after the start
+of the last one has none. A command that gets EAGAIN is sent again every second, until
+an EAGAIN comes more than 30 seconds after the first request.
 """
 import errno
 import json
@@ -25,7 +26,7 @@ def connect():
 def run(cluster, name, **command):
     refused, deadline = 0, time.time() + 30
     while True:
-        code, _, message = cluster.mon_command(json.dumps(command), b"", 60)
+        code, _, message = cluster.mon_command(json.dumps(command), b"")
         if code != -errno.EAGAIN or time.time() > deadline:
             break
         refused += 1
