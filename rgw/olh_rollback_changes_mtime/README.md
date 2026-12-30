@@ -13,6 +13,8 @@ removes the attribute without a time, so that the OSD sets the current one.
 [v21.2.1](https://github.com/ceph/ceph/blob/v21.2.1/src/rgw/driver/rados/rgw_rados.cc) writes
 the old time with the removal.
 
+Quincy has the defect from 17.2.7, the first release with this function. Before that a
+failed write, by the source, left the mark on the object and did not change its time.
 Umbrella is corrected in 21.2.1. The older series have no correction up to Quincy 17.2.8,
 Reef 18.2.8, Squid 19.2.9 and Tentacle 20.2.6.
 [experiment.json](experiment.json) lists the comparison set.
@@ -41,4 +43,5 @@ versioning.
 
 ## Not covered
 
-A lifecycle transition of the object, which the different times stop.
+Quincy up to 17.2.6, which has no option to inject the error, and a lifecycle transition
+of the object, which the different times stop.
