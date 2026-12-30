@@ -429,6 +429,7 @@ var cephOptions = map[string]func(string) bool{
 	"rgw_opa_url":                          optionText,
 	"rgw_s3_auth_use_sts":                  optionBool,
 	"rgw_sts_key":                          optionText,
+	"rgw_swift_account_in_url":             optionBool,
 	"rgw_usage_log_flush_threshold":        optionInt,
 	"rgw_usage_log_tick_interval":          optionInt,
 }
