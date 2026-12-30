@@ -35,9 +35,14 @@ One cluster with three OSDs and one pool with one placement group and three copi
 ## Result
 
 - `REPRODUCED`: the scrub finds a different omap digest for the target of the trigger, and
-  for no other object. The number of listed keys is 0 or 50.
-- `NOT_REPRODUCED`: the scrub finds nothing, and the target has no omap keys.
+  for no other object.
+- `NOT_REPRODUCED`: the scrub finds nothing.
 - Any other combination fails the run.
+
+On every version the former replica lists no omap keys of the target. The replica of an
+affected version still stores them, but it also recovers the object info, which no longer
+marks the object as one with an omap. An OSD then does not read the omap for a client.
+Only the scrub shows the defect.
 
 ## Not covered
 

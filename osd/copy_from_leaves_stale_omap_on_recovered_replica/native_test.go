@@ -125,16 +125,16 @@ func waitGroup(t *testing.T, lab *harness.Lab, osds int) group {
 	}
 }
 
-// deepScrub waits for a deep scrub of the placement group and returns what it found.
+// deepScrub waits for a deep scrub of the placement group and returns what it found. It asks
+// only once, because another deep scrub would clear the result when it starts.
 func deepScrub(t *testing.T, lab *harness.Lab) []inconsistency {
 	t.Helper()
 	before := readGroup(t, lab)
+	lab.Exec("ceph", "pg", "deep-scrub", before.ID)
 	for asked := time.Now(); readGroup(t, lab).DeepScrub == before.DeepScrub; time.Sleep(time.Second) {
 		if time.Since(asked) > 3*time.Minute {
 			t.Fatalf("condition not established: no deep scrub in three minutes: %+v", readGroup(t, lab))
 		}
-		lab.Exec("ceph", "pg", "deep-scrub", before.ID)
-		time.Sleep(4 * time.Second)
 	}
 	out := lab.Exec("rados", "list-inconsistent-obj", before.ID, "--format", "json")
 	t.Logf("inconsistent objects: %s", out)

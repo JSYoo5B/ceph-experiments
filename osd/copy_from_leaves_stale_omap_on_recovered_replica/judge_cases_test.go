@@ -14,8 +14,8 @@ func TestJudge(t *testing.T) {
 		reproduced, wantError bool
 	}{
 		"all are equal":           {observation{nil, keys(0)}, false, false},
-		"old keys are hidden":     {observation{[]inconsistency{found(target, mismatch)}, keys(0)}, true, false},
-		"old keys are listed":     {observation{[]inconsistency{found(target, mismatch)}, keys(50)}, true, false},
+		"the target differs":      {observation{[]inconsistency{found(target, mismatch)}, keys(0)}, true, false},
+		"old keys are listed":     {observation{[]inconsistency{found(target, mismatch)}, keys(50)}, false, true},
 		"old keys, not found":     {observation{nil, keys(50)}, false, true},
 		"some old keys":           {observation{[]inconsistency{found(target, mismatch)}, keys(7)}, false, true},
 		"a control differs":       {observation{[]inconsistency{found(targetUp, mismatch)}, keys(0)}, false, true},

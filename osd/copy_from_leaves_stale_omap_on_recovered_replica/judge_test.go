@@ -39,10 +39,12 @@ func judge(o observation) ([]string, error) {
 		return nil, fmt.Errorf("control not established: the omap keys of the other targets: %+v", o)
 	}
 	switch {
-	case len(o.Inconsistent) == 0 && o.Keys[target] == 0:
+	case o.Keys[target] != 0:
+		// The object is no longer marked as one with an omap, so that no OSD lists its keys.
+		return nil, fmt.Errorf("the former replica lists omap keys of the target: %+v", o)
+	case len(o.Inconsistent) == 0:
 		return nil, nil
-	case len(o.Inconsistent) == 1 && o.Inconsistent[0].Object.Name == target && slices.Equal(o.Inconsistent[0].Errors, []string{mismatch}) &&
-		(o.Keys[target] == 0 || o.Keys[target] == oldKeys):
+	case len(o.Inconsistent) == 1 && o.Inconsistent[0].Object.Name == target && slices.Equal(o.Inconsistent[0].Errors, []string{mismatch}):
 		return []string{"a deep scrub finds different omaps for the object that was overwritten by a copy"}, nil
 	}
 	return nil, fmt.Errorf("the copies are neither equal nor differ in the omap of the target: %+v", o)
