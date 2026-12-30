@@ -1,0 +1,17 @@
+{
+  "title": "Listing of delete markers",
+  "timeout": "15m",
+  "defects": [
+    {
+      "refs": [{"tracker": 80916}],
+      "versions": {
+        "17.2.8": "before",
+        "18.2.8": "affected",
+        "19.2.8": "affected",
+        "19.2.9": "fixed",
+        "20.2.6": "affected",
+        "21.2.2": "affected"
+      }
+    }
+  ]
+}
