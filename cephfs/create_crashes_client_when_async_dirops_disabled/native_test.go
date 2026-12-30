@@ -31,9 +31,12 @@ func TestCreate(t *testing.T) {
 
 	// When the operator turns the asynchronous operations off, and the program creates more.
 	lab.Exec("ceph", "config", "set", "mds", "mds_allow_async_dirops", "false")
-	last, err := harness.Poll(lab.Ctx, time.Minute, 30*time.Second, time.Second, func(context.Context) (string, bool, error) {
-		value := lab.Exec("ceph", "tell", "mds."+lab.FS.FilesystemName+":0", "config", "get", "mds_allow_async_dirops")
-		return value, strings.Contains(value, `"false"`), nil
+	last, err := harness.Poll(lab.Ctx, time.Minute, 30*time.Second, time.Second, func(ctx context.Context) (string, bool, error) {
+		code, out, err := harness.ExecCombined(ctx, lab.Client, "ceph", "tell", "mds."+lab.FS.FilesystemName+":0", "config", "get", "mds_allow_async_dirops")
+		if err != nil {
+			return err.Error(), false, nil
+		}
+		return string(out), code == 0 && strings.Contains(string(out), `"false"`), nil
 	})
 	if err != nil {
 		t.Fatalf("condition not established: the MDS has %s: %v", last.Value, err)
@@ -85,7 +88,7 @@ func createFiles(t *testing.T, lab *harness.Lab, client testcontainers.Container
 	// A process that writes its crash report is still there for a moment.
 	log := lab.ExecIn(client, "sh", "-c", `[ "$0" = "" ] || sleep 10; cat /tmp/ceph-fuse.log`, o.Error)
 	o.Running = strings.TrimSpace(lab.ExecIn(client, "sh", "-c", `for p in /proc/[0-9]*; do [ "$(cat $p/comm 2>/dev/null)" = ceph-fuse ] && ! grep -q '^State:.Z' $p/status && echo running && break; done; true`)) == "running"
-	o.Aborted = strings.Contains(log, "Caught signal (Aborted)")
+	o.Aborted, o.Undecoded = strings.Contains(log, "Caught signal (Aborted)"), undecoded.MatchString(log)
 	t.Logf("%s: %+v", prefix, o)
 	if o.Error != "" {
 		t.Logf("%.3000s", log)

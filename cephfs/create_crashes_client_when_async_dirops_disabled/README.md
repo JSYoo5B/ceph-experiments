@@ -13,8 +13,8 @@ aborts and all programs on the mount fail.
 [v19.2.9](https://github.com/ceph/ceph/blob/v19.2.9/src/client/Client.cc) looks at the length of the reply too.
 
 Squid is corrected in 19.2.9. Reef 18.2.8, Tentacle up to 20.2.6 and Umbrella up to 21.2.2
-have no correction. Quincy has the same code in the client, but its MDS does not have the
-option.
+have no correction. Quincy, Reef up to 18.2.7 and Squid up to 19.2.2 have the same code in
+the client, but their MDS does not have the option, so nothing triggers it there.
 [experiment.json](experiment.json) lists the comparison set.
 
 ## Procedure
@@ -23,7 +23,9 @@ option.
 ./experiment run cephfs/create_crashes_client_when_async_dirops_disabled
 ```
 
-One cluster with one OSD and a filesystem, which a container mounts with `ceph-fuse`.
+One cluster with one OSD and a filesystem, which a container mounts with `ceph-fuse`. The
+host must have `/dev/fuse` and allow this container the capability `SYS_ADMIN` and
+`apparmor=unconfined`.
 
 1. As the control, a program creates 1000 files with the default value of the option.
 2. The test turns `mds_allow_async_dirops` off and requires that the MDS has the new
@@ -32,7 +34,8 @@ One cluster with one OSD and a filesystem, which a container mounts with `ceph-f
 
 ## Result
 
-- `REPRODUCED`: a create fails, and `ceph-fuse` has ended with an abort.
+- `REPRODUCED`: a create fails, and `ceph-fuse` has aborted after the exception
+  `malformed_input` of `openc_response_t::decode`.
 - `NOT_REPRODUCED`: all creates succeed, and `ceph-fuse` is still running.
 - Any other combination fails the run.
 
