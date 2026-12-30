@@ -1,0 +1,18 @@
+{
+  "title": "Destruction of an OSD during a config-key change",
+  "timeout": "15m",
+  "defects": [
+    {
+      "refs": [{"tracker": 59813}],
+      "versions": {
+        "17.2.8": "affected",
+        "18.2.4": "affected",
+        "18.2.5": "fixed",
+        "19.2.0": "fixed"
+      },
+      "unavailable": {
+        "before": "Quincy has the defect from 17.2.0 (src/mon/KVMonitor.cc), and ceph-testcontainers-go supports no older release."
+      }
+    }
+  ]
+}
