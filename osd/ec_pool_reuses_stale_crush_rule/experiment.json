@@ -1,0 +1,20 @@
+{
+  "title": "CRUSH rule of a deleted erasure coded pool",
+  "timeout": "15m",
+  "defects": [
+    {
+      "refs": [{"tracker": 62826}],
+      "versions": {
+        "17.2.8": "affected",
+        "18.2.8": "affected",
+        "19.2.9": "affected",
+        "20.2.2": "affected",
+        "20.2.3": "fixed",
+        "21.2.0": "fixed"
+      },
+      "unavailable": {
+        "before": "Quincy has the defect from 17.2.0 (src/mon/OSDMonitor.cc), and ceph-testcontainers-go supports no older release."
+      }
+    }
+  ]
+}
