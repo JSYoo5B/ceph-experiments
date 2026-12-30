@@ -29,11 +29,17 @@ func (r result) connected() bool { return r.ExitCode == 0 && r.HasStatus }
 // prints depends on what is in the memory behind its buffer.
 var missing = []string{"unable to get monitor info from DNS SRV", "cannot identify monitors to contact"}
 
+// unanswered is the message of a client whose DNS query failed. It ends with the messages
+// above too. A reply that is too long for the buffer does not count as a failure.
+const unanswered = "failed for service"
+
 // judge returns the symptom that the client ended because it found no monitor in
 // the DNS. Without it the client must print the status.
 func judge(r result) ([]string, error) {
 	found := slices.ContainsFunc(missing, func(message string) bool { return strings.Contains(r.Output, message) })
 	switch {
+	case strings.Contains(r.Output, unanswered):
+		return nil, fmt.Errorf("the DNS query of the client failed: %+v", r)
 	case r.ExitCode != 0 && !r.HasStatus && found:
 		return []string{"the client finds no monitor in a DNS reply of more than 512 bytes"}, nil
 	case !r.connected():

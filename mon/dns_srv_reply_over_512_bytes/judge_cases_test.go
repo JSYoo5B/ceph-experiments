@@ -10,6 +10,7 @@ func TestJudge(t *testing.T) {
 	}{
 		"it connects":              {result{HasStatus: true}, false, false},
 		"it finds no monitor":      {result{ExitCode: 1, Output: message}, true, false},
+		"the query fails":          {result{ExitCode: 1, Output: "failed for service _ceph-mon._tcp.test\n" + message}, false, true},
 		"it times out":             {result{ExitCode: 1, Output: "timed out"}, false, true},
 		"it connects and fails":    {result{ExitCode: 1, Output: message, HasStatus: true}, false, true},
 		"it succeeds with nothing": {result{}, false, true},
