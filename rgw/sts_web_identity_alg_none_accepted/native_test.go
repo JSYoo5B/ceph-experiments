@@ -64,7 +64,8 @@ func createOwner(t *testing.T, lab *harness.Lab) harness.S3Client {
 	if err != nil {
 		t.Fatal(err)
 	}
-	harness.RGWAdmin(t, lab.Ctx, lab.Gateway, "caps", "add", "--uid", "tc-owner", "--caps", "oidc-provider=*")
+	// Squid before 19.2.3 asks for the capability of the roles to register a provider.
+	harness.RGWAdmin(t, lab.Ctx, lab.Gateway, "caps", "add", "--uid", "tc-owner", "--caps", "oidc-provider=*;roles=*")
 	client := lab.S3
 	if client.AccessKey, client.SecretKey, err = user.CreationKey().Credentials(); err != nil {
 		t.Fatal(err)
