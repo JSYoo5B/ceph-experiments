@@ -17,8 +17,9 @@ reads it without a look at its size.
 [v21.2.1](https://github.com/ceph/ceph/blob/v21.2.1/src/rgw/driver/rados/rgw_sync.cc) skips the
 shards without an entry.
 
-Umbrella is corrected in 21.2.1. The older series have no correction up to Quincy 17.2.8,
-Reef 18.2.8, Squid 19.2.9 and Tentacle 20.2.6.
+Umbrella is corrected in 21.2.1. Tentacle has no correction up to 20.2.6. Quincy, Reef and
+Squid have the same read, but the experiment cannot make the empty list there: the commit
+of the failback fails with `ENOENT`, because the first zone has no sync state.
 [experiment.json](experiment.json) lists the comparison set.
 
 ## Procedure
@@ -36,7 +37,7 @@ Two clusters with one OSD, one gateway and one zone each. The zone `first` is th
 3. The gateway of `first` stops, and `second` becomes the master. 20.2.6 asks for
    `--yes-i-really-mean-it`, although `second` has synced, so the test uses the option on
    all versions. The list in this period is empty on 20.2.6 and 21.2.0, and has the state
-   of `second` on the others. The test prints it. A user is created in `second`.
+   of `second` on 21.2.1. The test prints it. A user is created in `second`.
 4. The trigger is the failback. `first` pulls the period and becomes the master again with
    `--yes-i-really-mean-it`, because it has not synced. The list in this period must be
    empty. Then its gateway starts, and a last user is created in `first`.
