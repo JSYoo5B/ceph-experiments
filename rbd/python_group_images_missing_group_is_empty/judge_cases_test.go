@@ -11,7 +11,8 @@ func TestJudge(t *testing.T) {
 		"an error":       {observation{"missing", 0}, false, false},
 		"rbd fails too":  {observation{"missing", 2}, false, true},
 		"only rbd fails": {observation{"0 images", 2}, false, true},
-		"another error":  {observation{"missing", 1}, false, true},
+		"an image":       {observation{"1 images", 0}, false, true},
+		"no answer":      {observation{"", 0}, false, true},
 	} {
 		symptoms, err := judge(c.observation)
 		if (len(symptoms) > 0) != c.symptom || (err != nil) != c.failure {

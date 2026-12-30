@@ -6,9 +6,13 @@ librbd returns the images of an image group. If the group does not exist, the af
 versions ignore the error of the inner call and return an empty list (Ceph Tracker 78108).
 A program cannot tell an empty group from a wrong name.
 
-`Group<I>::image_list` in
+Two places hide the error. `Group<I>::image_list` in
 [v20.2.6 Group.cc](https://github.com/ceph/ceph/blob/v20.2.6/src/librbd/api/Group.cc) drops the result of `group_image_list`.
-[v21.2.0](https://github.com/ceph/ceph/blob/v21.2.0/src/librbd/api/Group.cc) returns the error.
+The C function `rbd_group_image_list`, which the Python binding calls, turns the error for
+a missing group into an empty list in
+[v20.2.6 librbd.cc](https://github.com/ceph/ceph/blob/v20.2.6/src/librbd/librbd.cc).
+21.2.0 corrects both: [Group.cc](https://github.com/ceph/ceph/blob/v21.2.0/src/librbd/api/Group.cc) returns the error, and
+[librbd.cc](https://github.com/ceph/ceph/blob/v21.2.0/src/librbd/librbd.cc) passes it on.
 
 Umbrella has the correction from 21.2.0. The older series have none up to Quincy 17.2.8,
 Reef 18.2.8, Squid 19.2.9 and Tentacle 20.2.6.
@@ -23,7 +27,8 @@ Reef 18.2.8, Squid 19.2.9 and Tentacle 20.2.6.
 One cluster with one OSD and a pool.
 
 1. As the control, the test lists the images of an existing group without images with the
-   Python binding and with `rbd group image list`. Both must succeed without images.
+   Python binding and with `rbd group image list`. Both must succeed, and
+   neither may name an image.
 2. The trigger is the same with the name of a missing group.
 
 ## Result
