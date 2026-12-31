@@ -1,0 +1,20 @@
+{
+  "title": "Fast diff of an image that shrank and grew again",
+  "timeout": "15m",
+  "defects": [
+    {
+      "refs": [{"tracker": 84719}],
+      "versions": {
+        "17.2.8": "affected",
+        "18.2.8": "affected",
+        "19.2.9": "affected",
+        "20.2.6": "affected",
+        "21.2.2": "affected"
+      },
+      "unavailable": {
+        "before": "Quincy has the defect from 17.2.0 (DiffRequest::process_object_map in src/librbd/object_map/DiffRequest.cc), and ceph-testcontainers-go supports no older release.",
+        "fixed": "No release has a correction."
+      }
+    }
+  ]
+}
