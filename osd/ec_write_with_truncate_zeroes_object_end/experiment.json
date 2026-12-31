@@ -1,0 +1,20 @@
+{
+  "title": "Write and truncate in one operation on an erasure coded pool",
+  "timeout": "15m",
+  "defects": [
+    {
+      "refs": [{"tracker": 82864}],
+      "versions": {
+        "17.2.8": "affected",
+        "18.2.8": "affected",
+        "19.2.8": "affected",
+        "19.2.9": "fixed",
+        "20.2.6": "affected",
+        "21.2.2": "affected"
+      },
+      "unavailable": {
+        "before": "All releases with overwrites on erasure coded pools have the defect, and ceph-testcontainers-go supports none without them."
+      }
+    }
+  ]
+}
