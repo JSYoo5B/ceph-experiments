@@ -1,0 +1,17 @@
+{
+  "title": "Manager command for a named standby",
+  "timeout": "15m",
+  "defects": [
+    {
+      "refs": [{"tracker": 83015}],
+      "versions": {
+        "20.2.6": "before",
+        "21.2.0": "affected",
+        "21.2.2": "affected"
+      },
+      "unavailable": {
+        "fixed": "No release has a correction."
+      }
+    }
+  ]
+}
