@@ -17,7 +17,10 @@ filesystem, root, directory, older, newer = sys.argv[1:]
 def names_with_positions():
     entries = []
     handle = fs.opendir(f"{root}/.snap/{newer}/{directory}")
-    while (item := fs.readdir(handle)) is not None:
+    while True:
+        item = fs.readdir(handle)
+        if item is None:
+            break
         if item.d_name not in (b".", b".."):
             entries.append({"name": item.d_name.decode(), "next": item.d_off})
     fs.closedir(handle)
@@ -27,7 +30,10 @@ def names_with_positions():
 def differences():
     entries = []
     handle = fs.opensnapdiff(root.encode(), directory.encode(), older.encode(), newer.encode())
-    while (item := handle.readdir()) is not None:
+    while True:
+        item = handle.readdir()
+        if item is None:
+            break
         if item.d_name not in (b".", b".."):
             entries.append({"name": item.d_name.decode(), "snap": item.d_snapid})
     handle.close()

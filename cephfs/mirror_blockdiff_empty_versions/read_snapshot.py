@@ -18,7 +18,10 @@ root = f"{directory}/.snap/{snapshot}"
 def read(path):
     digest, size = hashlib.sha256(), 0
     fd = fs.open(path, os.O_RDONLY)
-    while data := fs.read(fd, size, 1 << 20):
+    while True:
+        data = fs.read(fd, size, 1 << 20)
+        if not data:
+            break
         digest.update(data)
         size += len(data)
     fs.close(fd)

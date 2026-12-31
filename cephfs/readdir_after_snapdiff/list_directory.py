@@ -14,7 +14,10 @@ fs.conf_set("client_mount_timeout", "30")
 fs.mount(filesystem_name=filesystem.encode())
 entries = []
 handle = fs.opendir(directory)
-while (item := fs.readdir(handle)) is not None:
+while True:
+    item = fs.readdir(handle)
+    if item is None:
+        break
     if item.d_name not in (b".", b".."):
         entries.append({"name": item.d_name.decode(), "next": item.d_off})
 fs.closedir(handle)

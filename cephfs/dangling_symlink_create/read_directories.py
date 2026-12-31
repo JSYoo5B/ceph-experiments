@@ -26,7 +26,10 @@ def entry(path):
 def names(path):
     found = []
     with fs.opendir(path) as listing:
-        while item := listing.readdir():
+        while True:
+            item = listing.readdir()
+            if not item:
+                break
             if item.d_name not in (b".", b".."):
                 found.append(item.d_name.decode())
     return found

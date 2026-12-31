@@ -14,8 +14,8 @@ replace `observe` and keep the directory, so that its name and records stay.
 ## Adding an experiment
 
 Add `<service>/<case>/`, where the service is `cephfs`, `mgr`, `mon`, `osd`,
-`rbd` or `rgw`, with a test, its fixture in `setup.yaml`, `experiment.json`, a
-manual. The recorded results come after the merge.
+`rbd` or `rgw`, with a test, its fixture in `setup.yaml`, `experiment.json` and
+a manual. The recorded results come after the merge.
 
 ### The test
 
@@ -88,7 +88,9 @@ func testUpload(t *testing.T, c uploadCase) {
 - **Table**: only if the experiment compares a normal request with one that
   triggers the defect on the same version. It is a `map[string]struct` in a
   function that does nothing else, and the test takes the case as its argument.
-  A single sequence has no table. A control reports no result.
+  A single sequence has no table. A control reports no result. If several cases
+  can show the defect, all of them must give the same result: the runner fails a
+  run with both and does not record it.
 - **Cluster**: each case starts its own. Cases may share one to save time if
   none can change the result of another, such as with a directory or a bucket
   each. A comment says why. A case that stops a daemon or changes the options of
@@ -126,6 +128,8 @@ what they cannot, such as a call of a library or several clients in one process.
   and the program has the same numbers.
 - The program takes the values of the case as arguments and prints what it
   observed. Go compares it.
+- It runs with the Python of the images. Quincy before 17.2.8 and Reef before
+  18.2.4 have Python 3.6, which does not know `:=` or `capture_output`.
 - The name says what the program does, such as
   `send_group_snapshot_record.py`, not `probe.py`.
 

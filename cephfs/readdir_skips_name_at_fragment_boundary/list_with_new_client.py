@@ -14,7 +14,10 @@ filesystem, *directories = sys.argv[1:]
 def names(path):
     found = []
     with fs.opendir(path) as listing:
-        while entry := listing.readdir():
+        while True:
+            entry = listing.readdir()
+            if not entry:
+                break
             if entry.d_name not in (b".", b".."):
                 found.append(entry.d_name.decode())
     return found
