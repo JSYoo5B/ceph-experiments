@@ -119,7 +119,7 @@ func (u *S3Upload) Complete(t *testing.T, headers http.Header) {
 	t.Helper()
 	done := S3Do(t, u.ctx, u.client, "s3", http.MethodPost, u.URL, u.Completion(), headers)
 	S3Require(t, done, http.StatusOK)
-	if result, err := S3ClassifyResultBody(done.Body, "CompleteMultipartUploadResult"); err != nil || result.Error {
+	if result, err := s3ClassifyResultBody(done.Body, "CompleteMultipartUploadResult"); err != nil || result.Error {
 		t.Fatalf("complete %s: %+v %v", u.Path, result, err)
 	}
 }
