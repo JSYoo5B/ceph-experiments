@@ -10,7 +10,7 @@ import (
 )
 
 // testHistory has rbd/a with other code in "old" and with another manual in
-// "manual". rgw/b came with HEAD.
+// "manual", where it listed only 19.2.0. rgw/b came with HEAD.
 func testHistory() *history {
 	h := gitHistory()
 	h.tree = func(commit string) (string, error) {
@@ -23,6 +23,12 @@ func testHistory() *history {
 			return "", errors.New("no such commit")
 		}
 		return tree, nil
+	}
+	h.file = func(commit, name string) (string, error) {
+		if commit != "manual" || name != "rbd/a/experiment.json" {
+			return "", errors.New("no such file")
+		}
+		return `{"defects": [{"versions": {"19.2.0": "affected"}}]}`, nil
 	}
 	return h
 }
@@ -47,9 +53,9 @@ func TestDue(t *testing.T) {
 	}{
 		"everything":             {"", false, []string{"rbd/a 19.2.0", "rbd/a 19.2.1", "rgw/b 20.2.0"}},
 		"since other code":       {"old", false, []string{"rbd/a 19.2.0", "rbd/a 19.2.1", "rgw/b 20.2.0"}},
-		"since another manual":   {"manual", false, []string{"rgw/b 20.2.0"}},
+		"since another manual":   {"manual", false, []string{"rbd/a 19.2.1", "rgw/b 20.2.0"}},
 		"pending":                {"", true, []string{"rbd/a 19.2.1", "rgw/b 20.2.0"}},
-		"pending since a commit": {"manual", true, []string{"rgw/b 20.2.0"}},
+		"pending since a commit": {"manual", true, []string{"rbd/a 19.2.1", "rgw/b 20.2.0"}},
 	} {
 		left, err := due(slices.Clone(jobs), root, testHistory(), tc.since, tc.pending)
 		if err != nil {

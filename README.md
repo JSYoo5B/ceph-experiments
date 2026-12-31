@@ -86,7 +86,8 @@ runner, the manifests and the helpers, and skips the native tests.
 
 The `Experiment` workflow gives each experiment its own runner, so that all of
 them finish in the time of the slowest. After a push to `main` it runs the
-experiments whose code the push changed. It adds their records to
+experiments whose code the push changed, and the versions that it added to an
+`experiment.json`. It adds their records to
 `results.jsonl`, updates [INDEX.md](INDEX.md) and commits both to `main`. That
 commit starts no further run.
 

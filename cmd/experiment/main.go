@@ -45,7 +45,8 @@ them, unless -status is given. An observation is compared with the last record
 of the same version or, without one, of the closest earlier version. A
 difference does not fail the run. -image runs any image in place of the
 versions, without judging it.
-  -since COMMIT   only experiments whose code differs from the one at COMMIT
+  -since COMMIT   only experiments whose code differs from the one at COMMIT, and
+                  versions that experiment.json did not list there
   -pending        only versions without a record of the present code
   -only NAMES     only these of the selected experiments, separated by commas
   -n              print the experiments and images without running them
@@ -288,17 +289,23 @@ func plan(cases []experiment.Case, filter experiment.Filter, image string) []job
 	return jobs
 }
 
-// due returns the jobs whose experiment has changed since the commit, unless
-// that is empty, and with pending only those without a record of the present
-// code.
+// due returns the jobs whose code has changed since the commit or whose version
+// was not listed there, unless the commit is empty, and with pending only those
+// without a record of the present code.
 func due(jobs []job, root string, h *history, since string, pending bool) ([]job, error) {
 	var left []job
 	for _, j := range jobs {
 		if since != "" {
-			if changed, err := h.changed(since, j.ID); err != nil {
+			changed, err := h.changed(since, j.ID)
+			if err != nil {
 				return nil, err
-			} else if !changed {
-				continue
+			}
+			if !changed {
+				if listed, err := h.listed(since, j.ID, j.version); err != nil {
+					return nil, err
+				} else if listed {
+					continue
+				}
 			}
 		}
 		if pending {
@@ -359,13 +366,17 @@ func goTest(j job) (string, error) {
 	return log.String(), err
 }
 
-// passed reports whether every condition of the run held.
+// passed reports whether every condition of the run held and its results can be
+// read. Cases that contradict each other leave no result.
 func passed(log string, testErr error) bool {
-	return testErr == nil && !strings.Contains(log, "--- SKIP:")
+	_, findingsErr := experiment.ParseFindings(log)
+	_, observationsErr := experiment.ParseObservations(log)
+	return testErr == nil && !strings.Contains(log, "--- SKIP:") && findingsErr == nil && observationsErr == nil
 }
 
-// judge returns what one run printed and why it is not the required outcome. A failed or skipped test never counts, whatever it printed: its
-// conditions did not all hold.
+// judge returns what one run printed and why it is not the required outcome. A
+// failed or skipped test never counts, whatever it printed: its conditions did
+// not all hold.
 func judge(j job, log string, testErr error) ([]experiment.Finding, []experiment.Observation, []string) {
 	var reasons []string
 	if testErr != nil {

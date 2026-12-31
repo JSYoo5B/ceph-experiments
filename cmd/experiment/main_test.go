@@ -45,6 +45,30 @@ func TestJudge(t *testing.T) {
 	}
 }
 
+// A run is only recorded if it passed. Two cases of one defect that contradict
+// each other give no result, although the test passed.
+func TestPassed(t *testing.T) {
+	const (
+		reproduced = `EXPERIMENT_RESULT {"result":"REPRODUCED","image":"i","symptoms":["s"]}` + "\n"
+		not        = `EXPERIMENT_RESULT {"result":"NOT_REPRODUCED","image":"i"}` + "\n"
+	)
+	for name, tc := range map[string]struct {
+		log  string
+		err  error
+		want bool
+	}{
+		"equal results":         {reproduced + reproduced, nil, true},
+		"contradicting results": {reproduced + not, nil, false},
+		"broken observation":    {"EXPERIMENT_OBSERVATION {\n", nil, false},
+		"failed":                {reproduced, errors.New("exit status 1"), false},
+		"skipped":               {"--- SKIP: TestX (0.00s)\n", nil, false},
+	} {
+		if got := passed(tc.log, tc.err); got != tc.want {
+			t.Errorf("%s: %t", name, got)
+		}
+	}
+}
+
 func TestPlan(t *testing.T) {
 	for name, tc := range map[string]struct {
 		filter experiment.Filter
