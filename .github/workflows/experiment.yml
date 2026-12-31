@@ -4,7 +4,8 @@ name: Experiment
 # it adds to an experiment.json, except versions that already have a record of
 # this code. A run commits its records to its branch, so a merge brings them to
 # main. Only main also gets INDEX.md, which would conflict between branches. The
-# push of that commit starts no workflow because it uses GITHUB_TOKEN.
+# commit does not start this workflow again, because the push uses GITHUB_TOKEN.
+# In a pull request, Check waits for an approval on it.
 on:
   push:
     branches: [main]

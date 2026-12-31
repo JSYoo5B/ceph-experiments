@@ -37,8 +37,8 @@ NAME is an experiment as <service>/<case>. The filters narrow the selection:
 
 list prints the known versions of each defect and observation, or with -q only
 the names of the experiments. With -version it also prints where experiment.json
-does not list the version: the recorded results or, without any, the closest
-listed versions of the same release series. These are hints and not a status.
+does not list the version: its recorded results or, without any, the closest
+listed or recorded versions of the same release series. These are hints and not a status.
 -status then selects by the closest versions, and -q leaves them out.
 
 run needs a filter, a name, -since or -pending. It runs each selected

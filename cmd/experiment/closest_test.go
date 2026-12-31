@@ -40,7 +40,7 @@ rbd/boundary          1        affected 19.2.3, fixed 19.2.9
 rbd/fixed             1        fixed 19.2.3, nothing later
 rgw/observed          -        nothing earlier, 19.2.8
 
-Not run on any 19.x version: 1
+No result on any 19.x version: 1
 `},
 		// The result of a run without a status is worth a look for any status.
 		"affected": {experiment.Filter{Version: "19.2.7", Status: affected}, `DEFECT      TRACKER  VERSIONS
@@ -51,12 +51,16 @@ rbd/recorded          1        recorded REPRODUCED
 rbd/between           1        affected 19.2.3, affected 19.2.9
 rbd/boundary          1        affected 19.2.3, fixed 19.2.9
 
-Not run on any 19.x version: 1
+No result on any 19.x version: 1
 `},
 		"nothing listed": {experiment.Filter{Version: "19.2.7", Names: []string{"rbd/between"}}, `NO STATUS FOR 19.2.7  TRACKER  CLOSEST
 rbd/between           1        affected 19.2.3, affected 19.2.9
 `},
-		"other series only": {experiment.Filter{Version: "19.2.7", Names: []string{"rbd/other"}}, "Not run on any 19.x version: 1\n"},
+		// A result of a version that is not listed counts for its neighbours, too.
+		"next to a recorded version": {experiment.Filter{Version: "19.2.8", Status: affected, Names: []string{"rbd/recorded", "rbd/fixed"}}, `NO STATUS FOR 19.2.8  TRACKER  CLOSEST
+rbd/recorded          1        recorded REPRODUCED 19.2.7, nothing later
+`},
+		"other series only": {experiment.Filter{Version: "19.2.7", Names: []string{"rbd/other"}}, "No result on any 19.x version: 1\n"},
 	} {
 		var out bytes.Buffer
 		if err := list(&out, root, cases, tc.filter, false); err != nil {

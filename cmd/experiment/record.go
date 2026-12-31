@@ -141,6 +141,9 @@ func report(w io.Writer, root string, cases []experiment.Case, filter experiment
 	return err
 }
 
+// unknown is the status of a version that a defect does not list.
+const unknown experiment.Status = "unknown"
+
 // unlisted returns rows for recorded versions that the manifest does not list for
 // a selected defect or observation.
 func unlisted(c experiment.Case, filter experiment.Filter, records []experiment.Record) []experiment.Row {
@@ -167,7 +170,7 @@ func unlisted(c experiment.Case, filter experiment.Filter, records []experiment.
 			row := known[defect]
 			row.Version = record.Version
 			if row.Kind == experiment.KindDefect {
-				row.Status = "unknown"
+				row.Status = unknown
 			}
 			if _, runs, _ := summarize(row, records); runs > 0 {
 				rows = append(rows, row)

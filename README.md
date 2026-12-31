@@ -51,8 +51,8 @@ number, identifies it.
 
 A version that is not listed in `experiment.json` has no known status. It is
 unknown, not unaffected. For such a version `list -version` shows the results
-that were recorded for it or, without any, the closest listed versions of the
-same release series:
+that were recorded for it or, without any, the closest listed or recorded
+versions of the same release series:
 
 ```text
 NO STATUS FOR 19.2.7             TRACKER                  CLOSEST
@@ -109,7 +109,9 @@ and commits both to `main`. That commit starts no further run.
 
 The same workflow takes the arguments of `run`. On another branch it commits
 only `results.jsonl`, to that branch. The merge brings the records to `main`,
-which then does not run these versions again:
+which then does not run these versions again. If the branch has an open pull
+request, somebody has to approve the `Check` run of that commit, because a bot
+pushed it:
 
 ```sh
 gh workflow run Experiment -f args=-pending
