@@ -1,0 +1,19 @@
+{
+  "title": "Start of an MDS rank when the object of a directory with open files is missing",
+  "timeout": "20m",
+  "defects": [
+    {
+      "refs": [{"tracker": 79454}],
+      "versions": {
+        "17.2.8": "before",
+        "18.2.0": "affected",
+        "18.2.8": "affected",
+        "19.2.8": "affected",
+        "19.2.9": "fixed",
+        "20.2.6": "affected",
+        "21.2.0": "affected",
+        "21.2.1": "fixed"
+      }
+    }
+  ]
+}
