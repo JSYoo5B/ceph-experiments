@@ -13,9 +13,11 @@ func TestUserModePipeOnHostNetwork(t *testing.T)   { testUserModePipe(t, "host")
 
 // testUserModePipe replicates an object that the user of the pipe may not read.
 func testUserModePipe(t *testing.T, network string) {
-	// Given a bucket of user A at the source, a bucket of user B at the destination, and
-	// a pipe between them that acts as B. A has two objects, and B may read only one.
+	// Given a realm that permits replication, a bucket of user A at the source, a bucket of
+	// user B at the destination, and a pipe between them that acts as B. A has two objects,
+	// and B may read only one.
 	lab := harness.Start(t, harness.OnNetwork(network))
+	allowSync(lab)
 	a, b := createUser(lab, "user-a"), createUser(lab, "user-b")
 	createBucket(lab, a, input)
 	createBucket(lab, b, output)

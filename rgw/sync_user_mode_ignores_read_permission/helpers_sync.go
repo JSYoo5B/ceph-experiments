@@ -13,12 +13,10 @@ type syncPipe struct {
 	id    string
 }
 
-// createPipeActingAs lets the realm replicate from the source to the destination, creates a
-// pipe from the input bucket to the output bucket that acts as the user, and waits until the
-// destination has this policy.
+// createPipeActingAs creates a pipe from the input bucket to the output bucket that acts as
+// the user, and waits until the destination has this policy.
 func createPipeActingAs(lab *harness.Lab, u user) syncPipe {
 	lab.T.Helper()
-	allowSync(lab)
 	group, err := lab.Realm.CreateSyncGroup(lab.Ctx, multisite.SyncPolicyScope{Bucket: input}, multisite.SyncGroupConfig{ID: "user-mode", Status: multisite.SyncEnabled})
 	if err != nil {
 		lab.T.Fatal(err)
@@ -39,7 +37,8 @@ func createPipeActingAs(lab *harness.Lab, u user) syncPipe {
 }
 
 // allowSync permits the replication from the source to the destination for the whole realm.
-// Only a pipe of a bucket enables it.
+// Only a pipe of a bucket enables it. This restarts both gateways, so S3 clients have to be
+// made afterwards.
 func allowSync(lab *harness.Lab) {
 	lab.T.Helper()
 	// The gateways have created pools of their own.
