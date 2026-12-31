@@ -1,0 +1,19 @@
+{
+  "title": "DeleteObjects with a version and one that does not exist",
+  "timeout": "15m",
+  "defects": [
+    {
+      "refs": [{"tracker": 80886}, {"tracker": 72375, "relation": "introduced-by"}],
+      "versions": {
+        "19.2.3": "before",
+        "19.2.4": "affected",
+        "19.2.9": "affected",
+        "20.2.0": "before",
+        "20.2.1": "affected",
+        "20.2.6": "affected",
+        "21.2.0": "affected",
+        "21.2.1": "fixed"
+      }
+    }
+  ]
+}
