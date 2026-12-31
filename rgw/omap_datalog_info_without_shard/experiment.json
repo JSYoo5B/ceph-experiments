@@ -1,0 +1,16 @@
+{
+  "title": "Status of a data log of type omap that has no entries",
+  "timeout": "15m",
+  "defects": [
+    {
+      "refs": [{"tracker": 83065}],
+      "versions": {
+        "19.2.9": "before",
+        "20.2.0": "affected",
+        "20.2.6": "affected",
+        "21.2.0": "fixed",
+        "21.2.2": "fixed"
+      }
+    }
+  ]
+}

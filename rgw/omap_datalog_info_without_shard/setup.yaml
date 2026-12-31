@@ -1,0 +1,4 @@
+timeout: 10m
+# The test needs no gateway. radosgw-admin creates the default zone.
+cluster:
+  osds: 1
