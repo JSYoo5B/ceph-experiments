@@ -36,7 +36,10 @@ NAME is an experiment as <service>/<case>. The filters narrow the selection:
   -status before|affected|fixed            what the version is to a defect
 
 list prints the known versions of each defect and observation, or with -q only
-the names of the experiments.
+the names of the experiments. With -version it also prints where experiment.json
+does not list the version: the recorded results or, without any, the closest
+listed versions of the same release series. These are hints and not a status.
+-status then selects by the closest versions, and -q leaves them out.
 
 run needs a filter, a name, -since or -pending. It runs each selected
 experiment on its selected versions. With -version it also runs experiments
@@ -120,7 +123,7 @@ func execute(args []string) error {
 	}
 	switch args[0] {
 	case "list":
-		return list(os.Stdout, cases, filter, quiet)
+		return list(os.Stdout, ".", cases, filter, quiet)
 	case "report":
 		return report(os.Stdout, ".", cases, filter)
 	case "import":
@@ -172,8 +175,9 @@ func execute(args []string) error {
 }
 
 // list prints one line for each defect with the selected versions by status,
-// and then one for each observation with its selected versions.
-func list(w io.Writer, cases []experiment.Case, filter experiment.Filter, quiet bool) error {
+// and then one for each observation with its selected versions. For a selected
+// version it adds what is known where experiment.json does not list it.
+func list(w io.Writer, root string, cases []experiment.Case, filter experiment.Filter, quiet bool) error {
 	if quiet {
 		found := false
 		for _, c := range cases {
@@ -198,20 +202,28 @@ func list(w io.Writer, cases []experiment.Case, filter experiment.Filter, quiet 
 			last = c.Kind()
 			fmt.Fprintf(table, "%s\tTRACKER\tVERSIONS\n", strings.ToUpper(string(last)))
 		}
-		for len(rows) > 0 {
-			first := rows[0]
-			n := slices.IndexFunc(rows, func(r experiment.Row) bool { return r.Defect != first.Defect })
-			if n < 0 {
-				n = len(rows)
-			}
-			fmt.Fprintf(table, "%s\t%s\t%s\n", first.Name(), trackers(first.Refs), versions(rows[:n]))
-			rows = rows[n:]
+		for _, rows := range byDefect(rows) {
+			fmt.Fprintf(table, "%s\t%s\t%s\n", rows[0].Name(), trackers(rows[0].Refs), versions(rows))
 		}
 	}
-	if last == "" {
+	if last != "" && filter.Version != "" {
+		fmt.Fprintln(table)
+	}
+	if err := table.Flush(); err != nil {
+		return err
+	}
+	found := last != ""
+	if filter.Version != "" {
+		more, err := listClosest(w, root, cases, filter)
+		if err != nil {
+			return err
+		}
+		found = found || more
+	}
+	if !found {
 		return errors.New("nothing matches")
 	}
-	return table.Flush()
+	return nil
 }
 
 // byKind returns the experiments that decide defects before the observations.

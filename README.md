@@ -35,8 +35,8 @@ Clusters, gateways and clients come from
 ## Finding an experiment
 
 [INDEX.md](INDEX.md) has every experiment with its Ceph tracker numbers, the
-versions with and without the defect and how much of it has data. `list`
-selects by any of them:
+versions with and without the defect and how many of them gave the expected
+result. `list` selects by any of them:
 
 ```sh
 ./experiment list -tracker 75480
@@ -47,8 +47,24 @@ selects by any of them:
 
 One defect can have several tracker numbers, such as one for each backport, and
 one number can cover several defects. The name of an experiment, not the
-number, identifies it. A version that is not listed was not run. It is
-unknown, not unaffected.
+number, identifies it.
+
+A version that is not listed in `experiment.json` has no known status. It is
+unknown, not unaffected. For such a version `list -version` shows the results
+that were recorded for it or, without any, the closest listed versions of the
+same release series:
+
+```text
+NO STATUS FOR 19.2.7             TRACKER                  CLOSEST
+rbd/trash_purge_timezone         80938                    affected 19.2.5, affected 19.2.8
+rgw/lifecycle_expiration_header  77564,78565,78567,78566  affected 19.2.5, nothing later
+```
+
+This is a hint. To know, run the experiment on the version:
+
+```sh
+./experiment run -version 19.2.7 rbd/trash_purge_timezone
+```
 
 ## Running an experiment
 

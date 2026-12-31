@@ -13,11 +13,12 @@ const indexHead = `# Experiments
 
 The Experiment workflow writes this file. Do not edit it. Search it for a
 tracker number, a Ceph version or a word of the subject. A version that is not
-listed was not run. It is unknown, not unaffected.
+listed has no known status. It is unknown, not unaffected. For such a version
+"./experiment list -version VERSION" shows the closest listed ones.
 
-"Data" says for how many of the listed versions results.jsonl has a result of
-the present code. It names the versions whose last result is not the expected
-one.`
+"Data" says how many of the listed versions gave the expected result in
+results.jsonl, and names the others. "By earlier code" counts the versions that
+have not run again since the code of the experiment changed.`
 
 // index prints INDEX.md: a row for each defect and observation, by kind and
 // service.
@@ -62,30 +63,65 @@ func index(w io.Writer, root string, cases []experiment.Case, h *history) error 
 	return err
 }
 
-// recorded says how much of the experiment has results of its present code.
+// recorded says which of the listed versions have results and whether these are
+// the expected ones. A result of the present code counts before one of earlier
+// code. It also names recorded versions that are not listed.
 func recorded(c experiment.Case, records []experiment.Record, h *history) string {
-	var versions, unexpected []string
+	var versions, missing, unexpected, unlisted []string
 	for _, r := range c.Rows(experiment.Filter{}) {
 		versions = append(versions, r.Version)
 	}
 	slices.SortFunc(versions, experiment.CompareVersions)
 	versions = slices.Compact(versions)
-	have := 0
+	good, earlier := 0, 0
 	for _, version := range versions {
 		r := h.current(records, c.ID, version)
 		if r == nil {
-			continue
+			if r = lastOf(records, version); r == nil {
+				missing = append(missing, version)
+				continue
+			}
+			earlier++
 		}
-		have++
 		if len(c.Check(version, r.Findings)) > 0 {
 			unexpected = append(unexpected, version)
+		} else {
+			good++
 		}
 	}
-	data := fmt.Sprintf("%d of %d", have, len(versions))
-	if len(unexpected) > 0 {
-		data += ", unexpected on " + strings.Join(unexpected, " ")
+	for _, r := range records {
+		if r.Version != "" && !slices.Contains(versions, r.Version) {
+			unlisted = append(unlisted, r.Version)
+		}
+	}
+	slices.SortFunc(unlisted, experiment.CompareVersions)
+	// An observation has no expected result.
+	data := fmt.Sprintf("%d of %d", good, len(versions))
+	if c.Kind() == experiment.KindDefect {
+		data += " as expected"
+	}
+	for _, more := range []struct {
+		text     string
+		versions []string
+	}{{"unexpected on", unexpected}, {"no data for", missing}, {"no status for", slices.Compact(unlisted)}} {
+		if len(more.versions) > 0 {
+			data += ", " + more.text + " " + strings.Join(more.versions, " ")
+		}
+	}
+	if earlier > 0 {
+		data += fmt.Sprintf(", %d by earlier code", earlier)
 	}
 	return data
+}
+
+// lastOf returns the last of the records of the version.
+func lastOf(records []experiment.Record, version string) *experiment.Record {
+	for i, r := range slices.Backward(records) {
+		if r.Version == version {
+			return &records[i]
+		}
+	}
+	return nil
 }
 
 // numbers lists each tracker number once.
