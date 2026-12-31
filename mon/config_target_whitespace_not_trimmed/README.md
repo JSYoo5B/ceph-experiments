@@ -21,15 +21,19 @@ Tentacle is corrected in 20.2.3, and Umbrella has the correction from 21.2.0. Qu
 ./experiment run mon/config_target_whitespace_not_trimmed
 ```
 
-One cluster with one monitor and one OSD.
+Each case has a cluster of its own with one monitor and one OSD, because an option that is
+not removed would stay for the other case. At first the OSD has the default of `debug_ms`,
+and `ceph config dump` does not have the option.
 
-1. As the control, `debug_ms` for `osd.0` must reach the OSD. After its removal the OSD
-   must have the default again, and the option must be gone from `ceph config dump`.
-2. The trigger is the same option for the name with two spaces behind it. The test sets a
-   second option for the right name and waits until the OSD has it. By then the OSD has
-   the configuration after the trigger too.
+1. The test sets `debug_ms`. The control uses the name `osd.0`, and the trigger the same
+   name with two spaces behind it.
+2. The test sets a second option for the right name and waits until the OSD has it. By
+   then the OSD has the configuration after step 1 too.
 3. The test reads `debug_ms` from the OSD, removes the option for `osd.0` and reads the
    database before and after the removal.
+
+In the control the OSD must have the new value, and the default again after the removal.
+The option must be stored for `osd.0` and be gone after the removal.
 
 ## Result
 

@@ -23,23 +23,25 @@ Umbrella 21.2.2 have the defect.
 ./experiment run mgr/dot_subvolume_name_marks_parent_directory
 ```
 
-One cluster with one OSD and one filesystem. Three groups have one subvolume each.
+Each case has a cluster of its own with one OSD and one filesystem, because the name `..`
+changes the directory of all groups. One group has one subvolume. The MDS must take neither
+the directory of the group nor the one of all groups for a subvolume.
 
-1. As controls, a command for an unknown name must fail with `ENOENT`, and the directories
-   must not be subvolumes for the MDS after it.
+1. The control is `ceph fs subvolume info` with an unknown name. It must fail with
+   `ENOENT`, and both directories must still not be subvolumes after it.
 2. The triggers are `ceph fs subvolume info` with the name `.`,
    `ceph fs subvolume metadata set` with an empty name, and `ceph fs subvolume info` with
-   the name `..`. Each uses a group of its own.
-3. After each command the test asks the MDS about the directory to which the name leads,
-   and creates another subvolume in the group.
+   the name `..`.
+3. After the command the test asks the MDS about the directory to which the name leads,
+   and creates another subvolume in the group. In the control this must work.
 
 ## Result
 
-- `REPRODUCED`: after each command the directory is a subvolume, and the create fails with
+- `REPRODUCED`: after each trigger the directory is a subvolume, and the create fails with
   `EINVAL`.
-- `NOT_REPRODUCED`: each command fails with `EINVAL`, no directory is a subvolume, and the
+- `NOT_REPRODUCED`: each trigger fails with `EINVAL`, no directory is a subvolume, and the
   creates work.
-- Any other combination fails the run.
+- Any other combination fails the run, also if only some of the names have the defect.
 
 ## Not covered
 
