@@ -23,20 +23,21 @@ Quincy and Reef have no correction. Squid is corrected in 19.2.9 and Tentacle in
 ./experiment run cephfs/fs_down_with_ephemeral_pins_aborts_mds
 ```
 
-One cluster with two OSDs and one filesystem with two active MDSs and a standby.
-[files.py](files.py) makes 16 directories with a file each and later sets the
-attribute on their parent.
+Each case has a cluster of its own with two OSDs and one filesystem with two active MDSs
+and a standby, because an MDS can abort. A program makes 16 directories with a file each.
 
-1. As a control, the filesystem without pins must go down, with all MDSs running,
-   and come back with `down false`.
-2. The test sets the pins and waits until both ranks have fragments of the
-   parent directory, which the MDS splits for this.
+1. As the control, the filesystem without pins must go down, with all MDSs running, and
+   come back with its data.
+2. In the other case the attribute is set on the parent of the directories. The test waits
+   until both ranks have fragments of the parent directory, which the MDS splits for this.
 3. The trigger is `ceph fs set <filesystem> down true`. The test waits at most
    three minutes until no rank is left or an MDS ended.
-4. If the filesystem went down, it must come back, and all files must have their
-   data.
+4. If the filesystem went down, it must come back with `down false`, and all files must
+   have their data.
 
 ## Result
+
+With pins the results mean:
 
 - `REPRODUCED`: at least one MDS ended with the failed assertion about the rank,
   and the filesystem still has a rank that did not stop.

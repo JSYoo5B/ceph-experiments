@@ -23,21 +23,22 @@ the comparison set.
 ./experiment run cephfs/kill_only_session_during_create
 ```
 
-One cluster with one OSD, and one filesystem with one MDS. A program mounts the
-filesystem and kills the session of this client with
-`ceph tell mds session evict`.
-For a create it pauses the OSDs, so that the journal of the MDS stands still, and
-waits until the MDS has the create in its journal queue. The first create of a
-session gets no early answer. The program resumes the OSDs when the MDS shows the
-session in the state `killing`. The MDS answers the command when the end of the session
-is in the journal, behind the create.
+Each case has a cluster of its own with one OSD and one filesystem with one MDS, because
+the MDS can abort. A program mounts the filesystem and ends the session of this client
+with `ceph tell mds session evict`. For a create it pauses the OSDs, so that the journal
+of the MDS stands still, and waits until the MDS has the create in its journal queue. The
+first create of a session gets no early answer. The program resumes the OSDs when the MDS
+shows the session in the state `killing`. The MDS answers the command when the end of the
+session is in the journal, behind the create.
 
-1. As controls, the MDS must go on after the end of the session of an idle client,
-   and after the same steps with a create while another client has a session.
+1. As controls, the MDS must go on and end the session if the only client is idle, and
+   with a create while another client has a session.
 2. The trigger is the end of the only session during a create.
-3. The test reads the state and the log of the MDS.
+3. In each case the test reads the state and the log of the MDS.
 
 ## Result
+
+For the trigger the results mean:
 
 - `REPRODUCED`: the MDS ended with the failed assertion `sessions != 0`.
 - `NOT_REPRODUCED`: the MDS runs, and the command succeeded, which shows that the MDS

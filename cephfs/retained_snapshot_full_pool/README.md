@@ -29,8 +29,8 @@ libcephfs. The test changes cluster-wide thresholds. It needs access to the
 OSD admin sockets inside the containers and no host CephFS mount.
 
 1. Write a 256 KiB file in a default-group subvolume, take a snapshot, then
-   overwrite the live file. Check both paths against the handles, read the
-   distinct contents through libcephfs and verify the complete v2 descriptor.
+   overwrite the live file. Require that `info`, both getpath commands and the
+   complete v2 descriptor agree, and read the distinct contents through libcephfs.
 2. Lower nearfull, backfillfull and full ratios to 0.0001, 0.0002 and 0.0003.
    Require `OSD_FULL`, a full flag on every pool and that map epoch or later
    on every OSD. Attempt removal with snapshot retention. Require a write
@@ -38,19 +38,22 @@ OSD admin sockets inside the containers and no host CephFS mount.
    in the metadata flush traceback wrapped by `EINVAL`.
 3. Restore and read back the original ratios and wait for fullness warnings
    to clear. On a fresh mount, compare the directory, metadata and files
-   with the controls. Query both paths and subvolume info, then retry removal.
+   with those from before the removal. Query both paths and subvolume info,
+   then retry the removal.
 
 ## Result
 
-- `REPRODUCED` indicates stale metadata naming a missing incarnation, a
-  missing volumes lookup or retry (`ENOENT`), lost or changed snapshot
-  contents, or a successful retry that fails to retain the snapshot correctly.
+- `REPRODUCED` requires the state that the defect leaves: the metadata still
+  names the live directory as complete, but the directory and its file are gone.
+  `info`, both getpath commands and the retry fail with `ENOENT`, while the
+  snapshot still has its content at its old path.
 - `NOT_REPRODUCED` requires unchanged live and snapshot access after the
   failure. The retry must leave `snapshot-retained` in both info and
   metadata, an empty metadata path, `ENOENT` for live getpath and the same
   snapshot path and content.
-- A failed control, missing observation, unrelated error, inconsistent live
-  read or failure to establish the trigger fails the test without a verdict.
+- Any other state fails the test without a verdict, such as an unrelated error,
+  a changed content, a retry that does not retain the snapshot, a missing
+  observation or a removal that does not fail for the full cluster.
 
 After a clean retry the test removes the last snapshot and checks that the
 subvolume disappears. Cleanup restores the ratios even on failure and
