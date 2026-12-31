@@ -31,10 +31,9 @@ part number in 18.2.8, which already has the correction.
 ./experiment run rgw/single_part_multipart_read
 ```
 
-Each image supplies a cluster with one OSD and one gateway. The image must
-have `getconf`, and process 1 of the gateway container must be `radosgw`. An
-affected image takes about two minutes longer, because unanswered reads wait
-out their 30-second deadline and the gateway is inspected afterwards.
+Each image supplies a cluster with one OSD and one gateway. Process 1 of the
+gateway container must be `radosgw`. An affected image takes longer, because
+unanswered reads wait out their 30-second deadline.
 
 ### Trigger and controls
 
@@ -51,8 +50,9 @@ out their 30-second deadline and the gateway is inspected afterwards.
    400 `InvalidPart`. If this fails, the single-part objects are not read.
 3. GET and then HEAD of part 1 of each single-part object is the trigger. It
    must return the length, a part count of 1 and, for GET, the exact bytes.
-4. After each answered read the same gateway process must still return the
-   whole object. GET of part 2 must return 400 `InvalidPart`.
+4. After each read the same gateway process must still run, and after an
+   answered one it must return the whole object. GET of part 2 must return 400
+   `InvalidPart`.
 
 After a read that does not end, the remaining reads of that object are not
 sent, because the request may still hold a gateway thread. HEAD is therefore
@@ -62,14 +62,11 @@ not tested on an image whose GET is unanswered.
 
 - `REPRODUCED`: a read of part 1 was written to the gateway and did not end
   within its deadline while the same gateway process kept running, or it was
-  answered with another status, length, body or part count. The symptoms say
-  which.
+  answered with another status, length, body or part count. The symptom says
+  which, and the log has the answer to each read.
 - `NOT_REPRODUCED`: every read of part 1 returned the part.
 - A failed condition or control, a request that never reached the gateway, a
   transport error and a restarted or unreadable gateway fail the run.
-
-The process-wide CPU time in a symptom includes earlier unanswered reads of
-the same run.
 
 ## Not covered
 

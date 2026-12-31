@@ -23,20 +23,20 @@ Quincy is corrected in 17.2.7 and Reef in 18.2.1.
 ./experiment run rgw/post_policy_bucket_field_override
 ```
 
-One cluster with one OSD, one gateway and two buckets of one user. The policy of
-every form requires the first bucket and allows every key.
+One cluster with one OSD and one gateway. One user owns all buckets. The policy of
+every form requires one bucket and allows every key. Each form has buckets of its own.
 
-1. As controls, the form must store its object in the first bucket, and it must
-   get `403 AccessDenied` from the second one.
-2. The trigger is the form for the second bucket with the additional field
-   `bucket`, which names the first one.
+1. As controls, a form must store its object in the bucket of its policy, and it must
+   get `403 AccessDenied` from another one.
+2. The trigger is a form for another bucket with the additional field `bucket`,
+   which names the one of the policy.
 
-After each form the test looks for the object.
+After each form the test looks for the object in the bucket of the URL.
 
 ## Result
 
-- `REPRODUCED`: the form answered 204, and the second bucket has the object.
-- `NOT_REPRODUCED`: the form got `403 AccessDenied`, and the second bucket does
+- `REPRODUCED`: the form answered 204, and the other bucket has the object.
+- `NOT_REPRODUCED`: the form got `403 AccessDenied`, and the other bucket does
   not have the object.
 - Any other answer and one that contradicts the bucket fail the run.
 

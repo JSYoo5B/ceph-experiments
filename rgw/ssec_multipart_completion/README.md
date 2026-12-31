@@ -16,8 +16,8 @@ that cannot enforce both controls cannot serve as a baseline.
 ## Procedure
 
 Run `./experiment run rgw/ssec_multipart_completion` from the
-repository root with local Docker. One OSD and a gateway serve separate
-one-part uploads over verified loopback HTTPS. The test checks initiation,
+repository root with local Docker. One OSD and a gateway serve one upload with
+one part for each case over verified loopback HTTPS. The test checks initiation,
 the uploaded part and ListParts for the requested checksum mode. It sends
 the customer key on encrypted initiation and part upload.
 

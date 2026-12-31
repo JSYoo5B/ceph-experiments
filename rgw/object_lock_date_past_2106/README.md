@@ -22,8 +22,8 @@ Quincy is corrected in 17.2.8 and Reef in 18.2.4.
 ./experiment run rgw/object_lock_date_past_2106
 ```
 
-One cluster with one OSD, one gateway and one bucket with object lock. For each
-of two dates the test stores an object in compliance mode, reads the retention of
+One cluster with one OSD and one gateway. For each of two dates the test stores an
+object in compliance mode in a new bucket with object lock, reads the retention of
 its version, deletes the version by its ID without a bypass header and looks for
 it.
 
