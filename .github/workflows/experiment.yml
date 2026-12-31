@@ -1,15 +1,28 @@
 name: Experiment
 
+# A push to main runs the experiments whose code it changes. A run on main,
+# also a dispatched one, commits its records and INDEX.md. The push of that
+# commit starts no workflow because it uses GITHUB_TOKEN. A run on another
+# branch only shows its results.
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       args:
-        description: Arguments of "experiment run", such as "-tracker 75480" or "rgw/empty_sse_header"
+        description: Arguments of "experiment run", such as "-pending", "-tracker 75480" or "rgw/empty_sse_header"
         required: true
         type: string
 
 permissions:
   contents: read
+
+env:
+  ARGS: ${{ github.event_name == 'push' && format('-since {0}', github.event.before) || inputs.args }}
+
+defaults:
+  run:
+    shell: bash
 
 jobs:
   plan:
@@ -19,49 +32,91 @@ jobs:
       names: ${{ steps.plan.outputs.names }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          # -since and -pending compare the code with earlier commits.
+          fetch-depth: 0
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
       - name: Select experiments
         id: plan
-        env:
-          ARGS: ${{ inputs.args }}
         run: |
           read -ra selection <<< "$ARGS"
-          ./experiment run -n "${selection[@]}" > plan.txt
-          cat plan.txt
-          echo "names=$(cut -d' ' -f1 plan.txt | uniq | jq -Rnc '[inputs]')" >> "$GITHUB_OUTPUT"
+          ./experiment run -n "${selection[@]}" | tee plan.txt
+          # A matrix has at most 256 jobs. Each gets one experiment, or several if
+          # there are more.
+          names=$(cut -d' ' -f1 plan.txt | uniq | jq -Rnc '[inputs] | [_nwise((length / 256 | ceil) | if . < 1 then 1 else . end) | select(length > 0) | join(",")]')
+          echo "names=$names" >> "$GITHUB_OUTPUT"
 
   run:
     needs: plan
-    name: ${{ matrix.name }}
+    if: needs.plan.outputs.names != '[]'
+    name: ${{ matrix.names }}
     runs-on: ubuntu-24.04
     timeout-minutes: 350
     strategy:
       fail-fast: false
       matrix:
-        name: ${{ fromJSON(needs.plan.outputs.names) }}
+        names: ${{ fromJSON(needs.plan.outputs.names) }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
       - name: Run
         env:
-          ARGS: ${{ inputs.args }}
-          NAME: ${{ matrix.name }}
+          NAMES: ${{ matrix.names }}
         run: |
           read -ra selection <<< "$ARGS"
-          ./experiment run -record -only "$NAME" "${selection[@]}"
-      - name: Name the records
+          ./experiment run -record "$RUNNER_TEMP/records" -only "$NAMES" "${selection[@]}" | tee "$RUNNER_TEMP/log"
+      - name: Show the results
         if: always()
-        id: records
-        env:
-          NAME: ${{ matrix.name }}
-        run: echo "name=results-${NAME//\//-}" >> "$GITHUB_OUTPUT"
+        run: sed -n '/^| Experiment |/,$p' "$RUNNER_TEMP/log" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: ${{ steps.records.outputs.name }}
-          path: ${{ matrix.name }}/results.jsonl
+          name: records-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/records
           if-no-files-found: ignore
+
+  record:
+    needs: [plan, run]
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    concurrency:
+      group: record
+      queue: max
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: records-*
+          path: ${{ runner.temp }}/records
+          merge-multiple: true
+      - name: Commit the records and the index
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          # Start again from the new main if somebody pushes in between.
+          for _ in 1 2 3 4 5; do
+            git fetch origin main
+            git reset --hard origin/main
+            ./experiment import "$RUNNER_TEMP/records"
+            ./experiment index > INDEX.md
+            git add INDEX.md '*/*/results.jsonl'
+            if git diff --cached --quiet; then exit 0; fi
+            git commit -m "Record the results of workflow run $GITHUB_RUN_ID"
+            if git push origin HEAD:main; then exit 0; fi
+          done
+          exit 1

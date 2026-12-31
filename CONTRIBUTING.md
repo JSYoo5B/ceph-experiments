@@ -15,7 +15,7 @@ replace `observe` and keep the directory, so that its name and records stay.
 
 Add `<service>/<case>/`, where the service is `cephfs`, `mgr`, `mon`, `osd`,
 `rbd` or `rgw`, with a test, its fixture in `setup.yaml`, `experiment.json`, a
-manual and the recorded results.
+manual. The recorded results come after the merge.
 
 ### The test
 
@@ -222,7 +222,8 @@ requires that the running cluster has the values.
 - Prefer the versions next to the boundary: the last one before the defect,
   the first one with it and the first one with the correction. List several
   release series when the defect spans them.
-- List a version only after it gave the required result in a native run. Runs
+- List a version only after it gave the required result in a run, on your engine
+  or with the `Experiment` workflow on your branch. Runs
   use the official `quay.io/ceph/ceph:v<version>` image, so that the comparison
   changes nothing but the Ceph version.
 - `variants` names the setups, such as `bridge` and `host`, that must each
@@ -232,10 +233,11 @@ requires that the running cluster has the values.
 
 ### `results.jsonl`
 
-`./experiment run -record` writes this file. Commit the runs that the
-statuses in `experiment.json` rest on. Lines are only appended, never edited or
-removed, also when a later run disagrees. When a record contradicts a status,
-find out why before changing either.
+The `Experiment` workflow writes this file and `INDEX.md` on `main`. Do not
+change them in a pull request, except to move the file with its experiment.
+Lines are only appended, never edited or removed, also when a later run
+disagrees. `INDEX.md` shows a result that contradicts a status as `unexpected`.
+Find out why before changing either.
 
 ### The manual
 
@@ -285,5 +287,7 @@ go test ./...
 go mod tidy -diff
 ```
 
-Run a changed experiment on all its versions with `-record` and commit the
-records.
+Before the merge, run a changed experiment on one version that has the defect
+and one that does not, on your engine or with the workflow on your branch. A new
+experiment runs on all its versions. The workflow runs all versions of every
+changed experiment after the merge and commits the data.

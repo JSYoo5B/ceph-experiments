@@ -104,21 +104,3 @@ func TestListSeparatesKinds(t *testing.T) {
 		t.Errorf("got:\n%s", out.String())
 	}
 }
-
-func TestIndexSeparatesKinds(t *testing.T) {
-	cases := testCases()
-	cases[0].Title, cases[1].Title = "First", "Second"
-	cases[0].Defects[0].Refs = append(cases[0].Defects[0].Refs, experiment.Ref{Tracker: 2, Relation: "backport"})
-	var out bytes.Buffer
-	if err := index(&out, cases); err != nil {
-		t.Fatal(err)
-	}
-	const header = "| Experiment | Subject | Ceph Tracker |\n| --- | --- | --- |\n"
-	const want = "# Experiments\n\n## Defects\n\nEach decides which versions have a defect.\n\n" +
-		header + "| [`rbd/a`](rbd/a/) | First | 1 |\n\n" +
-		"## Observations\n\nEach records how versions behave, without a known defect.\n\n" +
-		header + "| [`rgw/b`](rgw/b/) | Second |  |\n"
-	if out.String() != want {
-		t.Errorf("got:\n%s", out.String())
-	}
-}

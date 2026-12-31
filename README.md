@@ -11,7 +11,7 @@ There are two kinds:
 | Defect | Which versions have this defect? It runs on a version from **before** the defect, an **affected** one and a **fixed** one. | `REPRODUCED` or `NOT_REPRODUCED`, compared with what the version must give |
 | Observation | How does this version behave? No version is wrong for behaving differently. | The observed behavior, compared with the recorded one |
 
-`./experiment index` lists them. This repository is a workbench, not a library.
+[INDEX.md](INDEX.md) lists them. This repository is a workbench, not a library.
 It has no releases and no stable API.
 
 ## Layout
@@ -21,7 +21,8 @@ It has no releases and no stable API.
 | `<service>/<case>/` | One experiment: its manual (`README.md`), its defects or observed versions with their tracker numbers (`experiment.json`), its recorded runs (`results.jsonl`), its clusters and their connections (`setup.yaml`) and its test |
 | `experiment` | The script that finds, runs and records experiments. It runs `cmd/experiment` with `go run`, so there is nothing to build or install |
 | `cmd/experiment` | Its source |
-| `internal/experiment` | The contract between a test and the runner: image selection, result lines, `experiment.json` and its index |
+| `INDEX.md` | All experiments. The `Experiment` workflow writes it |
+| `internal/experiment` | The contract between a test and the runner: image selection, result lines, `experiment.json` and its records |
 | `internal/harness` | Starts what `setup.yaml` describes, and the few helpers that keep the tests readable |
 
 `experiment_test.go` states the experiment: **given** this cluster, **when** this
@@ -33,8 +34,9 @@ Clusters, gateways and clients come from
 
 ## Finding an experiment
 
-Each defect of an experiment is related to its Ceph tracker numbers and to the
-versions it was run on. `list` selects by any of them:
+[INDEX.md](INDEX.md) has every experiment with its Ceph tracker numbers, the
+versions with and without the defect and how much of it has data. `list`
+selects by any of them:
 
 ```sh
 ./experiment list -tracker 75480
@@ -80,37 +82,39 @@ with `-image`, including a local build with a candidate fix:
 `-n` prints what would run. `go test ./...` needs no Docker: it checks the
 runner, the manifests and the helpers, and skips the native tests.
 
-### Recording results
+### On GitHub
 
-`run -record` appends each passing run to the experiment's `results.jsonl`: the
-result and symptoms of every defect or the observations, the image digest, the
-commit, the architecture, the kernel and the Docker version. It needs a commit without
-local changes. `report` prints what was recorded for each defect and version,
-with the same filters:
+The `Experiment` workflow gives each experiment its own runner, so that all of
+them finish in the time of the slowest. After a push to `main` it runs the
+experiments whose code the push changed. It adds their records to
+`results.jsonl`, updates [INDEX.md](INDEX.md) and commits both to `main`. That
+commit starts no further run.
+
+The same workflow takes the arguments of `run`. On `main` it commits the
+records as well. On another branch it only shows the results in its summary:
 
 ```sh
-./experiment run -record rgw/empty_sse_header
+gh workflow run Experiment -f args=-pending
+gh workflow run Experiment -f args='-service rbd -version 20.2.7'
+gh workflow run Experiment --ref my-branch -f args='rgw/empty_sse_header'
+```
+
+`-pending` selects every version without a record of the present code, such as
+after a runner failed. The code of an experiment is everything in its directory
+except `README.md`, `experiment.json` and `results.jsonl`. A change of
+`internal/harness` starts nothing, so run the experiments that it affects.
+
+A record has the result and symptoms of every defect or the observations, the
+image digest, the commit, the architecture, the kernel and the Docker version.
+Only passing runs are recorded, also when the result is not the required one.
+`experiment.json` says what a version must give, and `results.jsonl` says what
+was seen. `report` prints the records with the filters of `list`:
+
+```sh
 ./experiment report -tracker 75480
 ```
 
-`experiment.json` says what a version must give, and `results.jsonl` says what
-was seen. For a defect, a version that has only records shows as `unknown`.
-
-### On GitHub
-
-The `Experiment` workflow takes the same arguments and gives each selected
-experiment its own runner:
-
-```sh
-gh workflow run Experiment -f args='-service rbd -version 20.2.7'
-```
-
-It records its runs. `import` downloads them with `gh`, adds the ones that are not
-in the repository yet and leaves the commit to you:
-
-```sh
-./experiment import 1234567890
-```
+For a defect, a version that has only records shows as `unknown`.
 
 ## Reading a result
 

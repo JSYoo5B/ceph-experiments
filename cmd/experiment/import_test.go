@@ -26,7 +26,7 @@ func TestImportRecords(t *testing.T) {
 	early := experiment.Record{Time: "2026-01-01T00:00:00Z", Version: "19.2.0", Findings: found}
 	known := experiment.Record{Time: "2026-01-02T00:00:00Z", Version: "19.2.0", Findings: found}
 	write(recordsPath(root, "rbd/a"), known)
-	source := filepath.Join(dir, "results-rbd-a", experiment.RecordsName)
+	source := recordsPath(dir, "rbd/a")
 	write(source, known, early)
 
 	for _, want := range []string{"rbd/a: 1 new\n", "rbd/a: 0 new\n"} {
@@ -41,15 +41,19 @@ func TestImportRecords(t *testing.T) {
 		t.Fatalf("%v, %v", got, err)
 	}
 
+	// The experiments can have changed since the run started. What still fits is
+	// added.
 	write(source, experiment.Record{Time: "2026-01-03T00:00:00Z", Findings: []experiment.Finding{{Defect: "other", Result: experiment.Reproduced}}})
-	if err := importRecords(&bytes.Buffer{}, root, dir, testCases()); err == nil {
-		t.Error("accepted a finding that the manifest does not declare")
+	write(recordsPath(dir, "rbd/none"), early)
+	var out bytes.Buffer
+	if err := importRecords(&out, root, dir, testCases()); err != nil {
+		t.Fatal(err)
 	}
-	write(filepath.Join(dir, "results-rbd-none", experiment.RecordsName), early)
-	if err := importRecords(&bytes.Buffer{}, root, dir, testCases()); err == nil {
-		t.Error("accepted an unknown experiment")
+	const want = "rbd/a: left out the run of 2026-01-03T00:00:00Z: rbd/a/other: not in experiment.json\nrbd/a: 0 new\nrbd/none: left out, no such experiment\n"
+	if out.String() != want {
+		t.Errorf("got:\n%s", out.String())
 	}
 	if got, err := experiment.LoadRecords(recordsPath(root, "rbd/a")); err != nil || len(got) != 2 {
-		t.Errorf("a failed import wrote records: %v, %v", got, err)
+		t.Errorf("a record that does not fit was added: %v, %v", got, err)
 	}
 }
