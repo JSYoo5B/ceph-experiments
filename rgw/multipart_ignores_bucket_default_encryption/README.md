@@ -30,8 +30,9 @@ the data pool for its text.
 
 1. The test stores an object and then sets `aws:kms` as the default encryption of the
    bucket. As a control, the object must be found as plain text.
-2. As a control, an object of a single upload must be encrypted.
-3. The trigger is a multipart upload without encryption headers.
+2. As a control, another object of a single upload to the same bucket must be encrypted.
+3. The trigger is a multipart upload without encryption headers. In the other case it is
+   one more single upload, which must be encrypted.
 
 ## Result
 

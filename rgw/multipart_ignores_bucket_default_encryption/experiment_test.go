@@ -35,12 +35,15 @@ func TestDefaultEncryption(t *testing.T) {
 
 func testUpload(lab *harness.Lab, c uploadCase) {
 	// Given a bucket with SSE-KMS as its default encryption. An object from before is still
-	// plain text, which shows that the test finds plain text in the data pool.
+	// plain text, which shows that the test finds plain text in the data pool. One of a single
+	// request is encrypted, which shows that the default is in effect in this bucket.
 	lab.OwnBuckets(c.bucket)
-	before, object := "/"+c.bucket+"/before", "/"+c.bucket+"/object"
+	before, after, object := "/"+c.bucket+"/before", "/"+c.bucket+"/after", "/"+c.bucket+"/object"
 	putObject(lab, before, textOf(before))
 	putDefaultEncryption(lab, c.bucket, "aws:kms", kmsKey)
+	putObject(lab, after, textOf(after))
 	requirePlainText(lab.T, readStorage(lab, before))
+	requireEncrypted(lab.T, readStorage(lab, after))
 
 	// When an object is uploaded without encryption headers.
 	c.upload(lab, object, textOf(object))

@@ -45,7 +45,8 @@ func testTransition(lab *harness.Lab, c transitionCase) {
 	// Given an object of two parts in STANDARD. The first part is 3071 bytes longer than
 	// 5 MiB, so it ends inside an encrypted chunk of 4 KiB. The parts have different bytes.
 	// Two reads return them: one of the whole object, and one from 32 bytes before the
-	// second part to 128 bytes into it.
+	// second part to 128 bytes into it. A small plaintext object under move/ shows whether the
+	// lifecycle pass handles the bucket.
 	const firstPart = 5<<20 + 3071
 	parts := [][]byte{bytes.Repeat([]byte("abc123XY"), firstPart/8+1)[:firstPart], bytes.Repeat([]byte("different"), 9000)}
 	data := bytes.Join(parts, nil)
@@ -55,12 +56,15 @@ func testTransition(lab *harness.Lab, c transitionCase) {
 	if c.encrypted {
 		o.encryption = newCustomerKey(lab.T)
 	}
+	witness := object{bucket: c.bucket, key: "move/witness"}
+	upload(lab, witness, [][]byte{[]byte("witness")})
 	upload(lab, o, parts)
 	requireClass(lab, o, "STANDARD")
 	requireExact(lab.T, read(lab, o, whole), read(lab, o, boundary))
 
 	// When a lifecycle pass moves the objects under move/ to the pool of the class COLD.
 	moveToClass(lab, c.bucket, "move/", "COLD")
+	requireClass(lab, witness, "COLD")
 	requireClass(lab, o, c.classAfter)
 
 	// Then both reads still return the data. The defect is reproduced if one of them is

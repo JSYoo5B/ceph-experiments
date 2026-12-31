@@ -89,6 +89,13 @@ func requireStored(t *testing.T, r reply) {
 	}
 }
 
+func requireQuotaInForce(t *testing.T, r reply) {
+	t.Helper()
+	if r != refused {
+		t.Fatalf("control not established: an object of the owner above the quota: %+v", r)
+	}
+}
+
 func requireRefused(t *testing.T, answers [3]reply, objects int) {
 	t.Helper()
 	if answers != [3]reply{refused, refused, refused} || objects != quota {

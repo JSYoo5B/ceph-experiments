@@ -26,7 +26,8 @@ One cluster with one OSD and one gateway. Each case has a bucket of its own. The
 the bucket has a user quota of four objects, and the policy of the bucket lets the writer
 store objects.
 
-1. The owner stores four objects.
+1. The owner stores four objects. As a control, a fifth one must be refused with
+   `403 QuotaExceeded`.
 2. The writer uploads three more. In the control the writer is the owner, and all three
    must be refused with `403 QuotaExceeded`. The trigger is another user as the writer.
 3. The test then counts the objects of the bucket.

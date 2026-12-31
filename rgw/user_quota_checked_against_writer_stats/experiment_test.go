@@ -38,8 +38,8 @@ func TestUploadAboveQuota(t *testing.T) {
 }
 
 func testUploadAboveQuota(lab *harness.Lab, c writerCase) {
-	// Given a user with a quota of four objects who has used it up in one bucket. The policy
-	// of the bucket lets the writer store objects.
+	// Given a user with a quota of four objects who has used it up in one bucket, so that
+	// a fifth one is refused. The policy of the bucket lets the writer store objects.
 	owner := createUser(lab, c.owner)
 	writer := owner
 	if c.writer != c.owner {
@@ -50,6 +50,7 @@ func testUploadAboveQuota(lab *harness.Lab, c writerCase) {
 	for range quota {
 		requireStored(lab.T, upload(lab, owner, c.bucket))
 	}
+	requireQuotaInForce(lab.T, upload(lab, owner, c.bucket))
 
 	// When the writer uploads three objects.
 	answers := [3]reply{}

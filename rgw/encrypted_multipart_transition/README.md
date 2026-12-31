@@ -34,7 +34,9 @@ on the same cluster. The first part ends 3,071 bytes past 5 MiB. Before
 installing the rule, the test checks the class, encryption mode, full bytes
 and a 161-byte range spanning the boundary. With background lifecycle disabled
 and two-second debug days, a manual lifecycle pass then moves the objects under
-`move/` to COLD. HEAD must confirm the class and encryption mode afterwards.
+`move/` to COLD. HEAD must confirm the class and encryption mode afterwards. Each
+bucket also has a small plaintext object under `move/`, which must be in COLD, so
+that the pass has handled the bucket.
 
 - The trigger is an encrypted object under `move/`.
 - As controls, a plaintext object under `move/` and an encrypted object under
