@@ -1,0 +1,7 @@
+timeout: 10m
+cluster:
+  osds: 1
+  # The test starts the second filesystem, fs-b, itself: ceph-testcontainers-go refuses two
+  # for releases without the setting refuse_standby_for_another_fs, such as 17.2.8.
+  filesystems:
+    - fs-a
