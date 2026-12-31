@@ -239,10 +239,13 @@ requires that the running cluster has the values.
 
 The `Experiment` workflow writes this file on the branch that it runs on, and
 `INDEX.md` on `main`. Do not change them yourself, except to move the file with
-its experiment.
-Lines are only appended, never edited or removed, also when a later run
-disagrees. `INDEX.md` shows a result that contradicts a status as `unexpected`.
-Find out why before changing either.
+its experiment. Lines are only appended, never edited or removed, also when a
+later run disagrees. `INDEX.md` shows a result that contradicts a status as
+`unexpected`. Find out why before changing either.
+
+If GitHub reports a conflict in this file because `main` has new records of the
+same experiment, merge `main` into your branch. Git then keeps the lines of both
+sides, as `.gitattributes` says.
 
 ### The manual
 
