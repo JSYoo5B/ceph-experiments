@@ -1,0 +1,14 @@
+timeout: 20m
+clusters:
+  first:
+    osds: 1
+    ceph_options:
+      client.admin:
+        # One index shard per bucket, so that a bucket is one unit of the data sync.
+        rgw_override_bucket_index_max_shards: 1
+  second:
+    osds: 1
+# One zone per cluster. The first is the metadata master.
+multisite:
+  zonegroups:
+    us: [first, second]
