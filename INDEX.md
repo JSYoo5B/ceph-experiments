@@ -72,6 +72,7 @@ have not run again since the code of the experiment changed.
 | [`mon/health_mute_bad_ttl_abort`](mon/health_mute_bad_ttl_abort/) | Health mute with a duration in an unknown unit | 58003 | 17.2.7 | 17.2.8 18.2.0 | 3 of 3 as expected, 3 by earlier code |
 | [`mon/log_ack_peon`](mon/log_ack_peon/) | Cluster log acknowledgements through a peon | 81604, 81511, 70380 | 19.2.3 19.2.5 19.2.8 20.2.0 20.2.4 20.2.6 21.2.0 21.2.2 | 19.2.2 | 9 of 9 as expected |
 | [`mon/osd_destroy_during_kv_proposal_mon_abort`](mon/osd_destroy_during_kv_proposal_mon_abort/) | Destruction of an OSD during a config-key change | 59813 | 17.2.8 18.2.4 | 18.2.5 19.2.0 | 4 of 4 as expected, 4 by earlier code |
+| [`mon/pool_created_in_degraded_stretch_mode`](mon/pool_created_in_degraded_stretch_mode/) | Pool created while a stretch cluster has lost a datacenter | 81390 | 17.2.8 18.2.8 19.2.8 20.2.6 21.2.0 | 19.2.9 21.2.1 | 7 of 7 as expected |
 | [`mon/repeer_optimized_ec_pg_aborts_mon`](mon/repeer_optimized_ec_pg_aborts_mon/) | Repeering of an optimized EC pool | 73897 | 20.2.0 | 20.2.1 | 2 of 2 as expected, 2 by earlier code |
 | [`mon/stretch_bad_mon_location_abort`](mon/stretch_bad_mon_location_abort/) | Monitor with an unknown location in stretch mode | 63861 | 17.2.8 18.2.7 19.2.2 | 18.2.8 19.2.3 | 5 of 5 as expected, 5 by earlier code |
 
