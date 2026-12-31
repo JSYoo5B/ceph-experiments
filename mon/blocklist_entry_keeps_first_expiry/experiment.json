@@ -1,0 +1,20 @@
+{
+  "title": "New expiry time for an entry of the blocklist",
+  "timeout": "15m",
+  "defects": [
+    {
+      "refs": [{"tracker": 85690}],
+      "versions": {
+        "17.2.8": "affected",
+        "18.2.8": "affected",
+        "19.2.9": "affected",
+        "20.2.6": "affected",
+        "21.2.2": "affected"
+      },
+      "unavailable": {
+        "before": "Quincy has the defect from 17.2.0 (OSDMap::apply_incremental in src/osd/OSDMap.cc), and ceph-testcontainers-go supports no older release.",
+        "fixed": "No release has a correction."
+      }
+    }
+  ]
+}
