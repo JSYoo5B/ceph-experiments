@@ -16,6 +16,13 @@ is dropped.
 [v19.2.9](https://github.com/ceph/ceph/blob/v19.2.9/src/rgw/driver/rados/rgw_data_sync.cc)
 stores it.
 
+18.2.8 and 19.2.8 have a second defect with the same result (Ceph Tracker 83102).
+`RGWDataFullSyncSingleEntryCR` in
+[v19.2.8 rgw_data_sync.cc](https://github.com/ceph/ceph/blob/v19.2.8/src/rgw/driver/rados/rgw_data_sync.cc)
+does not store the sync status either. Another try needs both corrections there, so
+`REPRODUCED` in these versions does not show Ceph Tracker 81830 by itself. 20.2.6 and 21.2.2
+have only the first defect, and 19.2.9 has both corrections.
+
 Quincy does not have the defect. Reef, Squid, Tentacle and Umbrella have it. Squid has the
 correction from 19.2.9, and the others have no release with it.
 [experiment.json](experiment.json) lists the comparison set.
