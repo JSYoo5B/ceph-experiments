@@ -32,7 +32,8 @@ func TestSend(t *testing.T) {
 		},
 		"reweight": {
 			client: admin, prefix: "osd reweight",
-			arguments: map[string]any{"id": 0, "weight": 1.0}, missing: "weight",
+			// JSON has 1.0 as the integer 1, which the monitor refuses for a real number.
+			arguments: map[string]any{"id": 0, "weight": 0.5}, missing: "weight",
 		},
 	} {
 		t.Run(defect, func(t *testing.T) { testSend(t, defect, c) })
