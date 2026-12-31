@@ -23,15 +23,16 @@ and gateway. The test removes the buckets and discards the cluster with
 its extra pool and placement settings.
 
 The gateway starts with zlib on STANDARD and an uncompressed COLD on another
-pool. The test writes the same compressible payload to both classes, then
-copies STANDARD to COLD. Copies within each class serve as controls. Each
-source and destination has its own single-object bucket.
+pool. Each case writes the same compressible payload to one class and copies
+it. The trigger is the copy from STANDARD to COLD. Copies within each class
+serve as controls. The cases share the cluster, because each source and
+destination has its own single-object bucket.
 
 GET must return the original bytes in every bucket. The test checks the
 compression metadata, raw index size and utilized bytes. It compares
-three logical sizes for each object — bucket index `accounted_size`, S3
-listing `Size` and bucket statistics `rgw.main.size`. They must agree,
-and both sources and both controls must retain the logical length.
+three logical sizes for each object: bucket index `accounted_size`, S3
+listing `Size` and bucket statistics `rgw.main.size`. In every source and
+both controls, all three must be the logical length.
 
 ## Result
 

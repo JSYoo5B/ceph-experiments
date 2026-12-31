@@ -24,15 +24,17 @@ Quincy is corrected in 17.2.7, and Reef has the correction from its first releas
 ```
 
 Two clusters with one OSD and one gateway each are the zones `first` and `second`
-of one zonegroup. `first` is the metadata master. A system user with the capability
-`users=write` sends the requests to the admin API.
+of one zonegroup. `first` is the metadata master. In each case a system user with the
+capability `users=write` sends a request to the admin API that creates another user and
+names no keys. The cases share the clusters, because each has its own users.
 
-1. As the control, the administrator creates a user in the first zone. The returned
-   keys must be the stored ones, and both zones must accept them.
-2. The trigger is the same request in the second zone, without keys in it.
-3. The test reads the stored keys in the first zone and waits until the second zone
+1. The control is the request in the first zone, and the trigger the same request in the
+   second zone.
+2. The test reads the stored keys in the first zone and waits until the second zone
    accepts them. It then compares them with the returned keys and lists the buckets
    with the returned keys in both zones.
+
+In the control, the returned keys must be the stored ones, and both zones must accept them.
 
 The keys do not appear in the log.
 
