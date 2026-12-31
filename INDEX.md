@@ -84,9 +84,11 @@ have not run again since the code of the experiment changed.
 | [`osd/ec_async_recovery_below_min_size`](osd/ec_async_recovery_below_min_size/) | Asynchronous recovery of an EC pool and min_size | 62338 | 17.2.7 18.2.4 | 17.2.8 18.2.5 19.2.0 | 5 of 5 as expected |
 | [`osd/ec_pool_reuses_stale_crush_rule`](osd/ec_pool_reuses_stale_crush_rule/) | CRUSH rule of a deleted erasure coded pool | 62826 | 17.2.8 18.2.8 19.2.9 20.2.2 | 20.2.3 21.2.0 | 6 of 6 as expected |
 | [`osd/ec_truncate_zero_then_up_abort`](osd/ec_truncate_zero_then_up_abort/) | Truncate to zero and then up in one operation on an erasure coded pool | 65509 | 17.2.7 18.2.8 19.2.9 | 17.2.8 20.2.0 | 5 of 5 as expected |
+| [`osd/ec_write_with_truncate_zeroes_object_end`](osd/ec_write_with_truncate_zeroes_object_end/) | Write and truncate in one operation on an erasure coded pool | 82864 | 17.2.8 18.2.8 19.2.8 20.2.6 21.2.2 | 19.2.9 | 6 of 6 as expected |
 | [`osd/fast_ec_truncate_stripe_aligned`](osd/fast_ec_truncate_stripe_aligned/) | Truncate to a whole stripe on an optimized erasure coded pool | 74128 | 20.2.0 | 20.2.1 20.2.6 21.2.0 | 4 of 4 as expected |
 | [`osd/free_score_reports_missing_wal_device`](osd/free_score_reports_missing_wal_device/) | Free space scores and devices that an OSD does not have | 77462 | 17.2.8 18.2.8 19.2.9 20.2.6 21.2.0 | 21.2.1 | 6 of 6 as expected |
 | [`osd/librados_remove_hangs_when_full`](osd/librados_remove_hangs_when_full/) | Removal of an object from a full pool | 64558 | 17.2.7 18.2.4 19.2.0 | 17.2.8 18.2.5 19.2.1 | 6 of 6 as expected |
+| [`osd/mclock_limit_stays_after_profile_change`](osd/mclock_limit_stays_after_profile_change/) | Recovery limit of a custom mClock profile after the return to a built-in one | 84391 | 17.2.8 18.2.8 19.2.9 20.2.6 | 21.2.0 | 5 of 5 as expected |
 | [`osd/optimized_ec_deferred_create_short_pg_temp`](osd/optimized_ec_deferred_create_short_pg_temp/) | Resumed creation of placement groups in an optimized EC pool | 76387 | 20.2.1 | 20.2.2 21.2.0 | 3 of 3 as expected |
 | [`osd/pybind_writeop_zero_swapped`](osd/pybind_writeop_zero_swapped/) | The range that WriteOp.zero of the Python binding zeroes | 67471 | 17.2.8 18.2.8 19.2.3 | 19.2.4 20.2.0 | 5 of 5 as expected |
 
