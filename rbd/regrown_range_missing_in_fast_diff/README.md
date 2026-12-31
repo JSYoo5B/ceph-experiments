@@ -12,8 +12,9 @@ drops the range beyond its end, and does not remember that the range had data. T
 `DiffRequest::process_object_map` in
 [v21.2.2 DiffRequest.cc](https://github.com/ceph/ceph/blob/v21.2.2/src/librbd/object_map/DiffRequest.cc).
 
-All releases from Quincy to Umbrella have the defect, and none has a correction.
-[experiment.json](experiment.json) lists the comparison set.
+The defect arrived in Quincy 17.2.8 and Reef 18.2.4, and Squid, Tentacle and Umbrella have it from
+their first release on. Before, the diff kept the range and marked it as a hole at the small
+snapshot. No release has a correction. [experiment.json](experiment.json) lists the comparison set.
 
 ## Procedure
 
