@@ -25,23 +25,26 @@ first release.
 ./experiment run rgw/copy_in_place_loses_tail
 ```
 
-One cluster with one OSD and one gateway. The test stores two objects of 10 MiB, which
-have most of their data in RADOS objects of their own.
+One cluster with one OSD and one gateway. Each case has a bucket with an object of 10 MiB,
+which has most of its data in RADOS objects of its own. `radosgw-admin bucket radoslist`
+lists them. The bucket also has another object that nothing changes. The cases share the
+cluster, because the garbage collection only removes what an object has given up.
 
-1. As the control, one object is copied to another key, and the garbage collection runs.
-   The source and the copy must have the data.
-2. The trigger is a copy of the other object onto itself with a new content type, and
-   another pass of the garbage collection. The test then reads this object and the source of
-   the first copy, and looks for the RADOS objects with the data of this one, which
-   `radosgw-admin bucket radoslist` has listed before.
+After a first pass of the garbage collection the object must have its data. The test then
+copies the object and runs another pass.
+
+- As the control, one case copies it to another key. The source and the copy must have the
+  data.
+- The trigger is a copy onto itself with a new content type. The test reads the object and
+  looks for the RADOS objects with its data.
 
 ## Result
 
 - `REPRODUCED`: these RADOS objects are gone. A `HEAD` request still finds the object, and a
   read of it has the status 200, but ends or stops after the start of the data.
 - `NOT_REPRODUCED`: the RADOS objects exist, and a read of the object returns the data.
-- Any other answer fails the run, and so does a source that is not complete after the
-  trigger.
+- Any other answer fails the run, and so does another object that is not complete after the
+  copy.
 
 ## Not covered
 

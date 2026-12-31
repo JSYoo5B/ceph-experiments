@@ -23,15 +23,16 @@ set.
 ./experiment run rgw/multipart_object_lock_headers_dropped
 ```
 
-One cluster with one OSD, one gateway and one bucket with object lock and without
-a default retention. For each object the test reads the legal hold of its
-version, deletes the version by its ID and looks for it.
+One cluster with one OSD and one gateway. Each case stores an object in a bucket of its
+own, which has object lock and no default retention. The test then reads the legal hold
+of the version, deletes the version by its ID and looks for it. The cases share the
+cluster, because none changes anything outside its bucket.
 
-1. As controls, a legal hold from a plain PUT and one that is set on a completed
-   multipart upload must be `ON`, and the deletion must fail with
-   `403 AccessDenied`.
-2. The trigger is a multipart upload that is created with
-   `x-amz-object-lock-legal-hold: ON`.
+- As controls, one case asks for the legal hold in a plain PUT, and one sets it on a
+  completed multipart upload. The hold must be `ON`, and the deletion must fail with
+  `403 AccessDenied`.
+- The trigger is a multipart upload that is created with
+  `x-amz-object-lock-legal-hold: ON`.
 
 ## Result
 
