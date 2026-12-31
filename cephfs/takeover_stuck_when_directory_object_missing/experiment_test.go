@@ -28,16 +28,16 @@ func testStart(t *testing.T, c startCase) {
 	// Given a filesystem with a directory of which files were open when the MDS ended.
 	lab := harness.Start(t)
 	const files = 50
-	object := openFiles(lab, "/directory", files)
-	flushJournal(lab, object, files)
+	directory := openFiles(lab, "/directory", files)
+	flushJournal(lab, directory, files)
 	failFilesystem(lab)
 	if c.removed {
-		lab.Exec("rados", "--pool", lab.FS.MetadataPool, "rm", object)
+		lab.Exec("rados", "--pool", lab.FS.MetadataPool, "rm", directory.object())
 	}
 
 	// When an MDS starts the rank again. It opens the files that were open before.
 	startFilesystem(lab)
-	got := waitRank(lab)
+	got := waitRank(lab, directory)
 
 	// Then the rank becomes active and lists the directory without an object as damaged. The
 	// defect is reproduced if it stays in the state in which it opens the files.

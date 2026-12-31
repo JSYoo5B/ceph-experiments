@@ -14,22 +14,31 @@ import (
 //go:embed open_files_and_exit.py
 var openFilesProgram string
 
-// openFiles leaves open files of a lost client in a new directory and returns the object of
-// the directory in the metadata pool.
-func openFiles(lab *harness.Lab, directory string, count int) string {
+// inode is the number of a directory.
+type inode uint64
+
+// object is the name of the directory in the metadata pool.
+func (i inode) object() string { return fmt.Sprintf("%x.00000000", uint64(i)) }
+
+// openFiles leaves open files of a lost client in a new directory.
+func openFiles(lab *harness.Lab, path string, count int) inode {
 	lab.T.Helper()
-	inode := lab.Python(openFilesProgram, lab.FS.FilesystemName, directory, strconv.Itoa(count))
-	return inode + ".00000000"
+	out := lab.Python(openFilesProgram, lab.FS.FilesystemName, path, strconv.Itoa(count))
+	number, err := strconv.ParseUint(out, 16, 64)
+	if err != nil {
+		lab.T.Fatalf("the inode of %s: %v", path, err)
+	}
+	return inode(number)
 }
 
 // flushJournal writes the metadata from the journal to its objects. It requires that the
 // directory has its object then, and that the list of open files, which the next MDS reads,
 // has at least the files of the test.
-func flushJournal(lab *harness.Lab, object string, files int) {
+func flushJournal(lab *harness.Lab, directory inode, files int) {
 	lab.T.Helper()
 	pool := lab.FS.MetadataPool
 	lab.Exec("ceph", "tell", "mds."+lab.FS.FilesystemName+":0", "flush", "journal")
-	lab.Exec("rados", "--pool", pool, "stat", object)
+	lab.Exec("rados", "--pool", pool, "stat", directory.object())
 	_, err := harness.Poll(lab.Ctx, time.Minute, 30*time.Second, time.Second, func(context.Context) (int, bool, error) {
 		open := len(strings.Split(lab.Exec("rados", "--pool", pool, "listomapkeys", "mds0_openfiles.0"), "\n"))
 		return open, open >= files, nil
@@ -61,7 +70,7 @@ type rank struct {
 // waitRank waits until rank 0 is active, or until it has been in the same state for two
 // minutes. The longest regular one is up:reconnect, in which the MDS gives the lost client 45
 // seconds.
-func waitRank(lab *harness.Lab) rank {
+func waitRank(lab *harness.Lab, directory inode) rank {
 	lab.T.Helper()
 	var last string
 	since := time.Now()
@@ -72,7 +81,7 @@ func waitRank(lab *harness.Lab) rank {
 			last, since = state, time.Now()
 		}
 		if state == "up:active" {
-			return rank{State: state, Damaged: listsDamage(lab)}
+			return rank{State: state, Damaged: listsDamage(lab, directory)}
 		}
 		time.Sleep(time.Second)
 	}
@@ -98,11 +107,22 @@ func readState(lab *harness.Lab) string {
 	return ""
 }
 
-func listsDamage(lab *harness.Lab) bool {
+// listsDamage tells whether the MDS lists the directory as damaged. It is false only for an
+// empty list, and any other damage fails the test.
+func listsDamage(lab *harness.Lab, directory inode) bool {
 	lab.T.Helper()
-	entries := harness.Decode[[]struct {
-		Type string `json:"damage_type"`
-	}](lab.T, lab.Exec("ceph", "tell", fmt.Sprintf("mds.%s:0", lab.FS.FilesystemName), "damage", "ls"))
+	type entry struct {
+		Type  string `json:"damage_type"`
+		Inode inode  `json:"ino"`
+		Path  string `json:"path"`
+	}
+	entries := harness.Decode[[]entry](lab.T, lab.Exec("ceph", "tell", fmt.Sprintf("mds.%s:0", lab.FS.FilesystemName), "damage", "ls"))
 	lab.T.Logf("damage: %+v", entries)
-	return len(entries) == 1 && entries[0].Type == "dir_frag"
+	if len(entries) == 0 {
+		return false
+	}
+	if len(entries) != 1 || entries[0].Type != "dir_frag" || entries[0].Inode != directory {
+		lab.T.Fatalf("the MDS lists other damage than that of the directory %d: %+v", directory, entries)
+	}
+	return true
 }
