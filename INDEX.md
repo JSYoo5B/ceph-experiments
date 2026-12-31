@@ -59,6 +59,7 @@ have not run again since the code of the experiment changed.
 | [`mgr/dot_subvolume_name_marks_parent_directory`](mgr/dot_subvolume_name_marks_parent_directory/) | Subvolume names that lead to a parent directory | 79962 | 17.2.8 18.2.8 19.2.8 20.2.6 21.2.2 | 19.2.9 | 6 of 6 as expected |
 | [`mgr/mon_status_json_lacks_mgr_names`](mgr/mon_status_json_lacks_mgr_names/) | Names of the managers in the structured cluster status | 78182 | 17.2.8 18.2.8 19.2.9 20.2.6 21.2.0 | 21.2.1 | 6 of 6 as expected, 6 by earlier code |
 | [`mgr/ok_to_stop_checks_only_last_osd`](mgr/ok_to_stop_checks_only_last_osd/) | Check for a safe stop of several OSDs | 81468 | 20.2.2 20.2.6 21.2.0 | 19.2.9 20.2.1 21.2.1 | 6 of 6 as expected |
+| [`mgr/ok_to_upgrade_refuses_release_version`](mgr/ok_to_upgrade_refuses_release_version/) | Upgrade check with the version of a release | 85527 | 20.2.2 20.2.6 21.2.0 21.2.2 |  | 4 of 4 as expected |
 | [`mgr/pg_merge_primary_override`](mgr/pg_merge_primary_override/) | A primary override on the merge target can stall a PG merge | 76731 | 19.2.6 20.2.4 | 19.2.7 20.2.5 21.2.0 | 5 of 5 as expected |
 | [`mgr/prometheus_rbd_pool_list_change_breaks_scrape`](mgr/prometheus_rbd_pool_list_change_breaks_scrape/) | Prometheus module and a shorter list of RBD pools | 81782 | 17.2.8 18.2.8 19.2.8 20.2.6 21.2.0 | 19.2.9 21.2.1 | 7 of 7 as expected, 7 by earlier code |
 | [`mgr/session_dropped_on_idle_timeout`](mgr/session_dropped_on_idle_timeout/) | Session of a reporting daemon with the manager | 81784 | 17.2.8 18.2.8 19.2.9 20.2.6 21.2.0 | 21.2.1 | 6 of 6 as expected |
@@ -68,10 +69,13 @@ have not run again since the code of the experiment changed.
 | Experiment | Subject | Ceph Tracker | Affected | Not affected | Data |
 | --- | --- | --- | --- | --- | --- |
 | [`mon/auth_caps_as_string_aborts_mon`](mon/auth_caps_as_string_aborts_mon/) | Auth command with its caps in one string | 54558 | 17.2.3 | 17.2.4 18.2.0 | 3 of 3 as expected, 3 by earlier code |
+| [`mon/blaum_roth_profile_with_bad_w_aborts_mon`](mon/blaum_roth_profile_with_bad_w_aborts_mon/) | Erasure code profile with a w that is not a number | 84565 | 21.2.0 21.2.2 | 20.2.6 | 3 of 3 as expected |
 | [`mon/blocklist_entry_keeps_first_expiry`](mon/blocklist_entry_keeps_first_expiry/) | New expiry time for an entry of the blocklist | 85690 | 17.2.8 18.2.8 19.2.9 20.2.6 21.2.2 |  | 5 of 5 as expected |
 | [`mon/config_target_whitespace_not_trimmed`](mon/config_target_whitespace_not_trimmed/) | Configuration target with trailing spaces | 77598 | 17.2.8 18.2.8 19.2.9 20.2.2 | 20.2.3 21.2.0 | 6 of 6 as expected |
 | [`mon/dns_srv_reply_over_512_bytes`](mon/dns_srv_reply_over_512_bytes/) | Monitors from a long DNS SRV reply | 68064 | 17.2.8 18.2.8 19.2.9 20.2.6 | 21.2.0 | 5 of 5 as expected, 5 by earlier code |
+| [`mon/fs_authorize_changes_existing_caps`](mon/fs_authorize_changes_existing_caps/) | Authorization of a client that already has other rights | 82226 | 19.2.0 19.2.9 20.2.6 21.2.2 | 18.2.8 | 5 of 5 as expected |
 | [`mon/fs_authorize_multi_cap_abort`](mon/fs_authorize_multi_cap_abort/) | Authorization of a client for two paths | 64127 | 19.2.0 | 19.2.1 | 2 of 2 as expected |
+| [`mon/fs_new_with_standby_replay_aborts_mon`](mon/fs_new_with_standby_replay_aborts_mon/) | Creation of a filesystem that allows standby-replay | 80550 | 20.2.0 20.2.6 21.2.0 21.2.2 |  | 4 of 4 as expected |
 | [`mon/health_mute_bad_ttl_abort`](mon/health_mute_bad_ttl_abort/) | Health mute with a duration in an unknown unit | 58003 | 17.2.7 | 17.2.8 18.2.0 | 3 of 3 as expected, 3 by earlier code |
 | [`mon/log_ack_peon`](mon/log_ack_peon/) | Cluster log acknowledgements through a peon | 81604, 81511, 70380 | 19.2.3 19.2.5 19.2.8 20.2.0 20.2.4 20.2.6 21.2.0 21.2.2 | 19.2.2 | 9 of 9 as expected |
 | [`mon/osd_destroy_during_kv_proposal_mon_abort`](mon/osd_destroy_during_kv_proposal_mon_abort/) | Destruction of an OSD during a config-key change | 59813 | 17.2.8 18.2.4 | 18.2.5 19.2.0 | 4 of 4 as expected, 4 by earlier code |
@@ -153,6 +157,7 @@ have not run again since the code of the experiment changed.
 | [`rgw/empty_sse_header`](rgw/empty_sse_header/) | RGW PUT with an empty server-side encryption header | 79506, 80258, 80260, 80259 | 20.2.4 | 20.2.5 21.2.0 | 3 of 3 as expected, 3 by earlier code |
 | [`rgw/encrypted_multipart_transition`](rgw/encrypted_multipart_transition/) | Reading an SSE-C multipart object after lifecycle transition | 23264 | 19.2.6 20.2.1 | 19.2.7 20.2.2 | 4 of 4 as expected |
 | [`rgw/failback_aborts_secondary_gateway`](rgw/failback_aborts_secondary_gateway/) | Failback to the first zone | 80439 | 20.2.6 21.2.0 | 21.2.1 | 3 of 3 as expected, 3 by earlier code |
+| [`rgw/failed_full_sync_not_retried`](rgw/failed_full_sync_not_retried/) | Bucket that fails during the full data sync of a zone | 81830 | 18.2.8 19.2.8 20.2.6 21.2.2 | 17.2.8 19.2.9 | 6 of 6 as expected |
 | [`rgw/full_sync_percent_key_stuck`](rgw/full_sync_percent_key_stuck/) | Full sync of keys with a percent sign | 71998 | 17.2.8 18.2.8 19.2.8 | 19.2.9 20.2.0 | 5 of 5 as expected, 5 by earlier code |
 | [`rgw/gap_list_reports_existing_objects`](rgw/gap_list_reports_existing_objects/) | Gap list and keys with an underscore | 80918 | 17.2.8 18.2.8 19.2.9 20.2.6 21.2.0 | 21.2.1 | 6 of 6 as expected, 6 by earlier code |
 | [`rgw/gc_max_objs_live_increase_crash`](rgw/gc_max_objs_live_increase_crash/) | More garbage collection shards on a running gateway | 75958 | 17.2.8 18.2.8 19.2.6 20.2.2 | 19.2.7 20.2.3 | 6 of 6 as expected, 6 by earlier code |
