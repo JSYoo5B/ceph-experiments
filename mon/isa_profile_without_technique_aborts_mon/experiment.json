@@ -1,0 +1,17 @@
+{
+  "title": "Profile for the ISA plugin without a technique",
+  "timeout": "15m",
+  "defects": [
+    {
+      "refs": [{"tracker": 81426}],
+      "versions": {
+        "20.2.6": "before",
+        "21.2.0": "affected",
+        "21.2.2": "affected"
+      },
+      "unavailable": {
+        "fixed": "No release has a correction."
+      }
+    }
+  ]
+}
