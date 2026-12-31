@@ -20,6 +20,7 @@ have not run again since the code of the experiment changed.
 | [`cephfs/create_crashes_client_when_async_dirops_disabled`](cephfs/create_crashes_client_when_async_dirops_disabled/) | Creates without asynchronous directory operations | 78844 | 18.2.8 19.2.8 20.2.6 21.2.2 | 19.2.9 | 5 of 5 as expected, 5 by earlier code |
 | [`cephfs/dangling_symlink_create`](cephfs/dangling_symlink_create/) | libcephfs creates through a dangling symlink at the new name | 82376 | 19.2.3 19.2.8 20.2.0 20.2.6 21.2.0 21.2.2 | 19.2.2 | 7 of 7 as expected |
 | [`cephfs/dashboard_evict_one_client_evicts_all`](cephfs/dashboard_evict_one_client_evicts_all/) | Eviction of one client in the Dashboard | 59418 | 17.2.6 | 17.2.7 18.2.0 | 3 of 3 as expected, 3 by earlier code |
+| [`cephfs/data_pool_of_two_filesystems_mixes_files`](cephfs/data_pool_of_two_filesystems_mixes_files/) | Data pool of one filesystem added to another one | 54111 | 17.2.8 | 18.2.0 19.2.0 | 3 of 3 as expected |
 | [`cephfs/deep_tree_subvolume_purge_stuck`](cephfs/deep_tree_subvolume_purge_stuck/) | Removal of a subvolume with a deep directory tree | 71648 | 17.2.8 18.2.8 19.2.9 20.2.2 | 20.2.3 21.2.0 | 6 of 6 as expected |
 | [`cephfs/empty_path_statxat_chownat_aborts_client`](cephfs/empty_path_statxat_chownat_aborts_client/) | Calls of libcephfs with an empty path | 68189 | 17.2.8 18.2.7 19.2.2 | 18.2.8 19.2.3 20.2.0 | 6 of 6 as expected |
 | [`cephfs/flock_upgrade_then_unlock_leaves_held_lock`](cephfs/flock_upgrade_then_unlock_leaves_held_lock/) | Unlock during the upgrade of a flock | 79952 | 17.2.8 18.2.8 19.2.8 20.2.6 21.2.2 | 19.2.9 | 6 of 6 as expected, 6 by earlier code |
@@ -92,6 +93,7 @@ have not run again since the code of the experiment changed.
 
 | Experiment | Subject | Ceph Tracker | Affected | Not affected | Data |
 | --- | --- | --- | --- | --- | --- |
+| [`rbd/ec_sparse_read_past_end`](rbd/ec_sparse_read_past_end/) | Reply to a sparse read behind the written part of an RBD object on an erasure coded pool | 74394 | 17.2.8 18.2.8 19.2.3 20.2.2 | 19.2.4 20.2.3 21.2.0 | 7 of 7 as expected |
 | [`rbd/encrypted_fast_diff_offsets`](rbd/encrypted_fast_diff_offsets/) | Offsets of a fast diff of an encrypted image | 66570 | 17.2.7 18.2.4 | 17.2.8 18.2.5 19.2.0 | 5 of 5 as expected |
 | [`rbd/encrypted_migration_source_returns_ciphertext`](rbd/encrypted_migration_source_returns_ciphertext/) | Reads of an encrypted image during its migration | 53674 | 17.2.7 | 17.2.8 18.2.5 19.2.1 | 4 of 4 as expected |
 | [`rbd/force_promote_user_snap_crash`](rbd/force_promote_user_snap_crash/) | Forced promotion after a user snapshot | 70075 | 17.2.8 18.2.4 19.2.2 | 18.2.5 19.2.3 20.2.0 | 6 of 6 as expected |
@@ -162,6 +164,7 @@ have not run again since the code of the experiment changed.
 | [`rgw/list_buckets_truncated`](rgw/list_buckets_truncated/) | RGW list of more buckets than one chunk | 57901 | 17.2.5 | 17.2.6 18.2.0 | 3 of 3 as expected, 3 by earlier code |
 | [`rgw/long_key_location_leaks_memory`](rgw/long_key_location_leaks_memory/) | The Location of a multipart upload with a long key | 68658 | 17.2.8 18.2.4 19.2.2 | 18.2.5 19.2.3 | 5 of 5 as expected, 5 by earlier code |
 | [`rgw/lua_copyfrom_access_crashes_gateway`](rgw/lua_copyfrom_access_crashes_gateway/) | Lua script of RGW that reads the source of a copy | 59381 | 17.2.7 18.2.2 | 17.2.8 18.2.4 | 4 of 4 as expected, 4 by earlier code |
+| [`rgw/multi_delete_leaves_version_readable`](rgw/multi_delete_leaves_version_readable/) | DeleteObjects with a version and one that does not exist | 80886, 72375 | 19.2.4 19.2.9 20.2.1 20.2.6 21.2.0 | 19.2.3 20.2.0 21.2.1 | 8 of 8 as expected |
 | [`rgw/multidelete_notification_use_after_free`](rgw/multidelete_notification_use_after_free/) | DeleteObjects on a bucket with notifications | 63580 | 17.2.7 18.2.4 | 17.2.6 17.2.8 18.2.5 | 5 of 5 as expected, 5 by earlier code |
 | [`rgw/multipart_complete_ignores_if_none_match`](rgw/multipart_complete_ignores_if_none_match/) | If-None-Match for the completion of a multipart upload | 73076 | 17.2.8 18.2.8 19.2.9 20.2.0 | 20.2.1 | 5 of 5 as expected, 5 by earlier code |
 | [`rgw/multipart_complete_overlap_gc`](rgw/multipart_complete_overlap_gc/) | Overlapping completions of an upload | 75375 | 17.2.8 18.2.8 19.2.9 20.2.6 | 21.2.0 | 5 of 5 as expected |
@@ -177,6 +180,7 @@ have not run again since the code of the experiment changed.
 | [`rgw/object_lock_date_past_2106`](rgw/object_lock_date_past_2106/) | RGW object lock retention until a date after 2106 | 63537 | 17.2.7 18.2.2 | 17.2.8 18.2.4 | 4 of 4 as expected, 4 by earlier code |
 | [`rgw/object_lock_days_overflow`](rgw/object_lock_days_overflow/) | RGW default retention of more than 24855 days | 56993 | 17.2.7 18.2.0 | 17.2.8 18.2.1 | 4 of 4 as expected, 4 by earlier code |
 | [`rgw/olh_rollback_changes_mtime`](rgw/olh_rollback_changes_mtime/) | Time of an object after a failed write | 81668 | 17.2.8 18.2.8 19.2.9 20.2.6 21.2.0 | 21.2.1 | 6 of 6 as expected, 6 by earlier code |
+| [`rgw/omap_datalog_info_without_shard`](rgw/omap_datalog_info_without_shard/) | Status of a data log of type omap that has no entries | 83065 | 20.2.0 20.2.6 | 19.2.9 21.2.0 21.2.2 | 5 of 5 as expected |
 | [`rgw/opa_authorization_bucket_request_crash`](rgw/opa_authorization_bucket_request_crash/) | RGW OPA authorization of a request without an object | 55286 | 17.2.3 | 17.2.4 18.2.0 | 3 of 3 as expected, 3 by earlier code |
 | [`rgw/over_1024_persistent_topics_stall_notifications`](rgw/over_1024_persistent_topics_stall_notifications/) | More than 1024 persistent notification topics | 73812 | 17.2.8 18.2.8 19.2.8 20.2.2 | 19.2.9 20.2.3 | 6 of 6 as expected |
 | [`rgw/part_number_get_returns_ciphertext`](rgw/part_number_get_returns_ciphertext/) | A read by part number of an encrypted object | 68292 | 18.2.8 19.2.0 | 18.2.7 19.2.1 20.2.0 | 5 of 5 as expected, 5 by earlier code |
