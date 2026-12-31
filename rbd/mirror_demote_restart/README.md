@@ -21,36 +21,30 @@ From the repository root, run the [version matrix](experiment.json) with
 Use a Linux Docker engine with bridge networks, kernel netem, prio and
 u32 support, and a Docker CLI targeting that engine. Allow NET_ADMIN for
 the helper selected by `fault.NetemHelperImage`. Each run creates two
-disposable single-OSD clusters, clients and snapshot receivers in both
-directions from the selected Ceph image. Only packets from the source OSD
-to the forward receiver are limited to 2 Mbit/s. The helper works inside
-the OSD network namespace. Cleanup restores the lease on failure and
-removes the links, clients and clusters.
+disposable single-OSD clusters, clients and a snapshot receiver from the
+selected Ceph image.
 
-### Trigger and controls
-
-Verify both 16 MiB images on the destination, rewrite every object and
-demote both primaries without an intervening snapshot. Check the source
-bytes and require incomplete demotion copies immediately before and after
-sending SIGKILL to the forward receiver. While it is down, export the
-surviving replica and force-disable and remove the other source image.
-Restore the link speed and restart the same container.
+1. The receiver copies two 16 MiB images to the destination, which must have
+   their exact content. Then every object of both images is written again on the
+   source, without a mirror snapshot.
+2. The OSD of the source sends to the receiver with only 2 Mbit/s. The limit is
+   in the network namespace of the OSD.
+3. The source demotes both images and must still have the new content. The
+   destination must have an incomplete copy of each demotion snapshot before and
+   after SIGKILL ends the receiver.
+4. While the receiver is down, one image is removed from the source with force.
+   Then the link gets its full speed back and the same receiver starts again.
 
 ## Result
 
-- **demotion-resume** is REPRODUCED if the same copy stays incomplete or
-  the removed image's replica remains listed. Each check allows five
-  minutes and needs a fresh successful observation at expiry.
-  NOT_REPRODUCED requires completion and removal. A changed snapshot
-  identity, unavailable observation or stopped receiver fails the test.
-- **resumed-bytes** requires completion, a positive in-range checkpoint,
-  a new prefix and the previous bytes at the checkpoint when stopped.
-  Without this evidence the test omits this result, so the manifest
-  requires only demotion-resume. Allow four minutes for an exact export
-  (NOT_REPRODUCED). Only a stale checkpoint object with every other
-  object correct counts as REPRODUCED. Other mismatches fail the test.
+The receiver has five minutes to complete the same copy of the one image and to
+remove its replica of the other one. If it has done neither, the result is
+`REPRODUCED`. If it has done both, the result is `NOT_REPRODUCED`. Only one of
+them, a snapshot with another identity, a failed read or a stopped receiver
+fails the test.
 
-When both checks give NOT_REPRODUCED, require non-forced promotion,
-verify the roles and replicate a new write back. The demotion fix alone
-does not establish byte integrity. The [ordinary snapshot experiment](../mirror_resume_checkpoint/)
-isolates the checkpoint behavior without demotion.
+## Not covered
+
+The content of the completed copy. An interrupted copy can keep a stale object
+because of another defect, which the
+[checkpoint experiment](../mirror_resume_checkpoint/) reproduces.

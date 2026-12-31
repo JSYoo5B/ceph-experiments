@@ -24,9 +24,9 @@ It has no releases and no stable API.
 | `internal/experiment` | The contract between a test and the runner: image selection, result lines, `experiment.json` and its index |
 | `internal/harness` | Starts what `setup.yaml` describes, and the few helpers that keep the tests readable |
 
-The test function of an experiment (`native_test.go`) states the experiment:
-**given** this cluster, **when** this happens, **then** the version shows the
-defect or not.
+`experiment_test.go` states the experiment: **given** this cluster, **when** this
+happens, **then** the version shows the defect or not. The steps are in the
+`helpers*.go` next to it.
 
 Clusters, gateways and clients come from
 [ceph-testcontainers-go](https://github.com/JSYoo5B/ceph-testcontainers-go).
@@ -78,8 +78,7 @@ with `-image`, including a local build with a candidate fix:
 ```
 
 `-n` prints what would run. `go test ./...` needs no Docker: it checks the
-runner, the manifests and each experiment's judgement, and skips the native
-tests.
+runner, the manifests and the helpers, and skips the native tests.
 
 ### Recording results
 

@@ -22,16 +22,16 @@ Squid is corrected in 19.2.9. Quincy, Reef, Tentacle up to 20.2.6 and Umbrella u
 ./experiment run cephfs/flock_upgrade_then_unlock_leaves_held_lock
 ```
 
-One cluster with one OSD and a filesystem. A program has two libcephfs clients, A and B,
-and gives the owner of each lock itself.
+Each case has a cluster with one OSD and a filesystem of its own, because the locks and
+sessions of one case could be left for the next. A program has two libcephfs clients, A
+and B, and gives the owner of each lock itself.
 
-1. As the control, both clients take a shared lock on a file and unlock it. B must then
-   get an exclusive lock.
-2. On another file both take a shared lock, and a thread of A asks for an exclusive one.
-   It must still wait after five seconds.
-3. The trigger is an unlock of A for the same owner. The waiting call must end with
-   `EINTR`.
-4. B unlocks too, and then asks for an exclusive lock for 30 seconds.
+1. Both take a shared lock on a file.
+2. In one case, a thread of A asks for an exclusive lock. It must still wait after five
+   seconds. The other case, the control, leaves this out.
+3. A unlocks the file for the same owner. A waiting call must end with `EINTR`.
+4. B unlocks too, and then asks for an exclusive lock for 30 seconds. It must get it in
+   the control.
 
 ## Result
 

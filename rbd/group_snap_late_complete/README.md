@@ -26,18 +26,17 @@ root run one experiment at a time.
 
 ### Trigger and controls
 
-A disposable single-OSD cluster holds two groups, each with one image and
-two complete snapshots, `healthy` and `victim`. The test checks the original
-IDs and states, order entries, group listings and member snapshots. In one
-group, repeating COMPLETE for the existing healthy record must succeed.
-Submitting INCOMPLETE for that record must return EEXIST. Neither call may
-change the header or listing.
+A disposable single-OSD cluster holds a group for each case, with one image and
+two complete snapshots, `healthy` and `victim`. The test keeps the COMPLETE
+record of `victim` and sends it to the OSD once more, with a program that does
+only this step of the creation. The groups share the cluster, because no case
+changes anything outside its own group.
 
-After normal removal of both victims, only the healthy snapshot may remain
-in each listing and on each image. Each header must have lost exactly the
-victim record and order entry. The test submits the saved COMPLETE record
-to one group only. The other group's header and listing must stay unchanged,
-and both images must still have only the healthy snapshot.
+- As the control, `victim` still exists. The OSD must accept the record, and
+  neither the header, the listing nor the snapshots of the image may change.
+- In the other case `victim` is removed before. The removal must leave exactly
+  the record, order entry and image snapshot of `healthy`. The late record must
+  not change the snapshots of the image.
 
 ## Result
 

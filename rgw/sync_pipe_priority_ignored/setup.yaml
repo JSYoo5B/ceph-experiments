@@ -1,0 +1,23 @@
+timeout: 30m
+# The test runs on a bridge network and again on the host network.
+clusters:
+  source: &zone
+    osds: 1
+    # The pools of the placement that the test creates in both zones.
+    pools:
+      - {name: tc-sync-index, application: rgw, pgs: 1}
+      - {name: tc-sync-extra, application: rgw, pgs: 1}
+      - {name: tc-sync-standard, application: rgw, pgs: 1}
+      - {name: tc-sync-ia, application: rgw, pgs: 1}
+    ceph_options:
+      osd:
+        # Skip the benchmark that each new OSD runs at its start.
+        osd_mclock_skip_benchmark: true
+  destination: *zone
+# One zone per cluster. The sync policy of the test limits the flow to one
+# direction, from source to destination.
+multisite:
+  zonegroups:
+    us-east-1: [source, destination]
+s3_client:
+  timeout: 15s

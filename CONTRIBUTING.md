@@ -19,76 +19,115 @@ manual and the recorded results.
 
 ### The test
 
-The test function reads as one sentence: on this cluster (given), doing this
-(when) shows the defect or not (then). A reader should understand the
-experiment from it alone.
+`experiment_test.go` is the only file that a reader needs to understand the
+experiment. It shows what is compared and what happens in each case, and
+nothing else:
 
 ```go
-// removeMalformed removes schedules with malformed arguments and prints the
-// exit codes by handler.
-//
-//go:embed remove_malformed.py
-var removeMalformed string
+type uploadCase struct {
+	stopHeadOSD  bool
+	uploadStatus int
+	// reproducesOnAffected tells whether an affected version shows the defect. No version
+	// shows it in the other case, which is the control.
+	reproducesOnAffected bool
+}
 
-// TestMalformedScheduleRemoval reports whether removing an RBD schedule with
-// malformed arguments succeeds when there is no schedule.
-func TestMalformedScheduleRemoval(t *testing.T) {
-	// Given a cluster without trash purge and mirror snapshot schedules.
-	lab := harness.Start(t)
-	lab.Exec("ceph", "mgr", "module", "enable", "rbd_support")
+// TestUpload uploads an object while the OSD with the heads of the bucket runs or not.
+func TestUpload(t *testing.T) {
+	for name, c := range map[string]uploadCase{
+		"the head OSD keeps running": {
+			stopHeadOSD: false, uploadStatus: http.StatusOK,
+			reproducesOnAffected: false,
+		},
+		"the head OSD stops until the upload times out": {
+			stopHeadOSD: true, uploadStatus: http.StatusRequestTimeout,
+			reproducesOnAffected: true,
+		},
+	} {
+		t.Run(name, func(t *testing.T) { testUpload(t, c) })
+	}
+}
 
-	// When "schedule remove dummy" and "schedule remove 1d dummy" run without
-	// a schedule and, as the control, with one.
-	codes := harness.Decode[map[string][]int](t, lab.Python(removeMalformed))
-	t.Logf("exit codes: %v", codes)
+func testUpload(t *testing.T, c uploadCase) {
+	// Given a bucket whose heads and data are on different OSDs.
+	...
 
-	// Then an affected version accepts them without a schedule instead of
-	// returning EINVAL, which it returns with one.
-	lab.Report(judge(codes))
+	// When the object is uploaded.
+	...
+
+	// Then the object is intact. The defect is reproduced if its data is missing.
+	got := read(lab, "object")
+	if !c.reproducesOnAffected {
+		requireIntact(t, got)
+		return
+	}
+	switch got {
+	case dataMissing:
+		lab.Reproduced("the object is there, but its data is missing")
+	case intact:
+		lab.NotReproduced()
+	default:
+		t.Fatalf("the object neither is intact nor lacks only its data: %+v", got)
+	}
 }
 ```
 
-- **Given**: `harness.Start` creates the clusters and connections that
-  `setup.yaml` describes, from the image under test, and removes them when the
-  test ends. If one component must stay on a fixed version, the manual names it
-  and says why. The preparation and the controls that must hold first follow in
-  short calls.
+- **Blocks**: a given, a when and a then, each with a comment that says what it
+  establishes. Do not reduce a block to one call that hides its steps. Move
+  only the long steps to helpers named after what they do.
+- **Given**: `harness.Start` creates the clusters that `setup.yaml` describes,
+  from the image under test, and removes them when the test ends. The
+  preparation and the controls that must hold first follow. If one component
+  must stay on a fixed version, the manual names it and says why.
 - **When**: only the operation that causes the defect. Values that decide the
-  result, such as sizes, offsets, flags and the order of steps, stay visible in
-  the code. The trigger is always code of the experiment, never a shared helper.
-- **Then**: one judgement, passed to `Report`.
+  result, such as sizes, offsets, options, flags and the order of steps, stay
+  visible here and not in a helper.
+- **Then**: the comparison of what was observed. `lab.Reproduced` takes the
+  symptom as a fixed sentence, and `lab.NotReproduced` nothing. Any other
+  observation fails the test.
+- **Table**: only if the experiment compares a normal request with one that
+  triggers the defect on the same version. It is a `map[string]struct` in a
+  function that does nothing else, and the test takes the case as its argument.
+  A single sequence has no table. A control reports no result.
+- **Cluster**: each case starts its own. Cases may share one to save time if
+  none can change the result of another, such as with a directory or a bucket
+  each. A comment says why. A case that stops a daemon or changes the options of
+  the cluster has its own.
 
-Long steps go into helpers named after what they establish, not into comments
-that divide a long function. Write plain Go without a test framework.
+A result comes from what was observed, never from the version. A failed setup,
+condition, control or trigger fails the test, and so does an observation that
+could not be made. It is never an absent symptom. Remove everything the test
+creates, also after a failure. Write plain Go without a test framework.
 
-The judgement is `func(observed ...) ([]string, error)` on plain values:
+`harness.OnNetwork` selects the network and names the variant. Each variant has a
+test function of one line that calls the common one. `lab.In(t)` binds the lab to
+a subtest.
 
-- It returns the observed symptoms. None means `NOT_REPRODUCED`.
-- It returns an error if the observation is incomplete or fits neither outcome.
-  `Report` then fails the test.
-- It derives the result from what was observed, never from the version.
-- Its tests run without Docker and include the observations it must refuse.
-
-A failed setup, condition, control or trigger fails the test. An observation
-that could not be made is a failure too, never an absent symptom. Remove
-everything the test creates, also after a failure.
-
-`lab.Defect(name).Report` reports one of several defects by its name in
-`experiment.json`. `harness.OnNetwork` selects the network and names the
-variant. `lab.In(t)` binds the lab to a subtest.
-
-An experiment of the kind observation calls `lab.Observe` instead of `Report`,
-at least once, after its controls held. Give each behavior a stable name and a
+An experiment of the kind observation calls `lab.Observe` in its then block, at
+least once and after its controls held. Give each behavior a stable name and a
 short value without sizes, times or generated names, so that runs can be
 compared.
 
 | File | Contents |
 | --- | --- |
-| `native_test.go` | The native test and its steps |
-| `judge_test.go` | The judgement. A small one can stay in `native_test.go` |
-| `judge_cases_test.go` | The tests of the judgement without Docker |
-| `*.py` | Programs that run in a container, embedded with `go:embed`. A few lines can stay in the test |
+| `experiment_test.go` | The table, if there is one, and the given, when and then |
+| `helpers.go` | The steps. Split it by what they are about, such as `helpers_osd.go` and `helpers_s3.go`, if there are several subjects |
+| `helpers_test.go` | Tests without Docker of helpers that parse or compute something. Other helpers need none |
+| `*.py` | Programs that run in a container, embedded with `go:embed` |
 | `setup.yaml` | The clusters and how they are connected |
+
+### Python
+
+Write a step in Go with the commands of Ceph if they can do it. Python is for
+what they cannot, such as a call of a library or several clients in one process.
+
+- One program does one step, and Go keeps the order of the steps. If the steps
+  must share a process, the comment of the when block lists them with numbers,
+  and the program has the same numbers.
+- The program takes the values of the case as arguments and prints what it
+  observed. Go compares it.
+- The name says what the program does, such as
+  `send_group_snapshot_record.py`, not `probe.py`.
 
 ### `setup.yaml`
 
@@ -166,8 +205,10 @@ requires that the running cluster has the values.
 }
 ```
 
-- Each defect that is decided on its own is an entry. Several entries need a
-  `name` and a `title` each.
+- An experiment is about one defect. Defects with different tracker reports are
+  different experiments, also when the same setup can show both. Several entries,
+  each with a `name` and a `title`, are only for a report with several parts that
+  are decided on their own. `lab.Defect(name)` reports one of them.
 - `refs` holds the Ceph tracker numbers. An entry without a `relation` reports
   the defect itself. The others are `duplicate`, `backport`, `introduced-by`
   and `related`. A defect that no entry reports says why in `untracked`.
@@ -214,15 +255,15 @@ history in it; results belong to `results.jsonl`.
 Write a helper in the experiment, also when another experiment has a similar
 one. A reader should find the given, when and then in one directory.
 
-Move a helper to `internal/harness` only if the flow of several tests would
-clearly be hard to follow without it, such as signing an S3 request or a
-multipart upload. That a second experiment could use it is not enough. Remove a
+`internal/harness` has only what is hard about building the environment, and what
+runs a command or a request in it and returns the result, such as signing an S3
+request. That a second experiment could use it is not enough. Remove a
 helper that nothing uses any more.
 
 These never go there:
 
 - triggers, conditions, controls and other steps of a scenario
-- judgements about a Ceph component. If ceph-testcontainers-go lacks an
+- payloads, and judgements about a Ceph component. If ceph-testcontainers-go lacks an
   operation or an observation, improve it there.
 
 The `internal` packages of ceph-testcontainers-go cannot be imported: use its

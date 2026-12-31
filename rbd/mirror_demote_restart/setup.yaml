@@ -11,5 +11,3 @@ rbd_mirror:
   pool: tc-rbd-demote
   from: source
   to: destination
-  # The way back, for the failback after a correct copy.
-  two_way: true

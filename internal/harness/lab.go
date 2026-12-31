@@ -304,6 +304,18 @@ func (l *Lab) Defect(name string) *Lab {
 	return &named
 }
 
+// Reproduced reports that the defect showed the symptom.
+func (l *Lab) Reproduced(symptom string) {
+	l.T.Helper()
+	l.Report([]string{symptom}, nil)
+}
+
+// NotReproduced reports that every condition held and the defect did not show.
+func (l *Lab) NotReproduced() {
+	l.T.Helper()
+	l.Report(nil, nil)
+}
+
 // Report prints the result that a judgement returned: REPRODUCED with
 // symptoms and NOT_REPRODUCED without. An error of the judgement means that
 // the observations do not answer the question, which fails the test. So does
