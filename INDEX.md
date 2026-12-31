@@ -127,6 +127,7 @@ have not run again since the code of the experiment changed.
 | [`rbd/python_encryption_load2_rejects_text`](rbd/python_encryption_load2_rejects_text/) | Text passphrases in encryption_load2 | 80552 | 18.2.8 19.2.8 20.2.6 21.2.0 | 19.2.9 21.2.1 | 6 of 6 as expected |
 | [`rbd/python_group_images_missing_group_is_empty`](rbd/python_group_images_missing_group_is_empty/) | Images of a missing group | 78108 | 17.2.8 18.2.8 19.2.9 20.2.6 | 21.2.0 | 5 of 5 as expected, 5 by earlier code |
 | [`rbd/python_group_snaps_missing_group_crashes`](rbd/python_group_snaps_missing_group_crashes/) | Snapshots of a missing group in Python | 78034 | 20.2.0 20.2.4 | 17.2.8 18.2.8 19.2.9 20.2.5 21.2.0 | 7 of 7 as expected |
+| [`rbd/regrown_range_missing_in_fast_diff`](rbd/regrown_range_missing_in_fast_diff/) | Fast diff of an image that shrank and grew again | 84719 | 17.2.8 18.2.4 18.2.8 19.2.9 20.2.6 21.2.2 | 17.2.7 18.2.2 | 8 of 8 as expected |
 | [`rbd/rollback_missing_in_fast_diff`](rbd/rollback_missing_in_fast_diff/) | Fast diff after a rollback of an image | 82974, 84713 | 17.2.8 18.2.8 19.2.9 20.2.6 21.2.2 |  | 5 of 5 as expected |
 | [`rbd/schedule_remove`](rbd/schedule_remove/) | Malformed RBD schedule removal | 70640, 70675 | 19.2.2 | 19.2.3 20.2.4 21.2.0 | 4 of 4 as expected |
 | [`rbd/support_blocklist_stops_schedules`](rbd/support_blocklist_stops_schedules/) | Mirror snapshot schedule after a blocklisted manager client | 56724 | 17.2.6 | 17.2.7 18.2.0 | 3 of 3 as expected, 3 by earlier code |
