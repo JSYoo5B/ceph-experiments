@@ -4,10 +4,15 @@
 
 A client can create an erasure code profile for the plugin `isa` without the technique and
 the number of coding chunks `m`. The monitors complete such a profile from the default profile
-only if this one has the same plugin. With another default plugin the leader of the monitors
-aborts in the affected versions (Ceph Tracker 81426). The client then sends the command to the
-next leader, which aborts too. The cluster has no quorum any more until an administrator starts
-the monitors again.
+only if this one has the same plugin. With another default plugin the affected versions read
+the missing values from other content of the memory (Ceph Tracker 81426). What happens depends
+on this content:
+
+- The leader of the monitors aborts. The client then sends the command to the next leader, which
+  aborts too. The cluster has no quorum any more until an administrator starts the monitors
+  again.
+- The monitor refuses the content as a wrong technique. The answer can have bytes that are not
+  text, and the `ceph` command then ends with a `UnicodeDecodeError`.
 
 `ErasureCodePluginIsa::factory` in
 [v21.2.2 ErasureCodePluginIsa.cc](https://github.com/ceph/ceph/blob/v21.2.2/src/erasure-code/isa/ErasureCodePluginIsa.cc)
@@ -36,8 +41,10 @@ One cluster with three monitors. The test creates profiles for the plugin `isa` 
 ## Result
 
 - `REPRODUCED`: at least one monitor ends with a crash in `ErasureCodePluginIsa::factory`, and
-  the command has no answer after 45 seconds.
-- `NOT_REPRODUCED`: all monitors run, and the command has an answer. This can be an error.
+  the command has no answer after 45 seconds. Or all monitors run, and the answer refuses a
+  technique.
+- `NOT_REPRODUCED`: all monitors run, and the command has another answer. This can be an error
+  about the missing values.
 
 A monitor that ends for another reason fails the run.
 

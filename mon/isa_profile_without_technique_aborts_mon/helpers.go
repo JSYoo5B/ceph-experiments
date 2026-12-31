@@ -15,6 +15,15 @@ import (
 type reply struct {
 	Answered bool
 	ExitCode int
+	// WrongTechnique tells whether the monitor refused a technique.
+	WrongTechnique bool
+}
+
+// refusesTechnique tells whether the errors of the ceph command are about the technique. The
+// monitor quotes the technique in its answer. If this is not text, the command cannot decode
+// the answer.
+func refusesTechnique(stderr string) bool {
+	return strings.Contains(stderr, "is not a valid coding technique") || strings.Contains(stderr, "UnicodeDecodeError")
 }
 
 var succeeded = reply{Answered: true}
@@ -31,7 +40,7 @@ func createProfile(lab *harness.Lab, name string, values ...string) reply {
 	if err != nil && !(result.TimedOut && errors.Is(err, ceph.ErrNativeCommandIncomplete)) {
 		lab.T.Fatalf("%q: %v", args, err)
 	}
-	r := reply{Answered: !result.TimedOut, ExitCode: result.ExitCode}
+	r := reply{!result.TimedOut, result.ExitCode, refusesTechnique(string(result.Stderr))}
 	lab.T.Logf("%q: %+v %s", args, r, result.Stderr)
 	return r
 }

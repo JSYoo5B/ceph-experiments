@@ -19,12 +19,16 @@ func TestCreateProfile(t *testing.T) {
 	// When another profile has neither a technique nor a number of coding chunks.
 	got := createProfile(lab, "tc-short", "k=4")
 
-	// Then the monitors use defaults or refuse the profile. The defect is reproduced if the
-	// leader aborts, because the plugin reads values that the profile does not have. The
-	// command then gets no answer, because the client also sends it to the next leader.
+	// Then the monitors use defaults or refuse the profile for the missing values. The defect is
+	// reproduced if the plugin reads values that the profile does not have, and so gets other
+	// content of the memory. Either the leader aborts, and the command gets no answer because the
+	// client also sends it to the next leader. Or the monitor refuses this content as a wrong
+	// technique, although the profile names none.
 	switch aborted := countAborted(readMonitors(lab)); {
 	case aborted > 0 && !got.Answered:
 		lab.Reproduced("monitors aborted and the command got no answer")
+	case aborted == 0 && got.WrongTechnique:
+		lab.Reproduced("the monitor refused a technique that the profile does not name")
 	case aborted == 0 && got.Answered:
 		lab.NotReproduced()
 	default:
