@@ -1,0 +1,15 @@
+timeout: 12m
+cluster:
+  osds: 3
+  pools:
+    - name: tc-pool
+      application: rados
+      # Each placement group starts some recoveries before the limit holds it.
+      pgs: 1
+      # The test raises this to 3, and the third copy needs a recovery.
+      replicas: 2
+      min_size: 1
+  ceph_options:
+    osd:
+      # Skip the benchmark that each new OSD runs at its start.
+      osd_mclock_skip_benchmark: true
