@@ -119,7 +119,7 @@ func TestCompare(t *testing.T) {
 
 func TestListSeparatesKinds(t *testing.T) {
 	var out bytes.Buffer
-	if err := list(&out, testCases(), experiment.Filter{}, false); err != nil {
+	if err := list(&out, t.TempDir(), testCases(), experiment.Filter{}, false); err != nil {
 		t.Fatal(err)
 	}
 	const want = "DEFECT  TRACKER  VERSIONS\nrbd/a   1        affected 19.2.0; fixed 19.2.1\n\n" +

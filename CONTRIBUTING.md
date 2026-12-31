@@ -15,7 +15,7 @@ replace `observe` and keep the directory, so that its name and records stay.
 
 Add `<service>/<case>/`, where the service is `cephfs`, `mgr`, `mon`, `osd`,
 `rbd` or `rgw`, with a test, its fixture in `setup.yaml`, `experiment.json` and
-a manual. The recorded results come after the merge.
+a manual. The `Experiment` workflow adds the recorded results.
 
 ### The test
 
@@ -237,11 +237,15 @@ requires that the running cluster has the values.
 
 ### `results.jsonl`
 
-The `Experiment` workflow writes this file and `INDEX.md` on `main`. Do not
-change them in a pull request, except to move the file with its experiment.
-Lines are only appended, never edited or removed, also when a later run
-disagrees. `INDEX.md` shows a result that contradicts a status as `unexpected`.
-Find out why before changing either.
+The `Experiment` workflow writes this file on the branch that it runs on, and
+`INDEX.md` on `main`. Do not change them yourself, except to move the file with
+its experiment. Lines are only appended, never edited or removed, also when a
+later run disagrees. `INDEX.md` shows a result that contradicts a status as
+`unexpected`. Find out why before changing either.
+
+If GitHub reports a conflict in this file because `main` has new records of the
+same experiment, merge `main` into your branch. Git then keeps the lines of both
+sides, as `.gitattributes` says.
 
 ### The manual
 
@@ -293,5 +297,7 @@ go mod tidy -diff
 
 Before the merge, run a changed experiment on one version that has the defect
 and one that does not, on your engine or with the workflow on your branch. A new
-experiment runs on all its versions. The workflow runs all versions of every
-changed experiment after the merge and commits the data.
+experiment runs on all its versions. After the merge the workflow runs the
+versions of every changed experiment that have no record of its present code. The
+records of a run on your branch count if the merge keeps its commits and the
+code of the experiment does not change after the run.

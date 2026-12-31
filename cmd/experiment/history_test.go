@@ -80,8 +80,8 @@ func TestIndex(t *testing.T) {
 	cases[0].Title, cases[1].Title = "First", "Second"
 	cases[0].Defects[0].Refs = append(cases[0].Defects[0].Refs, experiment.Ref{Tracker: 2, Relation: "backport"})
 	// The affected version gave the wrong result, and the fixed one was only run
-	// with other code.
-	for version, commit := range map[string]string{"19.2.0": "HEAD", "19.2.1": "old"} {
+	// with other code. The last version is not in experiment.json.
+	for version, commit := range map[string]string{"19.2.0": "HEAD", "19.2.1": "old", "19.2.2": "HEAD"} {
 		r := experiment.Record{Time: "2026-01-01T00:00:00Z", Version: version, Commit: commit, Findings: []experiment.Finding{{Result: experiment.NotReproduced}}}
 		if err := addRecord(root, "rbd/a", r); err != nil {
 			t.Fatal(err)
@@ -93,10 +93,10 @@ func TestIndex(t *testing.T) {
 	}
 	const want = indexHead + "\n\n## Defects\n\n### Defects: rbd\n\n" +
 		"| Experiment | Subject | Ceph Tracker | Affected | Not affected | Data |\n| --- | --- | --- | --- | --- | --- |\n" +
-		"| [`rbd/a`](rbd/a/) | First | 1, 2 | 19.2.0 | 19.2.1 | 1 of 2, unexpected on 19.2.0 |\n\n" +
+		"| [`rbd/a`](rbd/a/) | First | 1, 2 | 19.2.0 | 19.2.1 | 1 of 2 as expected, unexpected on 19.2.0, no status for 19.2.2, 1 by earlier code |\n\n" +
 		"## Observations\n\n### Observations: rgw\n\n" +
 		"| Experiment | Subject | Ceph Tracker | Versions | Data |\n| --- | --- | --- | --- | --- |\n" +
-		"| [`rgw/b`](rgw/b/) | Second |  | 20.2.0 | 0 of 1 |\n"
+		"| [`rgw/b`](rgw/b/) | Second |  | 20.2.0 | 0 of 1, no data for 20.2.0 |\n"
 	if out.String() != want {
 		t.Errorf("got:\n%s", out.String())
 	}

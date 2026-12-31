@@ -1,0 +1,2 @@
+# Two branches can both append records. The order of the lines does not matter.
+*/*/results.jsonl merge=union
