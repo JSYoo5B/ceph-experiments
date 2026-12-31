@@ -25,12 +25,11 @@ set.
 ./experiment run rgw/tag_missing_role_segfault
 ```
 
-One cluster with one OSD and one gateway. The test adds a user with the admin
-flag and the `roles` capability, gives the ordinary user the same capability, and
-creates a role.
+One cluster with one OSD and one gateway. The test creates a role and two users
+with the `roles` capability, of which one also has the admin flag.
 
 1. As controls, the administrator must be able to tag the existing role, and the
-   ordinary user must get `404 NoSuchEntity` for a missing one.
+   other user must get `404 NoSuchEntity` for a missing one.
 2. The trigger is the request of the administrator for the missing role.
 3. The test then reads the state and the log of the gateway container and tags
    the existing role again.

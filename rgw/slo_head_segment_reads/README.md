@@ -30,30 +30,31 @@ requires x86-64-v3.
 ./experiment run rgw/slo_head_segment_reads
 ```
 
-`TestRGWSLOHeadSegmentReads` starts one OSD, one RGW with Swift and S3,
-and an administrative client from the selected image. It creates one
-user with a Swift subuser. The cluster owns all data, including the
-window markers, and is removed on cleanup.
+`TestHead` starts one OSD, one RGW with Swift and S3, and an administrative
+client from the selected image. It creates one user with a Swift subuser. All
+cases use this cluster, which owns all data, including the window markers, and
+is removed on cleanup.
 
 ### Trigger and controls
 
-Store the same 9 MiB four ways and verify each by full readback.
+Each case stores the same 9 MiB in another layout, in buckets of its own. It
+sends a full GET and then the plain HEAD.
 
-| Layout | Storage | Request |
+| Case | Storage | Requests |
 | --- | --- | --- |
-| S3 single PUT | One object | Signed HEAD |
-| S3 multipart | 5 MiB and 4 MiB parts | Signed HEAD |
-| Swift DLO | Prefix over three 3 MiB segments | Swift HEAD |
-| Swift SLO | Explicit manifest over three separate 3 MiB segments | Full Swift GET, then plain Swift HEAD |
+| Control: S3 single PUT | One object | Signed GET and HEAD |
+| Control: S3 multipart | 5 MiB and 4 MiB parts | Signed GET and HEAD |
+| Control: Swift DLO | Prefix over three 3 MiB segments | Swift GET and HEAD |
+| Trigger: Swift SLO | Explicit manifest over three separate 3 MiB segments | Swift GET and HEAD |
 
 Check the Swift manifest headers and use bucket markers and the data pool
-listing to identify the RADOS objects. Each HEAD must return 200, the
-payload length and no body. The three control HEADs must reach their
-own head or manifest object and perform only metadata operations there.
-The SLO GET must return the exact payload and show reads covering every
-segment, with at least the payload size returned by the OSD. Idle windows
-before the controls, between GET and HEAD and after HEAD must contain no
-other data pool operation.
+listing to identify the RADOS objects. Each GET must return the exact payload,
+with at least the payload size returned by the OSD. For the DLO and the SLO it
+must also show reads covering every segment. Each HEAD must return 200, the
+payload length and no body. The three control HEADs must reach their own head or
+manifest object and perform only metadata operations there. Idle windows before
+the GET, between GET and HEAD and after HEAD must contain no other data pool
+operation.
 
 ### Observing a request
 
@@ -81,7 +82,7 @@ Range header.
 - **NOT_REPRODUCED** requires no segment data read and less than 3 MiB
   returned. Segment metadata operations are allowed.
 - **No result** if setup, a request or a control fails, the history fills
-  or loses entries, request IDs repeat, the marker is missing, a counter
+  or loses entries, request IDs repeat in a window, the marker is missing, a counter
   is missing or decreases, or an unexpected object or unknown operation
   makes attribution uncertain. Partial reads and disagreement between
   coverage and byte counts also fail the test.

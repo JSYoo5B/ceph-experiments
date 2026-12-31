@@ -22,13 +22,13 @@ release. [experiment.json](experiment.json) lists the comparison set.
 ./experiment run rgw/user_quota_checked_against_writer_stats
 ```
 
-One cluster with one OSD, one gateway and two users. The first one owns a bucket,
-whose policy lets the second one store objects, and has a user quota of four
-objects.
+One cluster with one OSD and one gateway. Each case has a bucket of its own. The owner of
+the bucket has a user quota of four objects, and the policy of the bucket lets the writer
+store objects.
 
-1. The owner stores four objects. As a control, a fifth one must be refused with
-   `403 QuotaExceeded`.
-2. The trigger is three uploads of the other user into the bucket.
+1. The owner stores four objects.
+2. The writer uploads three more. In the control the writer is the owner, and all three
+   must be refused with `403 QuotaExceeded`. The trigger is another user as the writer.
 3. The test then counts the objects of the bucket.
 
 ## Result

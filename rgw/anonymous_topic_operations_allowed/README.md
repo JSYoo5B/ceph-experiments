@@ -22,13 +22,12 @@ releases. [experiment.json](experiment.json) lists the comparison set.
 ./experiment run rgw/anonymous_topic_operations_allowed
 ```
 
-One cluster with one OSD, one gateway and one user.
+One cluster with one OSD, one gateway and one user. Both cases run on it, each with a topic
+of its own that has an HTTP push endpoint.
 
-1. As the control, a signed `CreateTopic` must succeed, and the user must see the
-   topic in `ListTopics`.
-2. The trigger is an unsigned `CreateTopic` for another name with an HTTP push
-   endpoint.
-3. The user lists the topics again.
+1. As the control, a signed `CreateTopic` must succeed, and the user must see the topic in
+   `ListTopics`.
+2. The trigger is an unsigned `CreateTopic`. The user then lists the topics too.
 
 ## Result
 
