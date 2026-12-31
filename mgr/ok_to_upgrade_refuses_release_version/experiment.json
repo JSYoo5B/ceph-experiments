@@ -1,0 +1,19 @@
+{
+  "title": "Upgrade check with the version of a release",
+  "timeout": "15m",
+  "defects": [
+    {
+      "refs": [{"tracker": 85527}],
+      "versions": {
+        "20.2.2": "affected",
+        "20.2.6": "affected",
+        "21.2.0": "affected",
+        "21.2.2": "affected"
+      },
+      "unavailable": {
+        "before": "The command osd ok-to-upgrade arrived with the defect in Tentacle 20.2.2 (src/mgr/DaemonServer.cc). Older releases do not have it.",
+        "fixed": "No release has a correction."
+      }
+    }
+  ]
+}
