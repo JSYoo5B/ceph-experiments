@@ -22,14 +22,16 @@ Quincy is corrected in 17.2.7, and Reef has the correction from its first releas
 ```
 
 One cluster with one OSD, one filesystem and the Dashboard with an administrator.
-Two clients write to a file each and flush it twice in a second.
+Each case starts two new clients that write to a file each and flush it twice in a
+second, and evicts one of them. The cases share the cluster, because each looks only at
+its own clients.
 
-1. As the control, the test evicts one client with `ceph tell mds client evict` and
-   the filter `id=`. The other one must keep its session and write.
-2. The trigger is the eviction of one of two new clients with a `DELETE` request to
-   the API of the Dashboard, which must list both before.
-3. After 20 seconds the test reads the sessions of the MDS and whether the clients
-   write.
+- In the control the test evicts the client with `ceph tell mds client evict` and the
+  filter `id=`. The other one must keep its session and write.
+- In the other case it sends a `DELETE` request to the API of the Dashboard, which must
+  list both clients before.
+
+After 20 seconds the test reads the sessions of the MDS and whether the clients write.
 
 ## Result
 

@@ -38,32 +38,31 @@ before it asks the filesystem.
 
 ### Trigger and controls
 
-There are eight cases: each operation with a relative and with an absolute
-symlink target. Each has its own directory with `link`, a symlink to the
-missing `there/absent`, an empty directory `there`, regular files and `live`,
-a symlink to an existing file.
+Each case puts something else at the new name and runs all four operations. An
+operation has its own directory with the new name, an empty directory `there`
+and regular files. The symlinks are relative in one case and absolute in
+another.
 
-One mount prepares the cases. A second mount checks that each `link` dangles
-and runs the operation at four names, keeping each errno. A third mount, made
-after the second is gone, reads what the names are.
-
-1. At an unused name the operation succeeds and makes its entry.
+1. With nothing at the name, the operation succeeds and makes its entry.
 2. At a regular file it reports `EEXIST` and the file stays.
-3. At `live` it reports `EEXIST` and the symlink and its file stay.
-4. The trigger is the operation at `link`.
+3. At a symlink to an existing file it reports `EEXIST`, and the symlink and its
+   file stay.
+4. The trigger is the operation at a symlink to the missing `there/absent`.
 
-A final mount removes every case, also after a failure.
+One mount prepares the directories. A second mount looks at the name and at
+`there/absent` and runs the operation. A third mount reads what the names are.
+The cases share the cluster, because each has its own directories.
 
 ## Result
 
 - `REPRODUCED`: at least one operation succeeded at the dangling symlink, the
   symlink is unchanged and its target now holds what the operation makes. A
   hard link must have the inode of its source and a symlink the given text.
-  The symptoms name each such case.
+  The symptom names these operations. All others reported `EEXIST`.
 - `NOT_REPRODUCED`: every operation reported `EEXIST` and made nothing.
-- `condition not established`, `control failed` or `another fault` fail the
-  run. The last one covers any other outcome at the dangling symlink, such as
-  another errno or a replaced symlink.
+- Any other outcome at the dangling symlink, such as another errno or a
+  replaced symlink, fails the run. So does a control or a condition that does
+  not hold.
 
 ## Not covered
 

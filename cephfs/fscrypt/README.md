@@ -50,7 +50,7 @@ requires on the reference platform:
 
 - **19.2.5 and 20.2.4** — `ENOTTY`. These clients do not request directory
   ioctls. The test unmounts after the query on this path.
-- **21.2.0** — `ENODATA`, followed by all checks below. The probe uses the
+- **21.2.0** — `ENODATA`, followed by all checks below. `fscrypt_ioctl.py` uses the
   fixed buffer sizes expected by the
   [v21.2.0 FUSE handler](https://github.com/ceph/ceph/blob/v21.2.0/src/client/fuse_ll.cc#L964)
   for setting and reading the policy and adding a key.

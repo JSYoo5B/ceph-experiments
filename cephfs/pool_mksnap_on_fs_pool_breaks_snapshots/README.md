@@ -23,9 +23,9 @@ Quincy is corrected in 17.2.7, and Reef has the correction from its first releas
 ./experiment run cephfs/pool_mksnap_on_fs_pool_breaks_snapshots
 ```
 
-One cluster with one OSD, one MDS and one filesystem. A program writes 4 MiB to a file,
-creates a snapshot of its directory and overwrites the file. A new mount then reads the
-file in the snapshot.
+One cluster with one OSD, one MDS and one filesystem. The test writes 4 MiB to a file,
+creates a CephFS snapshot of its directory, overwrites the file and reads the file in the
+snapshot. Each of these steps uses a new mount.
 
 1. As the control, this is done before the pool has a snapshot. The snapshot must have
    the first data.

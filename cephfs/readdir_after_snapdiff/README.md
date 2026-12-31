@@ -19,15 +19,22 @@ Run `./experiment run cephfs/readdir_after_snapdiff` on Linux
 with Docker. The image must include Python libcephfs with `opensnapdiff`.
 The experiment uses the unmasked API. A missing binding fails the setup.
 
-The fixture snapshots two directories twice, writing one file in each
-between snapshots. One mount lists the second snapshots, takes each diff
-and lists them again. The initial hash-ordered positions must show that
-the changed name comes second in a pair sharing a hash in the trigger and
-that the control names have distinct hashes. Each diff must identify the
-changed file. A fresh mount must list both pairs in full.
+Each case has a directory with two files, takes two snapshots of it and writes
+to one file in between. One mount lists the second snapshot, reads the snapdiff
+between the two and lists the second snapshot again. The snapdiff must identify
+the changed file. A new mount must list both names. The cases share the cluster,
+because each has a directory and mounts of its own.
+
+- In the control the names have different hashes, and the second listing must
+  have both.
+- In the other case the names share a hash, and the changed one comes second.
+
+The test reads the hashes from the positions of the first listing, which must be
+hash-ordered.
 
 ## Result
 
-With the control intact, losing just the changed name on the warm mount
-means `REPRODUCED`. Two exact listings mean `NOT_REPRODUCED`. Any other
-discrepancy fails the test.
+With the names that share a hash, losing just the changed name in the second
+listing means `REPRODUCED`. Both names, each once, mean `NOT_REPRODUCED`. Any
+other listing, a control that loses a name and a condition that does not hold
+fail the test.
