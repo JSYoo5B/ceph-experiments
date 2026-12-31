@@ -29,8 +29,9 @@ const SetupName = "setup.yaml"
 // that decide the result, belong in the test. A condition that is part of the
 // topology is here, with a comment in the file that says what depends on it.
 type Setup struct {
-	// Timeout bounds the test without its cleanup. It is shorter than the
-	// timeout in experiment.json, which would skip the cleanup.
+	// Timeout bounds the test without its cleanup, or each case that calls
+	// Start. It is shorter than the timeout in experiment.json, which would skip
+	// the cleanup. Start shortens it when that one is close.
 	Timeout Duration `yaml:"timeout"`
 	// Cluster is the cluster of an experiment that needs one. An experiment
 	// that needs several has Clusters by name instead.

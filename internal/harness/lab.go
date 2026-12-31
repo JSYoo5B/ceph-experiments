@@ -87,7 +87,8 @@ func Start(t *testing.T, opts ...Option) *Lab {
 	for _, opt := range opts {
 		opt(&config)
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), time.Duration(setup.Timeout))
+	deadline, limited := t.Deadline()
+	ctx, cancel := context.WithTimeout(t.Context(), timeLeft(time.Duration(setup.Timeout), deadline, limited))
 	t.Cleanup(cancel)
 	l := &Lab{T: t, Ctx: ctx, Image: image, Setup: setup, variant: config.network, sites: map[string]Site{}}
 	t.Logf("image: %s", image)
@@ -108,6 +109,20 @@ func Start(t *testing.T, opts ...Option) *Lab {
 		l.startRBDMirror(*setup.RBDMirror)
 	}
 	return l
+}
+
+// cleanupTime is what Start leaves for the cleanup before go test ends the
+// process, which would leave the containers behind: the diagnostics and the
+// release of a cluster.
+const cleanupTime = 3 * time.Minute
+
+// timeLeft shortens the timeout of a test if the deadline of the whole run is
+// closer, such as after other cases with clusters of their own.
+func timeLeft(timeout time.Duration, deadline time.Time, limited bool) time.Duration {
+	if !limited {
+		return timeout
+	}
+	return min(timeout, time.Until(deadline)-cleanupTime)
 }
 
 // On returns the cluster that setup.yaml calls name.
