@@ -23,22 +23,23 @@ Quincy and Reef have no correction. Squid has it from its first release.
 ./experiment run rgw/subuser_without_access_changes_bucket_config
 ```
 
-One cluster with one OSD, one gateway and one user with two buckets, one with
-object lock. The user has a subuser with read access and one without an access
-level.
+One cluster with one OSD, one gateway and one user. The user has a subuser with read
+access and one without an access level. The user and each subuser have a case with two
+buckets of the user, one with object lock. The cases use one cluster, because none
+changes it for the others.
 
-1. As controls, the first subuser must be able to read an object, and both must be
+1. As a condition, the first subuser must be able to read an object, and both must be
    refused to store one.
 2. The user sets the versioning, a CORS rule and a default retention.
 3. The trigger is a change of all three by a subuser. The user then reads the
-   settings. This is done for each subuser.
+   settings. As the control, the same change by the user must be accepted.
 
 ## Result
 
 - `REPRODUCED`: both subusers changed all three settings.
-- `NOT_REPRODUCED`: all changes answered `403 AccessDenied`, and the settings are
-  as the user set them.
-- Any other combination fails the run.
+- `NOT_REPRODUCED`: all changes of both answered `403 AccessDenied`, and the settings
+  are as the user set them.
+- Any other combination fails the run, and so do different results of the subusers.
 
 ## Not covered
 

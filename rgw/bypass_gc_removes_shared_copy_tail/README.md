@@ -23,23 +23,27 @@ Quincy has no correction. Reef is corrected in 18.2.8, Squid in 19.2.4 and Tenta
 ./experiment run rgw/bypass_gc_removes_shared_copy_tail
 ```
 
-One cluster with one OSD and one gateway. The test stores two objects of 10 MiB and copies
-each into a bucket of its own.
+One cluster with one OSD and one gateway. The test removes the copies of two objects in
+different ways. It stores each object of 10 MiB and copies it into a bucket of its own.
+The object must be complete and share RADOS objects with its copy, which
+`radosgw-admin bucket radoslist` lists for both buckets. The removals use one cluster,
+because neither changes it for the other.
 
-1. As the control, the first copy is removed with its bucket and without `--bypass-gc`,
-   and the garbage collection runs. The source must still have its data.
-2. The other source and its copy must share RADOS objects, which
-   `radosgw-admin bucket radoslist` lists for both buckets.
-3. The trigger is the removal of the other bucket with `--bypass-gc`. The test then reads
-   both sources and looks for the shared RADOS objects.
+1. As the control, one copy is removed with its bucket and without `--bypass-gc`, and the
+   garbage collection runs. The source must still have its data.
+2. The trigger is the removal of the other bucket with `--bypass-gc`. The test then reads
+   the source and looks for the shared RADOS objects.
+
+After each removal, another object without a copy must still be complete. This shows that
+the gateway works.
 
 ## Result
 
 - `REPRODUCED`: the shared RADOS objects are gone. A `HEAD` request still finds the source,
   and a read of it has the status 200, but ends or stops after the start of the data.
 - `NOT_REPRODUCED`: the RADOS objects exist, and a read of the source returns the data.
-- Any other answer fails the run, and so does a first source that is not complete after
-  the trigger.
+- Any other answer fails the run, and so does an object without a copy that is not
+  complete.
 
 ## Not covered
 

@@ -29,21 +29,23 @@ repository root with a local Docker engine. The test uses one OSD and a
 gateway with a verified loopback HTTPS endpoint. The gateway starts with
 COLD on a separate pool, and the test verifies both placements.
 
-Three objects share two parts. The first ends 3,071 bytes past 5 MiB.
-Before installing the rule, the test checks the class, encryption mode,
-full bytes and a 161-byte range spanning the boundary for every object.
-With background lifecycle disabled and two-second debug days, a manual
-lifecycle pass moves the encrypted subject and a plaintext control under
-`move/` to COLD. The encrypted control under `keep/` must stay in STANDARD.
-HEAD must confirm each class and encryption mode, and both controls must
-still return the original bytes.
+The test moves three objects of the same two parts, each in a bucket of its own
+on the same cluster. The first part ends 3,071 bytes past 5 MiB. Before
+installing the rule, the test checks the class, encryption mode, full bytes
+and a 161-byte range spanning the boundary. With background lifecycle disabled
+and two-second debug days, a manual lifecycle pass then moves the objects under
+`move/` to COLD. HEAD must confirm the class and encryption mode afterwards.
+
+- The trigger is an encrypted object under `move/`.
+- As controls, a plaintext object under `move/` and an encrypted object under
+  `keep/`, which must stay in STANDARD, must still return the original bytes.
 
 ## Result
 
-A complete full or ranged GET of the subject with different bytes means
-`REPRODUCED`. Two exact reads mean `NOT_REPRODUCED`. Transport errors,
-unexpected status, incorrect range metadata or length, and failed controls
-invalidate the run. Object attributes are diagnostic only.
+A complete full or ranged GET of the moved encrypted object with different
+bytes means `REPRODUCED`. Two exact reads mean `NOT_REPRODUCED`. Transport
+errors, unexpected status, incorrect range metadata or length, and failed
+controls fail the run. Object attributes are diagnostic only.
 
 ## Not covered
 

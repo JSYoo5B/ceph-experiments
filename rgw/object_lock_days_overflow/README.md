@@ -24,14 +24,16 @@ Quincy is corrected in 17.2.8 and Reef in 18.2.1.
 ./experiment run rgw/object_lock_days_overflow
 ```
 
-One cluster with one OSD, one gateway and one bucket with object lock.
+One cluster with one OSD and one gateway. The test uses two buckets with object lock on
+this cluster, because neither changes it for the other.
 
 1. As the control, a version stored under a default retention of 10 days in
    compliance mode must show this date, and its deletion must be refused.
-2. The trigger is a default retention of 25000 days, about 68 years, and a new
-   version.
-3. The test reads the retention of the version, deletes it by its ID and gets it
-   again.
+2. The trigger is a version stored under a default retention of 25000 days, about
+   68 years.
+
+The test reads the retention of each version, deletes it by its ID and gets it
+again.
 
 ## Result
 
