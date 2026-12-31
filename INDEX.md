@@ -56,6 +56,7 @@ have not run again since the code of the experiment changed.
 | --- | --- | --- | --- | --- | --- |
 | [`mgr/autoscaler_unmanaged_pool_uses_budget`](mgr/autoscaler_unmanaged_pool_uses_budget/) | PG autoscaler without a budget for bulk pools | 81130 | 20.2.5 20.2.6 21.2.0 | 19.2.9 20.2.4 21.2.1 | 6 of 6 as expected, 6 by earlier code |
 | [`mgr/autoscaler_zero_target_per_root`](mgr/autoscaler_zero_target_per_root/) | PG autoscaler with overlapping roots and a small target | 81357 | 20.2.5 20.2.6 | 19.2.9 20.2.4 21.2.0 21.2.1 | 6 of 6 as expected, 6 by earlier code |
+| [`mgr/command_for_standby_runs_on_active_mgr`](mgr/command_for_standby_runs_on_active_mgr/) | Manager command for a named standby | 83015 | 21.2.0 21.2.2 | 20.2.6 | 3 of 3 as expected |
 | [`mgr/dot_subvolume_name_marks_parent_directory`](mgr/dot_subvolume_name_marks_parent_directory/) | Subvolume names that lead to a parent directory | 79962 | 17.2.8 18.2.8 19.2.8 20.2.6 21.2.2 | 19.2.9 | 6 of 6 as expected |
 | [`mgr/mon_status_json_lacks_mgr_names`](mgr/mon_status_json_lacks_mgr_names/) | Names of the managers in the structured cluster status | 78182 | 17.2.8 18.2.8 19.2.9 20.2.6 21.2.0 | 21.2.1 | 6 of 6 as expected, 6 by earlier code |
 | [`mgr/ok_to_stop_checks_only_last_osd`](mgr/ok_to_stop_checks_only_last_osd/) | Check for a safe stop of several OSDs | 81468 | 20.2.2 20.2.6 21.2.0 | 19.2.9 20.2.1 21.2.1 | 6 of 6 as expected |
@@ -77,11 +78,13 @@ have not run again since the code of the experiment changed.
 | [`mon/fs_authorize_multi_cap_abort`](mon/fs_authorize_multi_cap_abort/) | Authorization of a client for two paths | 64127 | 19.2.0 | 19.2.1 | 2 of 2 as expected |
 | [`mon/fs_new_with_standby_replay_aborts_mon`](mon/fs_new_with_standby_replay_aborts_mon/) | Creation of a filesystem that allows standby-replay | 80550 | 20.2.0 20.2.6 21.2.0 21.2.2 |  | 4 of 4 as expected |
 | [`mon/health_mute_bad_ttl_abort`](mon/health_mute_bad_ttl_abort/) | Health mute with a duration in an unknown unit | 58003 | 17.2.7 | 17.2.8 18.2.0 | 3 of 3 as expected, 3 by earlier code |
+| [`mon/isa_profile_without_technique_aborts_mon`](mon/isa_profile_without_technique_aborts_mon/) | Profile for the ISA plugin without a technique | 81426 | 21.2.0 21.2.2 | 20.2.6 | 3 of 3 as expected |
 | [`mon/log_ack_peon`](mon/log_ack_peon/) | Cluster log acknowledgements through a peon | 81604, 81511, 70380 | 19.2.3 19.2.5 19.2.8 20.2.0 20.2.4 20.2.6 21.2.0 21.2.2 | 19.2.2 | 9 of 9 as expected |
 | [`mon/osd_destroy_during_kv_proposal_mon_abort`](mon/osd_destroy_during_kv_proposal_mon_abort/) | Destruction of an OSD during a config-key change | 59813 | 17.2.8 18.2.4 | 18.2.5 19.2.0 | 4 of 4 as expected, 4 by earlier code |
 | [`mon/pool_created_in_degraded_stretch_mode`](mon/pool_created_in_degraded_stretch_mode/) | Pool created while a stretch cluster has lost a datacenter | 81390 | 17.2.8 18.2.8 19.2.8 20.2.6 21.2.0 | 19.2.9 21.2.1 | 7 of 7 as expected |
 | [`mon/repeer_optimized_ec_pg_aborts_mon`](mon/repeer_optimized_ec_pg_aborts_mon/) | Repeering of an optimized EC pool | 73897 | 20.2.0 | 20.2.1 | 2 of 2 as expected, 2 by earlier code |
 | [`mon/stretch_bad_mon_location_abort`](mon/stretch_bad_mon_location_abort/) | Monitor with an unknown location in stretch mode | 63861 | 17.2.8 18.2.7 19.2.2 | 18.2.8 19.2.3 | 5 of 5 as expected, 5 by earlier code |
+| [`mon/stretch_election_stuck_after_return`](mon/stretch_election_stuck_after_return/) | Monitor elections after the return of a datacenter in stretch mode | 63183 | 17.2.7 18.2.0 | 17.2.8 18.2.1 19.2.0 | 5 of 5 as expected |
 
 ### Defects: osd
 
@@ -122,6 +125,7 @@ have not run again since the code of the experiment changed.
 | [`rbd/python_encryption_load2_rejects_text`](rbd/python_encryption_load2_rejects_text/) | Text passphrases in encryption_load2 | 80552 | 18.2.8 19.2.8 20.2.6 21.2.0 | 19.2.9 21.2.1 | 6 of 6 as expected |
 | [`rbd/python_group_images_missing_group_is_empty`](rbd/python_group_images_missing_group_is_empty/) | Images of a missing group | 78108 | 17.2.8 18.2.8 19.2.9 20.2.6 | 21.2.0 | 5 of 5 as expected, 5 by earlier code |
 | [`rbd/python_group_snaps_missing_group_crashes`](rbd/python_group_snaps_missing_group_crashes/) | Snapshots of a missing group in Python | 78034 | 20.2.0 20.2.4 | 17.2.8 18.2.8 19.2.9 20.2.5 21.2.0 | 7 of 7 as expected |
+| [`rbd/rollback_missing_in_fast_diff`](rbd/rollback_missing_in_fast_diff/) | Fast diff after a rollback of an image | 82974, 84713 | 17.2.8 18.2.8 19.2.9 20.2.6 21.2.2 |  | 5 of 5 as expected |
 | [`rbd/schedule_remove`](rbd/schedule_remove/) | Malformed RBD schedule removal | 70640, 70675 | 19.2.2 | 19.2.3 20.2.4 21.2.0 | 4 of 4 as expected |
 | [`rbd/support_blocklist_stops_schedules`](rbd/support_blocklist_stops_schedules/) | Mirror snapshot schedule after a blocklisted manager client | 56724 | 17.2.6 | 17.2.7 18.2.0 | 3 of 3 as expected, 3 by earlier code |
 | [`rbd/trash_purge_timezone`](rbd/trash_purge_timezone/) | Python RBD trash purge across client timezones | 80938 | 19.2.5 19.2.8 20.2.4 20.2.6 21.2.0 21.2.2 |  | 6 of 6 as expected |
