@@ -23,11 +23,11 @@ Quincy is corrected in 17.2.8, Reef in 18.2.5 and Squid in 19.2.1.
 ./experiment run osd/librados_remove_hangs_when_full
 ```
 
-One cluster with one OSD and one pool. The client of the same version uses the
-Python binding, whose `remove_object` calls `rados_remove`, and waits at most 20
-seconds for an answer.
+One cluster with one OSD and one pool. The client of the same version writes with
+the `rados` command and removes with the Python binding, whose `remove_object` calls
+`rados_remove`. Both wait at most 20 seconds for an answer.
 
-1. As a control, a removal must succeed while the pool is not full.
+1. As controls, a write and a removal must succeed while the pool is not full.
 2. The client writes 8 objects, and the pool gets a quota of 5 objects. The test
    waits until the monitors report that the quota is exceeded. As a control, a
    write must get no answer.

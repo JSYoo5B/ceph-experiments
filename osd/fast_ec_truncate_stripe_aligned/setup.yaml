@@ -1,7 +1,7 @@
 timeout: 10m
 cluster:
   # One for each of the two data shards and the coding shard of the erasure coded
-  # pools, which the test creates.
+  # pool, which the test creates.
   osds: 3
   ceph_options:
     osd:

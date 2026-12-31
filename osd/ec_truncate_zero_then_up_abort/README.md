@@ -27,15 +27,16 @@ and Squid have none. [experiment.json](experiment.json) lists the comparison set
 ./experiment run osd/ec_truncate_zero_then_up_abort
 ```
 
-One cluster with three OSDs, a replicated pool and an erasure coded pool with two
-data shards, one coding shard and overwrites. For each run a client writes 8 KiB
-to an object, truncates it to 0 and then to 4 KiB, and reads it. It waits at most
-45 seconds for an answer.
+Each case has a cluster of its own with three OSDs, a replicated pool and an erasure
+coded pool with two data shards, one coding shard and overwrites. An object of 8 KiB
+is truncated to 0 and then to 4 KiB. The client waits at most 45 seconds for the
+answer to an operation.
 
 1. As controls, both truncates must work on the erasure coded pool in two
    operations and on the replicated pool in one.
 2. The trigger is one operation with both truncates on the erasure coded pool.
-3. The test then reads the state and the log of each OSD container.
+3. The test then reads the state and the log of each OSD container, and the object
+   if there was an answer.
 
 ## Result
 

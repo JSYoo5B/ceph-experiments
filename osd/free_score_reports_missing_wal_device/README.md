@@ -29,12 +29,14 @@ test runs `free-score` and `free-dump` for each store.
    WAL files, without a failure.
 2. The trigger is a store with a data file only, and one with data and DB files.
 
+The stores share the cluster, because the commands only read the files of one store.
+
 ## Result
 
-- `REPRODUCED`: both commands answer for the devices of the two stores, and also print
-  `failure querying` for each device that is missing. Their exit status is 0.
-- `NOT_REPRODUCED`: they answer for the devices of the stores and print no failure.
-- Any other result fails the run.
+- `REPRODUCED`: both commands answer for the devices of a store that lacks some, and also
+  print `failure querying` for each device that is missing. Their exit status is 0.
+- `NOT_REPRODUCED`: they answer for the devices of the store and print no failure.
+- Any other result, and a failure for only one of the two stores, fails the run.
 
 ## Not covered
 

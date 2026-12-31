@@ -22,7 +22,7 @@ Reef 18.2.8, Squid 19.2.9 and Tentacle 20.2.6.
 ```
 
 One cluster with three OSDs and one pool with one placement group and three copies.
-[objects.py](objects.py) writes three targets with 50 omap keys each.
+Three target objects have 50 omap keys each.
 
 1. As a control, the first target is overwritten by the copy of an object without omap
    while all OSDs are up.

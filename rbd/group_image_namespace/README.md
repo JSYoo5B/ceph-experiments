@@ -14,15 +14,17 @@ pre-defect control.
 ## Procedure
 
 Run `./experiment run rbd/group_image_namespace` from the repository
-root with Docker. The selected image supplies one OSD, an administrative client,
-Python 3 and the Ceph CLI. The cluster and all its storage are disposable.
+root with Docker. The selected image supplies one OSD, an administrative client
+and the Ceph CLI. The cluster and all its storage are disposable.
 
-The test creates matching groups and images in the default and selected
-namespaces of one pool. A positional add must populate only the selected
-group and a positional remove must restore both groups to empty. A second
-pair starts empty for explicit add. The test then fills the missing membership
-positionally and verifies both groups are full before explicit remove.
-This makes the two results independent.
+Each case creates a group and an image of the same names in the default and the
+selected namespace of one pool. An add starts with two empty groups. A remove starts
+with the image of its own namespace in each group, which the test adds positionally.
+The add and the remove do not depend on each other, and the cases share the cluster.
+
+As the controls, a positional add and a positional remove must change only the group
+in the selected namespace. The triggers are the same commands with explicit options
+for the pool, the namespace, the group and the image.
 
 ## Result
 

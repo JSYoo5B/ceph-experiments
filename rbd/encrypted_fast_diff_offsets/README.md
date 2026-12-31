@@ -24,10 +24,11 @@ its first release.
 ./experiment run rbd/encrypted_fast_diff_offsets
 ```
 
-One cluster with one OSD and a pool. A program with the Python binding of librbd
-creates two images of 64 MiB with 4 MiB objects and the feature `fast-diff`. One gets
-the format LUKS1. The program opens both, loads the encryption of this one and writes
-4 KiB at the offsets 0 and 20 MiB of each.
+One cluster with one OSD and a pool. The plain and the encrypted case each have an image
+of 64 MiB with 4 MiB objects and the feature `fast-diff`. The encrypted one gets the
+format LUKS1. A program with the Python binding of librbd opens the image, loads its
+encryption and writes 4 KiB at the offsets 0 and 20 MiB. The diffs follow in the same
+program.
 
 1. As controls, `diff_iterate` with `whole_object` must report the objects at both
    offsets of the plain image, and without `whole_object` the written parts of both

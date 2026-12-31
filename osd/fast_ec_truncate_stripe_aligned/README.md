@@ -26,15 +26,16 @@ the comparison set.
 ./experiment run osd/fast_ec_truncate_stripe_aligned
 ```
 
-One cluster with three OSDs and two erasure coded pools with two data shards, one
-coding shard and overwrites. One of them has `allow_ec_optimizations`. For each
-run a client writes 16 KiB to an object, truncates it and reads it. It waits at
-most 45 seconds for an answer.
+Each case has a cluster of its own with three OSDs and an erasure coded pool with two
+data shards, one coding shard and overwrites. A client writes 16 KiB to an object and
+truncates it. It waits at most 45 seconds for an answer.
 
-1. As controls, a truncate to 6000 bytes must work on the optimized pool, and one
-   to 8192 bytes, a whole stripe, on the other pool.
-2. The trigger is a truncate to 8192 bytes on the optimized pool.
-3. The test then reads the state and the log of each OSD container.
+1. As controls, a truncate to 6000 bytes must work on a pool with
+   `allow_ec_optimizations`, and one to 8192 bytes, a whole stripe, on a pool without
+   them.
+2. The trigger is a truncate to 8192 bytes on a pool with them.
+3. The test then reads the state and the log of each OSD container, and the object if
+   there was an answer.
 
 ## Result
 
