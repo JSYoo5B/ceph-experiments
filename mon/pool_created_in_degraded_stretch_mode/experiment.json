@@ -1,0 +1,21 @@
+{
+  "title": "Pool created while a stretch cluster has lost a datacenter",
+  "timeout": "25m",
+  "defects": [
+    {
+      "refs": [{"tracker": 81390}],
+      "versions": {
+        "17.2.8": "affected",
+        "18.2.8": "affected",
+        "19.2.8": "affected",
+        "19.2.9": "fixed",
+        "20.2.6": "affected",
+        "21.2.0": "affected",
+        "21.2.1": "fixed"
+      },
+      "unavailable": {
+        "before": "Quincy has the defect from 17.2.0 (src/mon/OSDMonitor.cc), and ceph-testcontainers-go supports no older release."
+      }
+    }
+  ]
+}
