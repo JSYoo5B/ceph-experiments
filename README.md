@@ -87,12 +87,13 @@ runner, the manifests and the helpers, and skips the native tests.
 The `Experiment` workflow gives each experiment its own runner, so that all of
 them finish in the time of the slowest. After a push to `main` it runs the
 experiments whose code the push changed, and the versions that it added to an
-`experiment.json`. It adds their records to
-`results.jsonl`, updates [INDEX.md](INDEX.md) and commits both to `main`. That
-commit starts no further run.
+`experiment.json`. It leaves out a version that already has a record of the same
+code. It adds the new records to `results.jsonl`, updates [INDEX.md](INDEX.md)
+and commits both to `main`. That commit starts no further run.
 
-The same workflow takes the arguments of `run`. On `main` it commits the
-records as well. On another branch it only shows the results in its summary:
+The same workflow takes the arguments of `run`. On another branch it commits
+only `results.jsonl`, to that branch. The merge brings the records to `main`,
+which then does not run these versions again:
 
 ```sh
 gh workflow run Experiment -f args=-pending

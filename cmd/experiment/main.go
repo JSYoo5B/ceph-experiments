@@ -57,7 +57,7 @@ experiment.json and results.jsonl.
 result is not the required one. It needs a commit without local changes. import
 adds the records below DIR to the results.jsonl of the experiments. report
 prints what was recorded for each defect, observation and version. index prints
-INDEX.md. The Experiment workflow does all of this on the main branch.
+INDEX.md. The Experiment workflow records its runs with these commands.
 `
 
 func main() {

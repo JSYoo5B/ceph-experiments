@@ -1,10 +1,10 @@
 name: Experiment
 
 # A push to main runs the experiments whose code it changes and the versions that
-# it adds to an experiment.json. A run on main,
-# also a dispatched one, commits its records and INDEX.md. The push of that
-# commit starts no workflow because it uses GITHUB_TOKEN. A run on another
-# branch only shows its results.
+# it adds to an experiment.json, except versions that already have a record of
+# this code. A run commits its records to its branch, so a merge brings them to
+# main. Only main also gets INDEX.md, which would conflict between branches. The
+# push of that commit starts no workflow because it uses GITHUB_TOKEN.
 on:
   push:
     branches: [main]
@@ -19,7 +19,7 @@ permissions:
   contents: read
 
 env:
-  ARGS: ${{ github.event_name == 'push' && format('-since {0}', github.event.before) || inputs.args }}
+  ARGS: ${{ github.event_name == 'push' && format('-since {0} -pending', github.event.before) || inputs.args }}
 
 defaults:
   run:
@@ -88,7 +88,7 @@ jobs:
 
   record:
     needs: [plan, run]
-    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && github.ref_type == 'branch' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -99,7 +99,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: main
+          ref: ${{ github.ref_name }}
           fetch-depth: 0
       - uses: actions/setup-go@v7
         with:
@@ -109,19 +109,21 @@ jobs:
           pattern: records-*
           path: ${{ runner.temp }}/records
           merge-multiple: true
-      - name: Commit the records and the index
+      - name: Commit the records, and the index on main
+        env:
+          BRANCH: ${{ github.ref_name }}
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          # Start again from the new main if somebody pushes in between.
+          # Start again from the new branch if somebody pushes in between.
           for _ in 1 2 3 4 5; do
-            git fetch origin main
-            git reset --hard origin/main
+            git fetch origin "$BRANCH"
+            git reset --hard FETCH_HEAD
             ./experiment import "$RUNNER_TEMP/records"
-            ./experiment index > INDEX.md
+            if [ "$BRANCH" = main ]; then ./experiment index > INDEX.md; fi
             git add INDEX.md '*/*/results.jsonl'
             if git diff --cached --quiet; then exit 0; fi
             git commit -m "Record the results of workflow run $GITHUB_RUN_ID"
-            if git push origin HEAD:main; then exit 0; fi
+            if git push origin "HEAD:refs/heads/$BRANCH"; then exit 0; fi
           done
           exit 1
