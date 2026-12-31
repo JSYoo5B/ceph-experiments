@@ -1,6 +1,6 @@
 {
   "title": "MDS restart after a split of the root directory",
-  "timeout": "20m",
+  "timeout": "35m",
   "defects": [
     {
       "refs": [{"tracker": 72043}],

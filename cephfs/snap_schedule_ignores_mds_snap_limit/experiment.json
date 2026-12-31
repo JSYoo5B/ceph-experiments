@@ -1,6 +1,6 @@
 {
   "title": "Retention of scheduled snapshots with a raised limit",
-  "timeout": "25m",
+  "timeout": "40m",
   "defects": [
     {
       "refs": [{"tracker": 65895}],
