@@ -9,17 +9,21 @@ import (
 	"github.com/JSYoo5B/ceph-experiments/internal/harness"
 )
 
-// monitor is what a monitor showed. Exception is the uncaught one that ended it.
+// monitor is what a monitor showed. Crash has the functions of the crash that ended it.
 type monitor struct {
-	Running   bool
-	Exception string
+	Running bool
+	Crash   string
 }
 
-// missingKey is the exception of a lookup in a map without the key.
-const missingKey = "std::out_of_range: map::at"
+// A crash report has both functions if a lookup in a map without the key ended the search
+// for the filesystem of a rank.
+const (
+	missingKey = "std::__throw_out_of_range"
+	lookup     = "FSMap::parse_role"
+)
 
 func (m monitor) abortedOnLookup() bool {
-	return !m.Running && strings.HasPrefix(m.Exception, missingKey)
+	return !m.Running && strings.Contains(m.Crash, missingKey) && strings.Contains(m.Crash, lookup)
 }
 
 func countAborted(mons []monitor) int {
@@ -57,7 +61,7 @@ func readMonitors(lab *harness.Lab) []monitor {
 		if err := errors.Join(err, logs.Close()); err != nil {
 			lab.T.Fatal(err)
 		}
-		m := monitor{Running: state.Running, Exception: uncaughtException(string(log))}
+		m := monitor{Running: state.Running, Crash: crashReport(string(log))}
 		lab.T.Logf("mon.%s: %+v", c.DaemonName, m)
 		if !m.abortedOnLookup() && m != (monitor{Running: true}) {
 			lab.T.Fatalf("mon.%s ended for another reason", c.DaemonName)
@@ -67,15 +71,11 @@ func readMonitors(lab *harness.Lab) []monitor {
 	return mons
 }
 
-// uncaughtException returns the type and the text of the exception that ended a daemon. It is
-// empty without one.
-func uncaughtException(log string) string {
-	_, after, found := strings.Cut(log, "terminate called after throwing an instance of '")
-	if !found {
-		return ""
-	}
-	name, after, _ := strings.Cut(after, "'")
-	_, text, _ := strings.Cut(after, "what():")
-	text, _, _ = strings.Cut(text, "\n")
-	return name + ": " + strings.TrimSpace(text)
+// crashReport returns the signal and the functions of the crash that ended a daemon. It is
+// empty without one. The text of the exception is no help, because the daemon writes it in
+// parts, and lines of its other threads can come between them.
+func crashReport(log string) string {
+	_, report, _ := strings.Cut(log, "*** Caught signal ")
+	report, _, _ = strings.Cut(report, "NOTE: a copy of the executable")
+	return strings.TrimSpace(report)
 }
