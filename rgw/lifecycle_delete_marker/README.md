@@ -8,7 +8,7 @@ only version left.
 ## Procedure
 
 Run `./experiment run rgw/lifecycle_delete_marker` from the
-repository root on a Linux Docker host. TestRGWLifecycleDeleteMarker uses
+repository root on a Linux Docker host. TestExpiredDeleteMarkers uses
 one OSD, an admin client and a gateway on the selected Tentacle image.
 
 In an enabled bucket the test deletes one absent key and one key with data.

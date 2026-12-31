@@ -23,14 +23,14 @@ before. [experiment.json](experiment.json) lists the comparison set.
 ./experiment run rgw/multipart_ignores_bucket_default_encryption
 ```
 
-One cluster with one OSD, one gateway and one bucket. The gateway takes the key
-for SSE-KMS from its configuration, which is meant for tests. For each object the
-test reads what the gateway reports and searches the data pool for its text.
+One cluster with one OSD and one gateway. The cases share it, because each has a bucket
+of its own. The gateway takes the key for SSE-KMS from its configuration, which is
+meant for tests. For each object the test reads what the gateway reports and searches
+the data pool for its text.
 
-1. As a control, an object from before the default is set must be found as plain
-   text.
-2. The test sets `aws:kms` as the default encryption. As a control, an object of a
-   single upload must be encrypted.
+1. The test stores an object and then sets `aws:kms` as the default encryption of the
+   bucket. As a control, the object must be found as plain text.
+2. As a control, an object of a single upload must be encrypted.
 3. The trigger is a multipart upload without encryption headers.
 
 ## Result
