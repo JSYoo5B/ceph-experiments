@@ -1,8 +1,6 @@
 package dangling_symlink_create
 
 import (
-	"fmt"
-	"strings"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-experiments/internal/harness"
@@ -77,7 +75,8 @@ func testCreateAtName(lab *harness.Lab, c nameCase) {
 	}
 	switch {
 	case len(outcomes[followed]) > 0 && len(outcomes[followed])+len(outcomes[refused]) == len(operations):
-		lab.Reproduced(fmt.Sprintf("at a dangling symlink, these operations create their entry at its target instead of EEXIST: %s", strings.Join(outcomes[followed], ", ")))
+		lab.T.Logf("operations that follow the dangling symlink: %q", outcomes[followed])
+		lab.Reproduced("at a dangling symlink, an operation creates its entry at the target instead of failing with EEXIST")
 	case len(outcomes[refused]) == len(operations):
 		lab.NotReproduced()
 	default:

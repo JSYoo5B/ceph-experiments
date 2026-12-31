@@ -31,7 +31,9 @@ func TestRepeatedCompletion(t *testing.T) {
 	headerLost := inHeader && second.headerIsEmpty()
 	headerKept := !inHeader || second.headerIs(etag)
 	switch {
-	case second.xmlIsEmpty() && (headerLost || headerKept):
+	case second.xmlIsEmpty() && headerLost:
+		lab.Reproduced("empty replay XML ETag, and missing or empty replay HTTP ETag")
+	case second.xmlIsEmpty() && headerKept:
 		lab.Reproduced("empty replay XML ETag")
 	case second.XML == etag && headerLost:
 		lab.Reproduced("missing or empty replay HTTP ETag")

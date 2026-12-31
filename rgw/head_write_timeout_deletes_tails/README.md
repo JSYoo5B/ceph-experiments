@@ -23,17 +23,20 @@ Quincy is corrected in 17.2.6, and Reef has the correction from its first releas
 ./experiment run rgw/head_write_timeout_deletes_tails
 ```
 
-One cluster with two OSDs and one gateway. `rados_osd_op_timeout` is 10 seconds, because
+Two cases, each with a cluster of its own, which has two OSDs and one gateway. `rados_osd_op_timeout` is 10 seconds, because
 without this option an operation has no timeout. All objects have the storage class
 `COLD`, whose pool is not the default one. RGW then writes their data as tail objects to
 this pool, and the head objects without data to the default pool. One OSD has the pool
 with the heads, and the other all other pools. `noout` and `nodown` are set.
 
-1. As a control, an upload of 12 MiB must read back the same.
+1. The test uploads an object of 12 MiB and puts the two pools on different OSDs. The head
+   object must be in one pool and nothing of the object in the other.
 2. The trigger is a pause of the OSD with the heads. The test sends another upload, which
-   must fail with status 408, a timeout.
-3. The OSD goes on. The head object must appear in its pool, which shows that the late
-   write took effect. Then the test reads the object.
+   must fail with status 408, a timeout. Then the OSD goes on. In the control the OSD keeps
+   running, and the upload must succeed.
+3. The head object of the second upload must appear in its pool. After the timeout this
+   shows that the late write took effect. Then the test reads the object, which in the
+   control must return the data.
 
 ## Result
 

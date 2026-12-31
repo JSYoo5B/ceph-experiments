@@ -39,6 +39,7 @@ one and makes a directory. Then it does the same on the other filesystem.
 
 If the client can create the file and the directory on the filesystem that it
 may only read, the result is `REPRODUCED`. `EACCES` for both means
-`NOT_REPRODUCED`. In the control, both must give `EACCES` and the mount of the
-other filesystem `EPERM` on every version. In the other cases all operations on
-the other filesystem must succeed. Anything else fails the test.
+`NOT_REPRODUCED`. All cases with the trigger must give the same result. In the
+control, both must give `EACCES` and the mount of the other filesystem `EPERM` on
+every version. In the other cases all operations on the other filesystem must
+succeed. Anything else fails the test.

@@ -1,7 +1,6 @@
 package ec_async_recovery_below_min_size
 
 import (
-	"fmt"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-experiments/internal/harness"
@@ -37,7 +36,7 @@ func TestAsyncRecoveryMinSize(t *testing.T) {
 	requireBehind(t, group)
 	switch {
 	case !answered && group.has("peered") && group.acting() < minSize:
-		lab.Reproduced(fmt.Sprintf("%d shards are up, but only %d are acting, and a write got no answer", group.up(), group.acting()))
+		lab.Reproduced("three shards are up, but fewer are acting, and a write got no answer")
 	case answered && group.has("active") && group.acting() >= minSize:
 		lab.NotReproduced()
 	default:

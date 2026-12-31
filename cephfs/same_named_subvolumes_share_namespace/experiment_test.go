@@ -1,7 +1,6 @@
 package same_named_subvolumes_share_namespace
 
 import (
-	"fmt"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-experiments/internal/harness"
@@ -28,7 +27,7 @@ func TestSameNamedSubvolumes(t *testing.T) {
 	// The defect is reproduced if they share one, and the clients get the data.
 	switch {
 	case a.namespace == b.namespace && gotA == b.content && gotB == a.content:
-		lab.Reproduced(fmt.Sprintf("both subvolumes use the RADOS namespace %q, and each client reads the file of the other", a.namespace))
+		lab.Reproduced("both subvolumes use one RADOS namespace, and each client reads the file of the other")
 	case a.namespace != b.namespace && gotA == refused && gotB == refused:
 		lab.NotReproduced()
 	default:

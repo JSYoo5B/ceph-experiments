@@ -1,7 +1,6 @@
 package statfs_mixed_quota
 
 import (
-	"fmt"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-experiments/internal/harness"
@@ -59,7 +58,7 @@ func testStatfs(lab *harness.Lab, c quotaCase) {
 	}
 	switch reported := got.Directory.Capacity; {
 	case reported.Blocks == got.Unlimited.Capacity.Blocks:
-		lab.Reproduced(fmt.Sprintf("statfs reports the %d blocks of the data pool instead of the %d of the byte quota", reported.Blocks, want.Blocks))
+		lab.Reproduced("statfs reports the capacity of the data pool instead of the byte quota")
 	case reported == want:
 		lab.NotReproduced()
 	default:

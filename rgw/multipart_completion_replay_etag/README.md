@@ -29,7 +29,7 @@ bytes and the same ETag.
 
 An empty or quoted-empty replay XML ETag means `REPRODUCED`. If the first
 response also has exactly one correct HTTP ETag, a missing or empty replay
-header is another symptom. Otherwise only XML decides. Matching values
+header is another symptom, and the result names both. Otherwise only XML decides. Matching values
 mean `NOT_REPRODUCED`. Unexpected values, malformed results or failed
 controls invalidate the run.
 

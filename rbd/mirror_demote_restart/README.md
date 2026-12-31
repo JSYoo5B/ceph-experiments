@@ -47,4 +47,5 @@ fails the test.
 
 The content of the completed copy. An interrupted copy can keep a stale object
 because of another defect, which the
-[checkpoint experiment](../mirror_resume_checkpoint/) reproduces.
+[checkpoint experiment](../mirror_resume_checkpoint/) reproduces. The promotion of the
+destination and the replication back after a complete copy are not tested either.

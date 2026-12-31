@@ -55,14 +55,14 @@ The cases share the cluster, because each has its own directories.
 
 ## Result
 
-- `REPRODUCED`: at least one operation succeeded at the dangling symlink, the
-  symlink is unchanged and its target now holds what the operation makes. A
-  hard link must have the inode of its source and a symlink the given text.
-  The symptom names these operations. All others reported `EEXIST`.
-- `NOT_REPRODUCED`: every operation reported `EEXIST` and made nothing.
+- `REPRODUCED`: at the relative and at the absolute dangling symlink, at least one
+  operation succeeded, the symlink is unchanged and its target now holds what the
+  operation makes. A hard link must have the inode of its source and a symlink the
+  given text. The log names these operations. All others reported `EEXIST`.
+- `NOT_REPRODUCED`: every operation at both reported `EEXIST` and made nothing.
 - Any other outcome at the dangling symlink, such as another errno or a
-  replaced symlink, fails the run. So does a control or a condition that does
-  not hold.
+  replaced symlink, fails the run. So do different results of the two symlinks and
+  a control or a condition that does not hold.
 
 ## Not covered
 

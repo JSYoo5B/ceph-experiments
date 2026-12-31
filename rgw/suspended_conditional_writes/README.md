@@ -41,7 +41,8 @@ a single conditional create and refuse a duplicate.
 
 A 412 PreconditionFailed in place of a success or the expected 404 with
 suspended versioning gives REPRODUCED, if no write has another wrong answer.
-All expected responses give NOT_REPRODUCED. Other errors and control failures
+All expected responses give NOT_REPRODUCED. PUT and CompleteMultipartUpload must
+give the same result. Other errors and control failures
 invalidate the run. Fresh GETs verify written bytes and unchanged state after
 refusals. The original version must survive below the latest null version or
 marker. Rejected uploads are aborted and the upload list must be empty.

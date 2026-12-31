@@ -36,7 +36,7 @@ modification time plus seven days. No other request should return it. This
 gives NOT_REPRODUCED. A header matching the noncurrent schedule gives
 REPRODUCED. As the controls, the keys outside the prefix must have no header
 on any version. A missing header where one is due, an unexplained rule or
-date, or disagreement between the methods fails the run.
+date, or disagreement between the methods or the cases fails the run.
 
 ## Not covered
 
