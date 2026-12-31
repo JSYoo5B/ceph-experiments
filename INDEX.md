@@ -35,6 +35,7 @@ have not run again since the code of the experiment changed.
 | [`cephfs/readdir_after_snapdiff`](cephfs/readdir_after_snapdiff/) | Listing the same snapshot after snapdiff | 82534 | 18.2.1 19.2.8 20.2.6 21.2.2 |  | 4 of 4 as expected |
 | [`cephfs/readdir_skips_name_at_fragment_boundary`](cephfs/readdir_skips_name_at_fragment_boundary/) | Listing of a split directory | 79517 | 17.2.8 18.2.8 19.2.8 20.2.6 21.2.2 | 19.2.9 | 6 of 6 as expected |
 | [`cephfs/reclaim_closing_open`](cephfs/reclaim_closing_open/) | Reopening a closing MDS session | 66003 | 19.2.7 19.2.8 20.2.2 | 20.2.3 | 4 of 4 as expected |
+| [`cephfs/rename_over_linked_files_aborts_other_rank`](cephfs/rename_over_linked_files_aborts_other_rank/) | Two renames over names of one file with two MDS ranks | 81730 | 17.2.8 18.2.8 19.2.9 20.2.6 21.2.0 | 21.2.1 | 6 of 6 as expected |
 | [`cephfs/retained_snapshot_full_pool`](cephfs/retained_snapshot_full_pool/) | Retaining a CephFS snapshot when the cluster is full | 67330 | 19.2.6 20.2.0 | 19.2.7 20.2.1 | 4 of 4 as expected |
 | [`cephfs/root_dirfrag_split_mds_stuck`](cephfs/root_dirfrag_split_mds_stuck/) | MDS restart after a split of the root directory | 72043 | 17.2.8 18.2.8 19.2.9 20.2.6 | 21.2.0 | 5 of 5 as expected |
 | [`cephfs/same_named_subvolumes_share_namespace`](cephfs/same_named_subvolumes_share_namespace/) | Isolated subvolumes with one name in two groups share a RADOS namespace | 70668 | 19.2.2 19.2.3 | 19.2.4 19.2.5 20.2.4 | 5 of 5 as expected |
@@ -43,6 +44,7 @@ have not run again since the code of the experiment changed.
 | [`cephfs/snapshot_readdir_eviction`](cephfs/snapshot_readdir_eviction/) | Snapshot directory consistency across client cache eviction | 82652 | 19.2.8 20.2.6 21.2.2 |  | 3 of 3 as expected, 3 by earlier code |
 | [`cephfs/statfs_mixed_quota`](cephfs/statfs_mixed_quota/) | statfs below a byte quota and a nearer file quota | 73487, 73870, 73871 | 20.2.1 20.2.4 | 19.2.4 19.2.5 20.2.5 | 5 of 5 as expected |
 | [`cephfs/subvolume_deauthorize_drops_mon_cap`](cephfs/subvolume_deauthorize_drops_mon_cap/) | Capabilities of a key after it loses one of its subvolumes | 67708 | 17.2.8 18.2.7 19.2.9 20.2.0 | 18.2.8 20.2.1 21.2.0 | 7 of 7 as expected |
+| [`cephfs/takeover_stuck_when_directory_object_missing`](cephfs/takeover_stuck_when_directory_object_missing/) | Start of an MDS rank when the object of a directory with open files is missing | 79454 | 18.2.0 18.2.8 19.2.8 20.2.6 21.2.0 | 17.2.8 19.2.9 21.2.1 | 8 of 8 as expected |
 | [`cephfs/tell_down_mds_rank_client_abort`](cephfs/tell_down_mds_rank_client_abort/) | Command to an MDS rank that is down | 61844 | 17.2.8 18.2.4 19.2.0 | 18.2.5 19.2.1 20.2.0 | 6 of 6 as expected, 6 by earlier code |
 | [`cephfs/uid_restricted_caps_lose_writes`](cephfs/uid_restricted_caps_lose_writes/) | Writes with MDS capabilities for one user ID | 57154 | 17.2.8 18.2.2 | 18.2.4 19.2.0 | 4 of 4 as expected, 4 by earlier code |
 | [`cephfs/unknown_retention_period_prunes_all`](cephfs/unknown_retention_period_prunes_all/) | Retention with an unknown period | 72131 | 17.2.8 18.2.8 19.2.4 20.2.2 | 19.2.5 20.2.3 | 6 of 6 as expected, 6 by earlier code |
@@ -66,6 +68,7 @@ have not run again since the code of the experiment changed.
 | Experiment | Subject | Ceph Tracker | Affected | Not affected | Data |
 | --- | --- | --- | --- | --- | --- |
 | [`mon/auth_caps_as_string_aborts_mon`](mon/auth_caps_as_string_aborts_mon/) | Auth command with its caps in one string | 54558 | 17.2.3 | 17.2.4 18.2.0 | 3 of 3 as expected, 3 by earlier code |
+| [`mon/blocklist_entry_keeps_first_expiry`](mon/blocklist_entry_keeps_first_expiry/) | New expiry time for an entry of the blocklist | 85690 | 17.2.8 18.2.8 19.2.9 20.2.6 21.2.2 |  | 5 of 5 as expected |
 | [`mon/config_target_whitespace_not_trimmed`](mon/config_target_whitespace_not_trimmed/) | Configuration target with trailing spaces | 77598 | 17.2.8 18.2.8 19.2.9 20.2.2 | 20.2.3 21.2.0 | 6 of 6 as expected |
 | [`mon/dns_srv_reply_over_512_bytes`](mon/dns_srv_reply_over_512_bytes/) | Monitors from a long DNS SRV reply | 68064 | 17.2.8 18.2.8 19.2.9 20.2.6 | 21.2.0 | 5 of 5 as expected, 5 by earlier code |
 | [`mon/fs_authorize_multi_cap_abort`](mon/fs_authorize_multi_cap_abort/) | Authorization of a client for two paths | 64127 | 19.2.0 | 19.2.1 | 2 of 2 as expected |
