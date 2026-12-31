@@ -24,15 +24,15 @@ Quincy and Reef have no correction. Squid is corrected in 19.2.9 and Tentacle in
 ```
 
 Two clusters with one OSD and one gateway each are the zones `first` and `second` of one
-zonegroup. Versioning of one bucket is enabled and then suspended, and another bucket
-never had it.
+zonegroup. The trigger case has a bucket whose versioning is enabled and then suspended. The
+control has a bucket that never had it. Both cases use the same clusters, because each has
+its own bucket.
 
-1. The test stores an object in both buckets in the first zone. The second zone must
-   return the data of both.
-2. The trigger is a delete of both objects in the first zone. The test waits until the
-   second zone does not return them either, and then lists all versions in both zones.
-3. As controls, the first zone must only have a marker with the ID `null`, and the bucket
-   without versioning must be empty in both zones.
+1. The test stores an object in the first zone. The second zone must return its data.
+2. The trigger is a delete of the object in the first zone. The test waits until the
+   second zone does not return it either, and then lists all versions in both zones.
+3. As controls, the first zone must only have a marker with the ID `null` in the bucket with
+   suspended versioning. The bucket without versioning must be empty in both zones.
 
 ## Result
 

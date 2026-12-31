@@ -1,0 +1,19 @@
+{
+  "title": "MDS caps for one filesystem apply to every filesystem",
+  "timeout": "20m",
+  "defects": [
+    {
+      "refs": [{"tracker": 72167}],
+      "versions": {
+        "19.2.2": "affected",
+        "19.2.3": "affected",
+        "19.2.4": "affected",
+        "19.2.5": "fixed",
+        "20.2.4": "fixed"
+      },
+      "unavailable": {
+        "before": "MDS caps accept fsname since v16.2.0, whose MDSAuthCaps::is_capable already ignores it."
+      }
+    }
+  ]
+}

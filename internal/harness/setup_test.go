@@ -149,6 +149,26 @@ func TestCephOptions(t *testing.T) {
 	}
 }
 
+// The cases of an experiment share the timeout of the run, so a late one gets
+// less than setup.yaml gives.
+func TestTimeLeft(t *testing.T) {
+	for name, tc := range map[string]struct {
+		left    time.Duration
+		limited bool
+		want    time.Duration
+	}{
+		"no deadline":     {0, false, 15 * time.Minute},
+		"distant":         {time.Hour, true, 15 * time.Minute},
+		"close":           {10 * time.Minute, true, 10*time.Minute - cleanupTime},
+		"only a clean-up": {time.Minute, true, time.Minute - cleanupTime},
+	} {
+		got := timeLeft(15*time.Minute, time.Now().Add(tc.left), tc.limited)
+		if difference := tc.want - got; difference < 0 || difference > time.Second {
+			t.Errorf("%s: %s, want %s", name, got, tc.want)
+		}
+	}
+}
+
 // TestRepositorySetups requires a valid setup.yaml in every experiment
 // directory and a timeout that leaves time for the cleanup.
 func TestRepositorySetups(t *testing.T) {

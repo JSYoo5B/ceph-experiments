@@ -24,17 +24,17 @@ the comparison set.
 ./experiment run rgw/iam_arn_condition_never_matches
 ```
 
-One cluster with one OSD, one gateway and one bucket. The gateway takes the keys
-for SSE-KMS from its configuration, which is meant for tests, and has two keys
-whose IDs are ARNs.
+One cluster with one OSD and one gateway. The gateway takes the keys for SSE-KMS from its
+configuration, which is meant for tests, and has two keys whose IDs are ARNs. Each case has
+a bucket of its own.
 
-1. As controls, an upload with the second key must succeed without a policy. A
-   policy that denies `s3:PutObject` if the key ID is `StringNotEquals` to the
-   first one must let the first key through and refuse the second.
-2. The test replaces the operator by `ArnNotEquals`. As a control, an upload with
-   the first key must succeed.
-3. The trigger is an upload with the second key. A HEAD then reads the key of
-   the stored object.
+1. An upload with the second key must succeed without a policy.
+2. The bucket gets a policy that denies `s3:PutObject` if the key ID is not equal to the
+   first one. The operator is `StringNotEquals` in the control and `ArnNotEquals` in the
+   case with the trigger.
+3. An upload with the first key must succeed.
+4. The test uploads an object with the second key. A HEAD then reads the key of the stored
+   object. In the control the upload must be denied.
 
 ## Result
 

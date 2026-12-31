@@ -20,14 +20,15 @@ Quincy, Reef and Squid have no correction. Tentacle is corrected in 20.2.1. [exp
 ./experiment run rgw/multipart_complete_ignores_if_none_match
 ```
 
-One cluster with one OSD and one gateway. An object exists in a bucket without
-versioning.
+One cluster with one OSD and one gateway. The uploads go to a bucket without versioning
+and have a key each. They use one cluster, because none changes it for the others. The
+test reads the object after each upload.
 
 1. As controls, an upload in a single request with the header to the existing key must
    fail with `PreconditionFailed`, and a multipart upload with the header at its
    completion must store an object with a new key.
 2. The trigger is a multipart upload to the existing key that is completed with the
-   header. The test then reads the object.
+   header.
 
 ## Result
 

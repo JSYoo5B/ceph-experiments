@@ -22,14 +22,15 @@ Quincy is corrected in 17.2.8 and Reef in 18.2.4.
 ./experiment run rgw/suspended_copy_keeps_olh
 ```
 
-One cluster with one OSD, one gateway and two buckets. One never has versioning.
+Each case has a cluster of its own with one OSD, one gateway and one bucket, because an
+affected gateway can abort.
 
-1. The other bucket has versioning for the first upload of an object, which is
-   then suspended before the second one. The test copies the object within each
-   bucket. As a control, both copies must have the data.
-2. The trigger is the deletion of the two sources.
-3. The test reads both copies again. As a control, the one in the bucket without
-   versioning must still have its data.
+1. The test uploads an object twice and copies it within the bucket. As the control, the
+   bucket of one case never has versioning. In the other case versioning is enabled for
+   the first upload and suspended before the second one. A GET of the copy must return
+   the data in both cases.
+2. The trigger is the deletion of the source.
+3. The test reads the copy again. In the control it must still have its data.
 
 ## Result
 

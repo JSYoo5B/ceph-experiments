@@ -28,9 +28,11 @@ One cluster with one OSD and one filesystem. A program of the same version uses 
 low-level API of libcephfs with `client_oc` set to `false`. It creates a file,
 writes 4 KiB, calls `ceph_ll_fsync` and waits at most 30 seconds.
 
-1. As the control, fsync must succeed without a delegation.
-2. The trigger is the same with a write delegation, which the client must grant
-   before the write.
+- In the control the program has no delegation, and fsync must succeed.
+- In the other case it takes a write delegation before the write, which the client
+  must grant.
+
+Each case has a client and a file of its own on the same cluster.
 
 ## Result
 

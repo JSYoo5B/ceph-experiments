@@ -18,13 +18,13 @@ The preceding Mimic release lacks this manager command.
 ## Procedure
 
 Run `./experiment run rbd/perf_data_pool` on a Linux Docker
-engine with room for three OSDs. The client creates a 2+1 EC pool with OSD
+engine with room for three OSDs. The test creates a 2+1 EC pool with OSD
 failure domains and overwrites enabled. It checks the data pool with
 `rbd info`. Two writers flush 4 KiB writes to separate 8 MiB images.
 
 Each of three consecutive rounds at least six seconds apart requires positive
 writes in global iostat for both images and in the replicated pool filter for
-its control. For the EC filter the probe reads the manager's successful
+its control. For the EC filter the test reads the manager's successful
 `ceph rbd perf image stats` reply directly because iostat retries an empty
 first result indefinitely.
 
@@ -34,7 +34,7 @@ first result indefinitely.
 - NOT_REPRODUCED requires positive writes to `rbd-meta/striped` in all three
   reports and in `rbd perf image iostat --pool rbd-data`.
 - A timeout, failed writer, wrong identity or lack of stable samples fails
-  the test. The probe checks a 130-second window between rounds.
+  the test. The rounds must succeed within 130 seconds.
 
 ## Not covered
 

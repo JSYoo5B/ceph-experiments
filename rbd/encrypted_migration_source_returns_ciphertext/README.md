@@ -30,10 +30,10 @@ divides by the stripe period, which is zero for a source that is a file.
 ./experiment run rbd/encrypted_migration_source_returns_ciphertext
 ```
 
-One cluster with one OSD and a pool. A program with the Python binding of librbd
-formats an image of 16 MiB with LUKS1, writes 1 MiB of a pattern with the encryption
-loaded, and saves the encrypted image to a file. It then prepares the migration of this
-file into a new image with `import-only`.
+One cluster with one OSD and a pool. The test formats an image of 16 MiB with LUKS1,
+writes 1 MiB of a pattern with the encryption loaded, and exports the encrypted image to
+a file. It then prepares the migration of this file into a new image with `import-only`.
+Reads and writes with the encryption loaded use the Python binding of librbd.
 
 1. As the first control, the original image must return the pattern.
 2. The trigger is a read of the new image with the encryption loaded, before the
@@ -43,8 +43,7 @@ file into a new image with `import-only`.
 
 ## Result
 
-- `REPRODUCED`: the read during the migration returns bytes of the encrypted file. The
-  test prints their offset.
+- `REPRODUCED`: the read during the migration returns bytes of the encrypted file.
 - `NOT_REPRODUCED`: it returns the pattern.
 - Any other data, or an error, fails the run.
 

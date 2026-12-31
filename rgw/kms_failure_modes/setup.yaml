@@ -7,8 +7,8 @@ cluster:
   replicas: 1
   min_size: 1
   ceph_options:
-    # vault_test.go starts Vault at this address and puts the files at these paths
-    # into each gateway.
+    # The test starts Vault at this address and puts the files at these paths into
+    # each gateway.
     client.admin:
       rgw_crypt_require_ssl: true
 

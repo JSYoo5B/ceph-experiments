@@ -23,9 +23,9 @@ corrected in 18.2.5. [experiment.json](experiment.json) lists the comparison set
 ./experiment run rgw/multidelete_notification_use_after_free
 ```
 
-One cluster with one OSD and one gateway. [endpoint.py](endpoint.py) runs in the
-container of the gateway and answers each event after one second. The removals of
-one bucket go to two topics with this endpoint, which are not persistent.
+One cluster with one OSD and one gateway. [receive_events.py](receive_events.py) runs
+in the container of the gateway and answers each event after one second. The removals
+of one bucket go to two topics with this endpoint, which are not persistent.
 
 1. As a control, the removal of one object must send two events.
 2. As a control, `DeleteObjects` must remove five objects of a bucket without

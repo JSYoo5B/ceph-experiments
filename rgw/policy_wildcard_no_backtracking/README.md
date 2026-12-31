@@ -23,8 +23,8 @@ Quincy is corrected in 17.2.8 and Reef in 18.2.5.
 ./experiment run rgw/policy_wildcard_no_backtracking
 ```
 
-One cluster with one OSD, one gateway and one bucket. Its policy denies
-`s3:PutObject` to everybody for `*.js`.
+One cluster with one OSD and one gateway. Each upload goes to a bucket of its own,
+whose policy denies `s3:PutObject` to everybody for `*.js`.
 
 1. As controls, the owner must be refused for `test.js` and must be able to store
    `test.txt`.

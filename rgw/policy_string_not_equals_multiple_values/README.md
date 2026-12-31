@@ -22,11 +22,11 @@ Quincy and Reef have no correction. Squid is corrected in 19.2.9 and Tentacle in
 ./experiment run rgw/policy_string_not_equals_multiple_values
 ```
 
-One cluster with one OSD and one gateway. The policies of two buckets allow a user
-to list them unless the prefix is excluded. One excludes `secret` and the other one
-`secret` and `private`.
+One cluster with one OSD and one gateway. The policies of two buckets each allow a
+user to list the bucket unless the prefix is excluded. One excludes `secret` and the
+other one `secret` and `private`.
 
-1. As controls, the user lists the bucket that excludes one prefix. The gateway must
+1. As controls, a user lists the bucket that excludes one prefix. The gateway must
    deny the prefix `secret` and allow `public`.
 2. The trigger is the same with the other bucket.
 

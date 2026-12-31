@@ -31,11 +31,14 @@ other all three. The name of this domain is so long that already the first recor
 behind 512 bytes, so the result does not depend on the memory behind the buffer. The server
 truncates a reply of more than 512 bytes over UDP, so that the resolver asks again over TCP.
 
-1. As a control, `ceph status` must succeed with the domain with one monitor. Its
-   configuration has `mon_dns_srv_name` and no address of a monitor.
-2. A DNS query from the same container must get all three records of the other
-   domain, and the first one must end behind 512 bytes.
-3. The trigger is `ceph status` with this domain.
+Both cases use this cluster and this server, and do the same with their domain:
+
+1. A DNS query from the same container must get all records of the domain. The reply with
+   one record must fit into 512 bytes, and the first record of the other reply must end
+   behind them.
+2. The test runs `ceph status`. The configuration has `mon_dns_srv_name` and no address of
+   a monitor. With the short reply this is the control, which must succeed. With the long
+   reply it is the trigger.
 
 ## Result
 

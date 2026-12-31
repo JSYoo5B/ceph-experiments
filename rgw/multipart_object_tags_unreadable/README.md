@@ -22,8 +22,8 @@ the correction from its first release. [experiment.json](experiment.json) lists 
 ./experiment run rgw/multipart_object_tags_unreadable
 ```
 
-One cluster with one OSD and one gateway. The policy of a bucket lets a user read all
-objects except those with the tag `classification=secret`.
+One cluster with one OSD and one gateway. Each upload goes to a bucket of its own, whose
+policy lets a user read all objects except those with the tag `classification=secret`.
 
 1. As controls, the owner uploads an object without tags and one with this tag in
    single requests. The owner must get the tag back, and the user must only be able

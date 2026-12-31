@@ -27,7 +27,8 @@ test starts a single-OSD cluster, two HTTPS gateways and a disposable
 and audit format are the same across Ceph builds. Only the first gateway
 trusts the Vault CA. Both serve as controls for requests independent of Vault.
 The test generates its own credentials and key material. It needs no existing
-Vault or S3 account.
+Vault or S3 account. The two parts below run one after the other on the same
+cluster, because the first one leaves Vault as it was.
 
 ### SSE-KMS reads
 
@@ -69,8 +70,7 @@ A retained key must be readable and marked deletable. The control key must
 survive. For five seconds after restoring permission, the second key must
 remain and its audit counts must stay unchanged, including dispatched deletes
 without replies. The test removes retained keys through Vault and verifies
-absence. It removes the objects, bucket and user and registers cleanup for
-the network and disposable containers.
+absence. The objects and the user go away with the cluster.
 
 ## Not covered
 

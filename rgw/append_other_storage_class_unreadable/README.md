@@ -25,13 +25,16 @@ release. [experiment.json](experiment.json) lists the comparison set.
 ```
 
 One cluster with one OSD, one gateway and a storage class `COLD` with a data pool
-of its own.
+of its own. The test makes two objects with two appends of 1 MiB each. The first
+append names no class. The objects use one cluster, because neither changes it for
+the other.
 
-1. As the control, an object of two appends of 1 MiB without a class must have
-   both parts.
-2. The trigger is an object whose second append has the class `COLD`. Both appends
-   must succeed. The log shows the objects of both pools.
-3. The test gets the object.
+1. As the control, the second append to one object names no class either. A read
+   must return both parts.
+2. The trigger is a second append with the class `COLD` to the other object. The
+   test then reads this object.
+
+All appends must succeed. The log shows the objects of both pools.
 
 ## Result
 

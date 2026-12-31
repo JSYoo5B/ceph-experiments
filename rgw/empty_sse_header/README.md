@@ -34,30 +34,30 @@ request asked to encrypt with a valid algorithm.
 ./experiment run rgw/empty_sse_header
 ```
 
-One cluster with one OSD, one gateway over plain HTTP, and two buckets without
-default encryption, one of them versioned. No KMS is needed, because no request
-names a valid algorithm.
+One cluster with one OSD and one gateway over plain HTTP. No KMS is needed, because no
+request names a valid algorithm. Each case has a bucket without default encryption and
+sends one PUT:
 
-| Step | Header | Required answer |
+| Case | Header | Required answer |
 | --- | --- | --- |
-| Control `invalid` | `AES-INVALID` | 400 `InvalidArgument`, no object |
-| Control `omitted` | absent | 200, an unencrypted object with the exact bytes |
-| Trigger `empty-new-key` | present and empty | 400 `InvalidArgument`, no object |
-| Trigger `empty-overwrite` | present and empty, on an existing versioned key | 400 `InvalidArgument`, the seed version unchanged |
+| Control: no header | absent | 200, an unencrypted object with the exact bytes |
+| Control: an invalid algorithm | `AES-INVALID` | 400 `InvalidArgument`, no object |
+| Trigger: an empty header for a new key | present and empty | 400 `InvalidArgument`, no object |
+| Trigger: an empty header over a version | present and empty, on an existing versioned key | 400 `InvalidArgument`, the first version unchanged |
 
-Before any gateway request, the same signer and transport send the empty
-header to a local listener, which must receive it empty and signed. A client
-that drops empty headers could not reproduce anything. After each PUT a fresh
-GET reads the stored state.
+Before any gateway request, the same signer and transport send the header to a
+local listener, which must receive it with its value and signed. A client that
+drops empty headers could not reproduce anything. Before and after the PUT, new
+requests read the key and list its versions.
 
 ## Result
 
-- `REPRODUCED`: an empty-header PUT answers 200, and the bytes read back
+- `REPRODUCED`: both empty-header PUTs answer 200, and the bytes read back
   without encryption.
 - `NOT_REPRODUCED`: both PUTs answer `400 InvalidArgument`, and the stored
   state is unchanged.
 - Any other status, or a stored state that contradicts the answer, fails the
-  test.
+  test. So do two PUTs with different results.
 
 ## Not covered
 

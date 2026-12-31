@@ -1,0 +1,19 @@
+{
+  "title": "A snapshot of a deleted directory is refused to a path-restricted client",
+  "timeout": "20m",
+  "defects": [
+    {
+      "refs": [{"tracker": 66828}],
+      "versions": {
+        "19.2.2": "affected",
+        "19.2.3": "fixed",
+        "19.2.4": "fixed",
+        "19.2.5": "fixed",
+        "20.2.4": "fixed"
+      },
+      "unavailable": {
+        "before": "v12.2.0 already checks only the immediate stray parent in src/mds/SessionMap.cc."
+      }
+    }
+  ]
+}

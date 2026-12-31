@@ -24,15 +24,19 @@ Umbrella has the correction from its first release.
 ./experiment run cephfs/deep_tree_subvolume_purge_stuck
 ```
 
-One cluster with one OSD, one manager and one filesystem.
+Each case has a cluster of its own with one OSD, one manager and one filesystem,
+because a purge that fails leaves its data in the trash and its error in the log.
 
 1. As the control, a subvolume with 100 nested directories and a file in the last
-   one is removed. The trash directory must become empty.
+   one is removed.
 2. The trigger is the same with 1200 nested directories.
-3. The test looks at the trash directory for at most four minutes and searches the
-   log of the manager for a `RecursionError`.
+3. In both cases the test looks at the trash directory for at most four minutes and
+   searches the log of the manager for a `RecursionError`.
 
 ## Result
+
+The control must leave the trash empty and the log without the error. With 1200
+directories the results mean:
 
 - `REPRODUCED`: the subvolume is still in the trash, and the log has the error.
 - `NOT_REPRODUCED`: the trash is empty, and the log has no such error.

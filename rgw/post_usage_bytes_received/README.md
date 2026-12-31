@@ -23,13 +23,15 @@ repository root on a Docker host. The experiment uses one disposable Ceph
 cluster and gateway per image. Removing the cluster also removes its users,
 buckets, objects, configuration and usage log.
 
-[setup.yaml](setup.yaml) enables usage logging, and the test waits for one
-successful bucket creation per user with no prior uploads. Separate users
-and buckets isolate a presigned PUT and a signed browser form POST of the
-same 1 MiB file. Fresh GETs must recover that file byte for byte.
+[setup.yaml](setup.yaml) enables usage logging. One case uploads a 1 MiB file
+with a presigned PUT, which is the control, and the other one the same file
+with a signed browser form POST. The cases share the gateway, because separate
+users and buckets isolate them in the log. Before the upload the test waits for
+one successful bucket creation with no prior uploads. A fresh GET must recover
+the file byte for byte.
 
-The test sums hourly usage entries per category, waits for both uploads
-and requires one successful operation each. Missing counters, decreasing
+The test sums hourly usage entries per category, waits for the upload
+and requires one successful operation. Missing counters, decreasing
 totals, a second upload or a PUT count different from the file size fail
 the test.
 

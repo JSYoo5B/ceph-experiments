@@ -51,16 +51,11 @@ type Finding struct {
 
 // Report prints the result of a defect: Reproduced when symptoms were observed
 // and NotReproduced when there are none. The defect is its name in
-// experiment.json, or empty when the experiment has a single unnamed one. It
-// never fails the test, because which result is right depends on the image.
-// Call it only after every setup step, trigger and control held.
-func Report(t testing.TB, image, defect string, symptoms []string) {
-	t.Helper()
-	ReportVariant(t, image, defect, "", symptoms)
-}
-
-// ReportVariant is Report for one of the variants in experiment.json.
-func ReportVariant(t testing.TB, image, defect, variant string, symptoms []string) {
+// experiment.json, or empty when the experiment has a single unnamed one. The
+// variant is empty unless experiment.json has variants. Report never fails the
+// test, because which result is right depends on the image. Call it only after
+// every setup step, trigger and control held.
+func Report(t testing.TB, image, defect, variant string, symptoms []string) {
 	t.Helper()
 	f := Finding{Defect: defect, Variant: variant, Result: NotReproduced, Image: image, Symptoms: symptoms}
 	if len(symptoms) > 0 {

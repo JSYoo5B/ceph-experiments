@@ -1,0 +1,19 @@
+{
+  "title": "Isolated subvolumes with one name in two groups share a RADOS namespace",
+  "timeout": "20m",
+  "defects": [
+    {
+      "refs": [{"tracker": 70668}],
+      "versions": {
+        "19.2.2": "affected",
+        "19.2.3": "affected",
+        "19.2.4": "fixed",
+        "19.2.5": "fixed",
+        "20.2.4": "fixed"
+      },
+      "unavailable": {
+        "before": "The volumes module of v14.2.4 already derives the RADOS namespace from the subvolume name without its group."
+      }
+    }
+  ]
+}

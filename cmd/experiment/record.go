@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -52,7 +53,8 @@ func output(name string, args ...string) (string, error) {
 	return strings.TrimSpace(string(out)), nil
 }
 
-func (h *host) record(j job, start time.Time, took time.Duration, findings []experiment.Finding, observations []experiment.Observation) error {
+// record appends the record of a run to the ones of its experiment below dir.
+func (h *host) record(dir string, j job, start time.Time, took time.Duration, findings []experiment.Finding, observations []experiment.Observation) error {
 	digests, err := output("docker", "image", "inspect", "-f", "{{range .RepoDigests}}{{println .}}{{end}}", j.image)
 	if err != nil {
 		return err
@@ -63,11 +65,20 @@ func (h *host) record(j job, start time.Time, took time.Duration, findings []exp
 		f.Image = ""
 		stripped[i] = f
 	}
-	return experiment.Record{
+	return addRecord(dir, j.ID, experiment.Record{
 		Time: start.UTC().Format(time.RFC3339), Version: j.version, Image: j.image, Digest: digest(digests, j.image),
 		Commit: h.commit, Arch: h.arch, Kernel: h.kernel, Docker: h.docker, Seconds: int(took.Round(time.Second).Seconds()),
 		Findings: stripped, Observations: observations,
-	}.Append(recordsPath(".", j.ID))
+	})
+}
+
+// addRecord adds the record to the ones of the experiment below root.
+func addRecord(root, id string, r experiment.Record) error {
+	path := recordsPath(root, id)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	return r.Append(path)
 }
 
 func recordsPath(root, id string) string {

@@ -20,13 +20,13 @@ The source gets a plain bucket and an empty object-lock bucket. Both must
 reach the destination, and a canary in the plain bucket must arrive byte for
 byte. The source must report versioning enabled and object lock enabled
 without a rule. It sets one day of GOVERNANCE retention and reads it back.
-After sync readiness and arrival of a later marker bucket, the destination
-has two minutes to return the same rule. If it does, the test repeats with
-one year of COMPLIANCE retention and a new marker.
+After sync readiness and arrival of a bucket that was created later, the
+destination has two minutes to return the same rule. If it does, the test
+repeats with one year of COMPLIANCE retention and another later bucket.
 
-For each comparison the source must still have the rule and both zones
-must report no lock configuration on the plain bucket. The test also
-inspects the bucket instance JSON on both sides for diagnosis.
+After the last comparison the source must still have the rule and both zones
+must report no lock configuration on the plain bucket. The test also logs
+whether the bucket instance JSON on both sides has the rule.
 
 ## Result
 

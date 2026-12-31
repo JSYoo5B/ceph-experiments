@@ -22,10 +22,10 @@ Quincy and Reef have no correction. Squid is corrected in 19.2.9 and Tentacle in
 ./experiment run rgw/iam_null_condition_ignores_value
 ```
 
-One cluster with one OSD and one gateway. The policies of two buckets allow a user to
-upload objects. One denies it again with `Null` `"true"` for the key
-`s3:x-amz-grant-read`, and the other one with `"false"`. The key is present if the
-request has the header `x-amz-grant-read`.
+One cluster with one OSD and one gateway. The cases share it, because each has a bucket
+and a user of its own. The policy of the bucket allows the user to upload objects and
+denies it again with the condition `Null` for the key `s3:x-amz-grant-read`. The key is
+present if the request has the header `x-amz-grant-read`.
 
 1. As the control, the user uploads to the bucket with `"true"`. The gateway must
    allow the upload with the header and deny the one without it.
@@ -38,7 +38,7 @@ so it cannot show the correction there. All versions set the key of this experim
 
 ## Result
 
-- `REPRODUCED`: the second bucket gives the same answers as the first one.
+- `REPRODUCED`: the bucket with `"false"` gives the same answers as the one with `"true"`.
 - `NOT_REPRODUCED`: it denies the upload with the header with `AccessDenied` and
   allows the one without it.
 - Any other answer fails the run.

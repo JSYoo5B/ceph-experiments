@@ -22,21 +22,22 @@ the repository root on a Docker host. Each image gets its own cluster.
 Cleanup purges the buckets and discards the cluster with its extra pool.
 
 The gateway starts with COLD on its own pool, and the test verifies the zone
-mapping. It uploads the same two distinguishable parts (5 MiB and 64 KiB) to
-COLD and STANDARD. It checks each manifest's tail placement, the
-whole-object HEAD class and length, and the entire GET body.
+mapping. Each case has a bucket of its own and uploads the same two
+distinguishable parts (5 MiB and 64 KiB), to STANDARD as the control and to
+COLD. It checks the tail placement in the manifest, the whole-object HEAD class
+and length, and the entire GET body.
 
-For each class, GET of part 3 must return 400 `InvalidPart`. Both valid
-STANDARD parts must return 200 or 206 for GET and HEAD with the correct
-length, a part count of two and exact GET bytes.
+The test then reads each part with GET and HEAD. Both STANDARD parts must return
+200 or 206 with the correct length, a part count of two and exact GET bytes. In
+both cases GET of part 3, which does not exist, must return 400 `InvalidPart`.
 
 ## Result
 
-* `REPRODUCED` requires an existing COLD part to return GET 400
-  `InvalidPart` and HEAD 400. HEAD has no error body.
+* `REPRODUCED` requires both COLD parts to return GET 400 `InvalidPart` and
+  HEAD 400. HEAD has no error body.
 * `NOT_REPRODUCED` requires both COLD parts to pass the STANDARD checks.
-* Unrelated errors, inconsistent GET and HEAD results, missing metadata
-  on a successful read or failed controls invalidate the run.
+* Unrelated errors, inconsistent results of GET and HEAD or of the two parts,
+  missing metadata on a successful read or failed controls invalidate the run.
 
 ## Not covered
 

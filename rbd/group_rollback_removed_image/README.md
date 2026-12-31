@@ -23,14 +23,13 @@ first release.
 ./experiment run rbd/group_rollback_removed_image
 ```
 
-One cluster with one OSD and a pool. A program with the Python binding of librbd makes two
-groups with two images each. It writes a first pattern to all images, creates a snapshot
-of each group and writes a second pattern.
+One cluster with one OSD and a pool. Each case has a group with two images. The test
+writes a first pattern to both images, creates a snapshot of the group and writes a second
+pattern. It reads the images before and after a rollback of the group.
 
-1. As the control, the first group is rolled back without a change. Both images must have
-   the first pattern again.
-2. The trigger is the removal of an image from the second group, and a rollback of this
-   group. The program reads the images before and after it.
+1. As the control, the group is rolled back without a change. Both images must have the
+   first pattern again.
+2. The trigger is the removal of an image from the group before the rollback.
 
 ## Result
 

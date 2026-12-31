@@ -24,20 +24,21 @@ its first release.
 ./experiment run cephfs/uid_restricted_caps_lose_writes
 ```
 
-One cluster with one OSD, one MDS and one filesystem with a directory of the user 1000. A
-program with the Python binding of libcephfs creates two keys that may write in this
-directory. The keys stay in the container.
+One cluster with one OSD, one MDS and one filesystem. The cases share it, because each has a
+directory of the user 1000 and a key of its own that may write there. The keys stay in the
+container, and the clients use the Python binding of libcephfs.
 
 1. As the control, a client of the user 1000 with a key without a user ID writes 1 MiB to a
    new file and unmounts.
 2. The trigger is the same with a key for the user ID 1000.
-3. A client with the administrator's key reads both files.
+3. In both cases a client with the administrator's key then reads the file.
 
 ## Result
 
-- `REPRODUCED`: the second file is empty.
-- `NOT_REPRODUCED`: both files have their data.
-- An error of a writer, or a file with another length or other data, fails the run.
+- `REPRODUCED`: the file of the key for the user ID is empty.
+- `NOT_REPRODUCED`: this file has its data.
+- An error of a writer, a file with another length or other data, and a file of the control
+  without its data fail the run.
 
 ## Not covered
 

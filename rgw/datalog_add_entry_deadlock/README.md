@@ -24,18 +24,19 @@ Quincy does not have the defect. Reef has it from 18.2.0 and is corrected in 18.
 ./experiment run rgw/datalog_add_entry_deadlock
 ```
 
-Two clusters with one gateway each are two zones of one zonegroup. The pool of the logs of
-the first zone is alone on one of its two OSDs. A first upload creates the pools of the
-index and the data before, so that they are on the other one. The test checks the place of
-all pools again after each pause. The gateways run with four threads.
+Each case starts two clusters with one gateway each, which are two zones of one zonegroup.
+The pool of the logs of the first zone is alone on one of its two OSDs. A first upload
+creates the pools of the index and the data before, so that they are on the other one. The
+gateways run with four threads.
 
-1. As the control, the test pauses this OSD for ten seconds and sends one upload to the
-   first gateway. It waits for no other upload and must succeed after the pause.
-2. The trigger is the same pause with twelve uploads of one object to a new bucket. No
-   upload may end during the pause.
-3. After the pause the pool of the logs must accept a write, before and after the uploads
-   have ended. The uploads have 80 seconds for this. The test then sends another request.
-   The process of the gateway must still run.
+1. The test pauses the OSD with the logs for ten seconds and meanwhile sends the uploads of
+   one object to the first gateway. No upload may end during the pause.
+2. As the control, this is one upload, which waits for no other one. It must succeed after
+   the pause.
+3. The trigger is twelve uploads at once.
+4. After the pause the pool of the logs must accept a write, before and after the uploads
+   have ended. The uploads have 80 seconds for this. The test then sends another request,
+   checks the place of all pools again, and the process of the gateway must still run.
 
 ## Result
 

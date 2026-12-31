@@ -25,20 +25,20 @@ Quincy is corrected in 17.2.8 and Reef in 18.2.5.
 ./experiment run rgw/unordered_listing_skips_entries
 ```
 
-One cluster with one OSD, one gateway and two buckets with 800 small objects. One
-bucket also has 1300 multipart uploads that were started and not finished. Every
-listing follows the continuation tokens to its end.
+One cluster with one OSD and one gateway. Each case lists a bucket of its own with 800
+small objects, so the cases share the cluster. Two of the buckets also have 1300 multipart
+uploads that were started and not finished. Every listing follows the continuation tokens
+to its end.
 
 The gateway reads 1100 entries at a time and skips the one after them. The names
 of the objects and uploads decide the index shard of each entry and so the order.
 With 1300 uploads the skipped entry is an object. With 1200 it is an upload, and
 the listing of an affected version is complete.
 
-1. As a control, an unordered listing of the bucket without uploads must have all
-   objects.
-2. As a control, an ordered listing of the bucket with uploads must have all
-   objects.
-3. The trigger is an unordered listing of the bucket with uploads.
+- As a control, an unordered listing of the bucket without uploads must have all
+  objects.
+- As a control, an ordered listing of a bucket with uploads must have all objects.
+- The trigger is an unordered listing of a bucket with uploads.
 
 ## Result
 

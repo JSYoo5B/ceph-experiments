@@ -14,15 +14,19 @@ This checks reported capacity only. It does not exercise enforcement.
 
 Run `./experiment run cephfs/statfs_mixed_quota` on Linux
 with Docker and a data pool larger than 64 MiB. The image supplies Python
-libcephfs. A fresh mount with quota accounting and quota reporting enabled
-checks distinct inodes, quota attributes and recursive byte counts after
-writing one 4 MiB file per directory. The parent has a 64 MiB limit.
-One child has a 100-file limit and the other has none. Separate directories
-exercise a byte quota alone, both quotas together and the pool capacity.
+libcephfs. Each case has a parent with a directory in it, one 4 MiB file in
+each and its own quotas: a byte quota of 64 MiB on the directory or on the
+parent, with or without a limit of 100 files on the directory. The cases use
+one cluster, because none of them changes it for the others.
+
+A fresh mount with quota accounting and quota reporting enabled reads the
+inodes, quota attributes, recursive byte counts and capacities. The directory
+above the parent has no quota and gives the capacity of the pool.
 
 ## Result
 
-The parent, plain child and independent quota controls must report the
-expected capacity and free space. Pool capacity at the file-limited child
-means `REPRODUCED`. Its parent's quota and free space mean
-`NOT_REPRODUCED`. Other differences fail the test.
+Without a file quota below the byte quota of the parent, the directory must
+report the capacity and free space of the byte quota, and so must the parent in
+every case. With one, the capacity of the pool means `REPRODUCED`, and the quota
+and free space of the parent mean `NOT_REPRODUCED`. Other differences fail the
+test.

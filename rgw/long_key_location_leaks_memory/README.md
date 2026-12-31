@@ -22,8 +22,9 @@ Quincy has no correction. Reef is corrected in 18.2.5 and Squid in 19.2.3. [expe
 ```
 
 One cluster with one OSD and one gateway. `osd_max_object_name_len` has the default of
-Ceph, because the test clusters allow only shorter names. The test completes multipart
-uploads with one part and reads the element from the bytes of the answer.
+Ceph, because the test clusters allow only shorter names. The test completes two
+multipart uploads with one part and reads the element from the bytes of the answers. The
+uploads use one cluster, because neither changes it for the other.
 
 1. As the control, an upload with a short key must have its address as `Location`.
 2. The trigger is an upload with a key of 1020 characters, whose address is longer

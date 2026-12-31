@@ -15,11 +15,13 @@ The affected releases include Squid 19.2.8, Tentacle 20.2.6 and Umbrella
 
 Run `./experiment run cephfs/snapshot_readdir_eviction` on
 Linux with Docker. The selected image needs Python libcephfs and client
-debug logging. The fixture snapshots 3,000 files and replaces them with
-3,000 disjoint live names. Each mount reads 50 names, looks up 2,000
+debug logging. The cases share one cluster, because each has its own
+directories and clients. Each case snapshots 3,000 files and replaces them with
+3,000 disjoint live names. A new mount reads 50 names, looks up 2,000
 other files, allows cache trimming and resumes on the same handle.
-Logs must show multiple readdir requests and eviction of the snapshot
-dentry between reads only on the mount limited to 100 cache entries.
+The control keeps the default cache size, and the other mount is limited to
+100 cache entries. Logs must show multiple readdir requests in both cases and
+eviction of the snapshot dentry between reads only on the limited mount.
 
 ## Result
 

@@ -27,11 +27,13 @@ the comparison set.
 ./experiment run cephfs/empty_path_statxat_chownat_aborts_client
 ```
 
-One cluster with two OSDs and one filesystem with one MDS. [calls.py](calls.py)
-uses the C interface of libcephfs. Each call runs in a process of its own, which
-mounts the filesystem and opens a directory with one file.
+Each case has a cluster of its own with two OSDs and one filesystem with one MDS, and a
+directory with one file. [call_at_open_directory.py](call_at_open_directory.py) uses the C
+interface of libcephfs. Each call runs in a process of its own, which mounts the
+filesystem and opens the directory.
 
-1. As controls, both calls must succeed with the name of the file.
+1. As the control, both calls must succeed with the name of the file. `ceph_statxat` must
+   read the owner `root`, and `ceph_chownat` must change it.
 2. The triggers are the same calls with an empty path. `ceph_chownat` gets
    `AT_EMPTY_PATH`. `ceph_statxat` does not, because it refuses this flag in the
    affected versions before it looks at the path.
@@ -40,7 +42,8 @@ mounts the filesystem and opens a directory with one file.
 
 - `REPRODUCED`: `SIGABRT` ended the process of both calls with an empty path.
 - `NOT_REPRODUCED`: both calls returned success or an error. After a success of
-  `ceph_chownat` the directory has the new owner.
+  `ceph_chownat` the directory has the new owner, and one of `ceph_statxat` read the
+  owner `root`.
 - Any other signal, only one aborted call and a control that fails end the run
   with an error.
 

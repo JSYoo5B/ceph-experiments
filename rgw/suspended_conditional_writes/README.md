@@ -18,32 +18,34 @@ a working never-versioned control for both writers.
 ## Procedure
 
 Run `./experiment run rgw/suspended_conditional_writes` on a
-Linux Docker host from the repository root. TestRGWSuspendedConditionalWrites
-uses one OSD and one gateway. It covers PUT and single-part uploads with
-the precondition on CompleteMultipartUpload.
+Linux Docker host from the repository root. One cluster with one OSD and one
+gateway. The cases send the condition with PUT or with the
+CompleteMultipartUpload of an upload with one part. They share the cluster,
+because each has a bucket of its own.
 
-Each writer first runs on a never-versioned bucket. The second bucket
-has a distinct key for each writer, written with versioning enabled and
-listed after suspension. Fresh keys in both buckets must accept a single
-conditional create and refuse a duplicate.
+As the control, two cases use a bucket that never had versioning. In the other
+two the key is written with versioning enabled, which is then suspended. The
+version from before must be the only one. In every bucket a new key must accept
+a single conditional create and refuse a duplicate.
 
 1. On the existing key, If-None-Match `*` must fail with 412. If-Match
    with the current quoted ETag must succeed and a wrong ETag must fail
    with 412.
-2. Delete the key and check absence. Suspension must produce a null
+2. The key is deleted and must be absent. Suspension must produce a null
    delete marker. If-Match with the previous ETag now expects 404
    NoSuchKey. If-None-Match `*` should recreate the key.
-3. When recreation succeeds, repeat the duplicate refusal and replace
-   with the new ETag. Otherwise there is no current ETag for this pair.
+3. When recreation succeeds, the test repeats the duplicate refusal and
+   replaces with the new ETag. Otherwise there is no current ETag.
 
 ## Result
 
-A 412 PreconditionFailed in place of a success or the expected 404 on
-the suspended sequence gives REPRODUCED. All expected responses give
-NOT_REPRODUCED. Other errors and control failures invalidate the run.
-Fresh GETs verify written bytes and unchanged state after refusals.
-The original version must survive below the latest null version or marker.
-Rejected uploads are aborted and the upload list must be empty.
+A 412 PreconditionFailed in place of a success or the expected 404 with
+suspended versioning gives REPRODUCED, if no write has another wrong answer.
+All expected responses give NOT_REPRODUCED. PUT and CompleteMultipartUpload must
+give the same result. Other errors and control failures
+invalidate the run. Fresh GETs verify written bytes and unchanged state after
+refusals. The original version must survive below the latest null version or
+marker. Rejected uploads are aborted and the upload list must be empty.
 
 ## Not covered
 

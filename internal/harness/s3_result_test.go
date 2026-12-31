@@ -18,12 +18,12 @@ func TestRGWResultBodyRequiresCompleteDocument(t *testing.T) {
 			"<Error><Code>Denied</Code></Error><Error/>",
 			"junk<" + root + "/>",
 		} {
-			if result, err := S3ClassifyResultBody([]byte(body), root); err == nil {
+			if result, err := s3ClassifyResultBody([]byte(body), root); err == nil {
 				t.Fatalf("accepted %q as %+v", body, result)
 			}
 		}
 		for _, body := range []string{"<" + root + "/>", "<" + root + " xmlns='urn:s3'><ETag>x</ETag></" + root + ">", "<Error xmlns='urn:s3'><Code>Denied</Code></Error>"} {
-			result, err := S3ClassifyResultBody([]byte(body), root)
+			result, err := s3ClassifyResultBody([]byte(body), root)
 			if err != nil || result.Error != strings.HasPrefix(body, "<Error") || (result.Error && result.Code != "Denied") {
 				t.Fatalf("%s: %+v %v", body, result, err)
 			}

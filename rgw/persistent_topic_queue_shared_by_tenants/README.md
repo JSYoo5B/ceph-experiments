@@ -24,8 +24,9 @@ Quincy and Reef have no correction. Squid has it from its first release.
 ./experiment run rgw/persistent_topic_queue_shared_by_tenants
 ```
 
-One cluster with one OSD, one gateway and an HTTP endpoint in the client
-container. Two tenants have a user, a bucket and a persistent topic each.
+The test has two cases, each with a cluster of its own: one OSD, one gateway and an
+HTTP endpoint in the client container. Two tenants have a user, a bucket and a
+persistent topic each.
 
 1. The test uploads an object in each tenant, and both events must arrive.
 2. It stops the endpoint and uploads an object in the second tenant. The event must

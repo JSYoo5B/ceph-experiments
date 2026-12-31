@@ -22,14 +22,14 @@ in 21.2.0 and is corrected in 21.2.1. Squid 19.2.9 does not have it.
 ./experiment run mgr/ok_to_stop_checks_only_last_osd
 ```
 
-One cluster with four OSDs. A pool has one placement group with three copies and
-`min_size` 2. The pool `.mgr` gets a copy on each OSD and `min_size` 2, so that it never
-forbids a stop.
+Each case has a cluster of its own with four OSDs. A pool has one placement group with
+three copies and `min_size` 2. The pool `.mgr` gets a copy on each OSD and `min_size` 2, so
+that it never forbids a stop.
 
-1. As the control, the stop of each single OSD of the acting set must be safe.
-2. The trigger is the command for the first two OSDs of the acting set. The test also asks
-   for the last two, which all versions must refuse.
-3. The test stops the first two OSDs. The placement group must become inactive.
+1. The stop of each single OSD of the acting set must be safe.
+2. The test runs the command for two OSDs of the acting set. The trigger is the command
+   for the first two. The control asks for the last two, which all versions must refuse.
+3. The test stops these two OSDs. The placement group must become inactive.
 
 ## Result
 

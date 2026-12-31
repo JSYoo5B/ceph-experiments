@@ -28,14 +28,15 @@ overrides only a denied permission, and a missing role is another error.
 ./experiment run rgw/sts_assume_missing_role_by_admin_crashes
 ```
 
-One cluster with one OSD and one gateway with the STS API. The test adds a user
-with the admin flag and a role that every user may assume.
+Each case starts one cluster with one OSD and one gateway with the STS API, because the
+trigger ends the gateway. The test adds a user with the admin flag and a role that every
+user may assume. The administrator must be able to assume it.
 
-1. As controls, the administrator must be able to assume the existing role, and
-   an ordinary user must get `404 NoSuchEntity` for a missing one.
+1. As the control, an ordinary user must get `404 NoSuchEntity` for a missing role.
 2. The trigger is the request of the administrator for the missing role.
-3. The test then reads the state and the log of the gateway container and
-   assumes the existing role again.
+
+After the request the test reads the state and the log of the gateway container, and the
+administrator assumes the existing role again.
 
 ## Result
 

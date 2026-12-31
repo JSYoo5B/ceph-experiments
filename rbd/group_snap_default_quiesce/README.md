@@ -17,10 +17,10 @@ repository root with Docker. The selected image provides the single-OSD
 cluster and a client with Python 3, ctypes, librados, librbd and the Ceph CLI.
 Teardown removes the client and cluster with their disposable storage.
 
-One client watches the sole member image and acknowledges each quiesce.
-For each mode a fresh caller sets and reads back the option, then creates
-an image snapshot and a group snapshot through the C APIs without explicit
-flags. Both snapshots must appear in their respective CLI listings.
+Each case has a group with one image. One client watches the image and
+acknowledges each quiesce. In the same process another client sets the mode
+and reads it back, and creates a snapshot of the image or of the group through
+the C API without explicit flags. The snapshot must appear in the CLI listing.
 
 ## Result
 

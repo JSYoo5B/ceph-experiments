@@ -27,9 +27,11 @@ writing without `O_SYNC` and for reading. It writes 4 MiB and at once reads thro
 the other handle. Between both it asks the admin socket of its own client whether the
 client has unflushed data of the file, and a run without this fails.
 
-1. As controls, a read of one byte with `O_SYNC` must return it, and a read of zero
-   bytes without `O_SYNC` must return nothing.
-2. The trigger is a read of zero bytes with `O_SYNC`.
+- As controls, a read of one byte with `O_SYNC` must return it, and a read of zero
+  bytes without `O_SYNC` must return nothing.
+- The trigger is a read of zero bytes with `O_SYNC`.
+
+Each case has a process and a file of its own on the same cluster.
 
 ## Result
 

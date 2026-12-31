@@ -22,12 +22,14 @@ and Umbrella has the correction from its first release.
 ./experiment run cephfs/subvolume_deauthorize_drops_mon_cap
 ```
 
-One cluster with one OSD, one MDS and one filesystem with the subvolumes `s1` and `s2`. A
-program authorizes the same key for both, and the key stays in the container.
+One cluster with one OSD, one MDS and one filesystem with the subvolumes `s1` and `s2`. The
+same key is authorized for both. It stays in the container and is never printed.
 
-1. As the control, the program mounts `s1` with the key and writes a file.
+1. As the control, the key has a capability for the monitors and MDS capabilities for both
+   subvolumes, and a client mounts `s1` with it and writes a file.
 2. The trigger is `ceph fs subvolume deauthorize` for `s2`.
-3. The program reads the capabilities of the key and mounts `s1` with it again.
+3. The test reads the capabilities of the key, and a client mounts `s1` with it again and
+   reads the file.
 
 ## Result
 

@@ -23,17 +23,17 @@ comparison set.
 ./experiment run rgw/beast_stops_accepting_on_fd_exhaustion
 ```
 
-One cluster with one OSD and one gateway. [flood.py](flood.py) runs in the
-container of the gateway.
+One cluster with one OSD and one gateway. The Python programs of the experiment run in
+the container of the gateway.
 
 1. As a control, a GET must be answered.
-2. The program lowers the limit of the running gateway to 64 descriptors more
-   than it has. This way the gateway can start with any number.
+2. The limit of the running gateway is lowered to 64 descriptors more than it has open.
+   This way the gateway can start with any number.
 3. The trigger is 200 idle connections, which are closed after five seconds. In
    this time the gateway must have reached the limit, and its log must say that it
    could not accept a connection. After five more seconds it must have free
    descriptors.
-4. The program sends another GET and waits 30 seconds for the answer. Without one it
+4. The test sends another GET and waits 30 seconds for the answer. Without one it
    reads in `/proc/net/tcp` whether the gateway has accepted the connection.
 
 ## Result

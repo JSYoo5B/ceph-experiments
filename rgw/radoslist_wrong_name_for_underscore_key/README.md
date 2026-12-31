@@ -26,7 +26,8 @@ Squid is corrected in 19.2.9 and Umbrella in 21.2.1. Quincy, Reef and Tentacle u
 ```
 
 One cluster with one OSD and one gateway. The test compares the names of the list with
-those that `rados ls` finds for the bucket.
+those that `rados ls` finds for the bucket. Each case has a bucket with one object. The
+cases use one cluster, because none changes it for the others.
 
 1. As controls, both must be equal for a normal key in a versioned bucket, and for a key
    with an underscore in a bucket without versions.

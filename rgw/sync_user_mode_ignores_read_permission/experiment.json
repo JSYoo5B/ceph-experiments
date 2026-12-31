@@ -1,0 +1,26 @@
+{
+  "title": "A user-mode sync pipe replicates what its user may not read",
+  "timeout": "65m",
+  "variants": ["bridge", "host"],
+  "defects": [
+    {
+      "refs": [
+        {"tracker": 82318},
+        {"tracker": 83122, "relation": "backport", "release": "squid"},
+        {"tracker": 83123, "relation": "backport", "release": "tentacle"},
+        {"tracker": 83124, "relation": "backport", "release": "umbrella"},
+        {"tracker": 70093, "relation": "introduced-by"}
+      ],
+      "versions": {
+        "19.2.8": "before",
+        "20.2.0": "affected",
+        "20.2.4": "affected",
+        "20.2.6": "affected",
+        "21.2.2": "affected"
+      },
+      "unavailable": {
+        "fixed": "v20.2.6 and v21.2.2 still read rgwx-perm-check-uid with RGWHTTPArgs::get before the system arguments are visible to it."
+      }
+    }
+  ]
+}

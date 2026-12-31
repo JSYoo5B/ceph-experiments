@@ -21,13 +21,17 @@ Reef is corrected in 18.2.5 and Squid in 19.2.3. Quincy has no correction up to 
 ./experiment run rgw/abort_during_complete_removes_tail_data
 ```
 
-One cluster with two OSDs and one gateway. The pool of the data is alone on one OSD. Each
-upload has one part of 5 MiB. The test collects all garbage before it reads an object.
+Each case has a cluster with two OSDs and one gateway. The pool of the data is alone on
+one OSD. Each upload has one part of 5 MiB.
 
-1. As controls, an upload that is completed without a pause must be readable, and also one
-   that is completed during a pause of the OSD.
-2. The trigger is a pause in which the test completes an upload, waits three seconds and
-   aborts it. The abort must end during the pause, and the completion must not.
+1. An upload that is completed without a pause must be readable.
+2. The test pauses the OSD with the data and completes another upload, which has to wait.
+   In the case with the trigger, it aborts this upload three seconds later. The abort must
+   end during the pause, and the completion must not.
+3. The OSD goes on, and the completion must succeed. The test collects all garbage and
+   reads the object.
+
+The case without an abort is the control: the object must have its data.
 
 ## Result
 

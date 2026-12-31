@@ -22,10 +22,12 @@ Reef 18.2.8, Squid 19.2.9 and Tentacle 20.2.6.
 ./experiment run mgr/session_dropped_on_idle_timeout
 ```
 
-One cluster with three OSDs. Two of them start again with more logging, `osd.0` with a
-timeout of 60 seconds and `osd.1` with the default as the control.
+One cluster with three OSDs, which log their reports. Both cases share it, because each
+watches an OSD of its own. `osd.0` gets a timeout of 60 seconds. `osd.1` is the control and
+gets 900 seconds, which is the default. Both start again, one after the other, because the
+option holds for new connections.
 
-The trigger is time: both send reports for five minutes, one per second, because
+The trigger is time: both send reports for the same five minutes, one per second, because
 ceph-testcontainers-go sets `mgr_stats_period` to 1. The test counts the reports, the
 connections to the manager that were closed as idle, and the new sessions in the logs of
 both OSDs. Each must send at least 50 reports, and the manager must stay the same.

@@ -33,8 +33,7 @@ clone of this clone. Each has a passphrase of its own.
    text.
 
 The affected versions do not lose the last passphrase of a call. A single one as text
-therefore works. The test also opens the clone in the middle with two passphrases as text,
-but only logs the result.
+therefore works. Every call runs in a process of its own.
 
 ## Result
 

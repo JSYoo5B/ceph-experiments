@@ -54,7 +54,8 @@ source cluster where the setting exists. Squid and Tentacle always ask.
 examines only the objects that the file size spans, so `f` is extended to 4096
 bytes without data: its first object exists, is empty and is examined.
 `rados listsnaps` gives the size of each object version, and the MDS counter
-`req_blockdiff_latency` the number of requests served.
+`req_blockdiff_latency` the number of requests served. Every change of a file and
+every snapshot uses a new mount.
 
 1. Baseline `s1`: both files hold 1 MiB. The snapshot must arrive.
 2. Control `s2`: `f` is truncated to nothing and extended, and the start of `g`
@@ -80,17 +81,17 @@ source's size and SHA-256 on the destination.
 - `NOT_REPRODUCED`: the same MDS process is active, served further blockdiff
   requests, and `s3` arrived. Only `f` changed in `s3`, so the requests were
   for `f`.
-- `condition not established` or `control failed`: `s1` or `s2` did not behave
-  as described.
-- `trigger not established`: the two empty versions did not appear, or a live
-  MDS was never asked. An image that copies `f` whole ends here.
-- `outcome not observed`: the MDS container, the FSMap, the log or the counter
-  could not be read after the trigger.
-- `another fault`: the MDS ended in another way or was replaced, or it is live
-  and `s3` is missing or different.
 
-All but the first two fail the run. An image whose backtrace has no function
-names fails as `another fault`.
+Everything else fails the run:
+
+- `s1` or `s2` did not behave as described, or the two empty versions did not
+  appear.
+- A live MDS was never asked. An image that copies `f` whole ends here.
+- The MDS container, the FSMap, the log or the counter could not be read after
+  the trigger.
+- The MDS ended in another way or was replaced, or it is live and `s3` is
+  missing or different. An image whose backtrace has no function names ends
+  here too.
 
 ## Not covered
 

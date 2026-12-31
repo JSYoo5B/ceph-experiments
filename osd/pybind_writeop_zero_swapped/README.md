@@ -22,8 +22,9 @@ the correction from its first release. [experiment.json](experiment.json) lists 
 ```
 
 One cluster with one OSD and a replicated pool. The Python binding is the one of the
-image under test. A program writes objects with 64 KiB of `0xAA`, reads them back,
-zeroes a range and reads them again.
+image under test. Each case has an object with 64 KiB of `0xAA`, which must have no
+zeros. A program zeroes a range of it with `WriteOp.zero`, and the test reads the object
+again.
 
 1. As the control, it zeroes 8 KiB at the offset 8 KiB. Swapped numbers are the same
    there, so this range must have the zeros on every version.

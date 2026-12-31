@@ -15,14 +15,15 @@ The commands in v15.2.0 already use the conditional parser. The v14.2.0
 Run `./experiment run rbd/schedule_remove` with Linux Docker.
 On a clean one-OSD cluster the test enables rbd_support and runs both
 `rbd trash purge schedule` and `rbd mirror snapshot schedule`. Each receives
-`remove dummy` and `remove 1d dummy` first without a policy and then with
-a global two-day schedule.
+`remove dummy` and `remove 1d dummy` without a policy and, as the control,
+with a global two-day schedule.
 
 ## Result
 
-- REPRODUCED means all four empty-policy removals returned zero.
-- NOT_REPRODUCED means all four returned EINVAL (22).
-- Mixed or unexpected exits fail the test. With a schedule, every removal
+- REPRODUCED means the removals without a policy returned zero for both
+  commands.
+- NOT_REPRODUCED means they returned EINVAL (22) for both commands.
+- Mixed or unexpected exits fail the run. With a schedule, every removal
   must return 22. The recursive JSON listing must remain unchanged after
   each attempt. Removing the valid schedule must restore the empty listing.
 

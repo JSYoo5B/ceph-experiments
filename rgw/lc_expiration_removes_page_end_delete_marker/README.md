@@ -24,7 +24,7 @@ Quincy has no correction, and Reef has it from its first release.
 ./experiment run rgw/lc_expiration_removes_page_end_delete_marker
 ```
 
-One cluster with one OSD, one gateway and two versioned buckets.
+One cluster with one OSD, one gateway and two versioned buckets, one for each case.
 `rgw_lc_debug_interval` shortens a day of a lifecycle rule to two seconds, and
 lifecycle runs only when the test starts it. It lists 1000 entries at once.
 
@@ -33,9 +33,9 @@ lifecycle runs only when the test starts it. It lists 1000 entries at once.
    another, so the name of the deleted object is one that belongs to the last
    shard. The test requires this position in a listing with `allow-unordered`. The
    other bucket has 9 objects.
-2. The trigger is one pass of lifecycle with a rule that expires these objects
-   after 1000 days, which last 2000 seconds here. As a control, a second rule must
-   expire another object of each bucket after one day.
+2. The trigger is one pass of lifecycle for the bucket with a rule that expires
+   these objects after 1000 days, which last 2000 seconds here. As a control, a
+   second rule must expire another object of the bucket after one day.
 3. The test looks for the markers and gets the deleted objects. As a control, the
    marker in the middle of a page must be there.
 

@@ -23,18 +23,19 @@ first release. [experiment.json](experiment.json) lists the comparison set.
 ./experiment run rgw/gc_shard_stops_on_deleted_pool
 ```
 
-One cluster with one OSD and one gateway. Garbage collection has one shard, takes
-objects at once and runs only when the test starts it. A second storage class has
-a data pool of its own.
+Each case starts one cluster with one OSD and one gateway. Garbage collection has one
+shard, takes objects at once and runs only when the test starts it. A second storage
+class has a data pool of its own.
 
-1. As a control, an object of 12 MiB of each class is stored and deleted. One pass
-   of garbage collection must empty both pools.
-2. The test stores and deletes an object of the second class and deletes the pool
-   of this class. It then stores and deletes an object in the default pool, so
-   that its entry is behind the one of the missing pool.
-3. The trigger is `radosgw-admin gc process --include-all`, two times. The test
-   reads the list of garbage collection and the objects of the default pool before
-   and after it.
+1. The test stores and deletes an object of 12 MiB of the second class and then one in
+   the default pool, so that its entry is behind the other one. Garbage collection must
+   have exactly these two entries.
+2. As the control, both pools exist. One pass of garbage collection must empty them.
+3. The trigger is the deletion of the pool of the second class before the other object
+   is stored. Garbage collection then runs two times.
+
+A pass is `radosgw-admin gc process --include-all`. The test reads the list of garbage
+collection and the objects of the default pool before and after it.
 
 ## Result
 

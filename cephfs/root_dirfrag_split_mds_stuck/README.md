@@ -24,19 +24,21 @@ first release. [experiment.json](experiment.json) lists the comparison set.
 ./experiment run cephfs/root_dirfrag_split_mds_stuck
 ```
 
-One cluster with one OSD and a filesystem with one MDS. The root and the directory
-`/dir` have ten files each. `mds_bal_merge_size` is 0, because the MDS would merge
-such small fragments again after a few seconds.
+Each case has a cluster of its own with one OSD and a filesystem with one MDS, because the
+MDS restarts. The root and the directory `/dir` have ten files each. `mds_bal_merge_size`
+is 0, because the MDS would merge such small fragments again after a few seconds.
 
 1. As controls, the MDS is restarted without a split and after a split of `/dir`
    into two fragments. It must become active both times, and all files must have
    their data.
 2. The trigger is `dirfrag split` for the root, followed by `flush journal`. The
    test reads the number of fragments.
-3. The MDS is restarted. It gets three minutes to become active. The test reads the
-   state of the rank and the log of the MDS since this start.
+3. In each case the MDS gets three minutes to become active after its restart. The test
+   reads the state of the rank and the log of the MDS since this start.
 
 ## Result
+
+After a split of the root the results mean:
 
 - `REPRODUCED`: the root had two fragments, the rank is damaged, and the MDS
   has logged the error `dir 0x1 object missing on disk`.

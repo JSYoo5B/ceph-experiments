@@ -22,15 +22,16 @@ release. [experiment.json](experiment.json) lists the comparison set.
 ./experiment run rgw/post_object_policy_crash
 ```
 
-One cluster with one OSD, one gateway and one bucket.
+Each case starts one cluster with one OSD, one gateway and one bucket, because the
+trigger ends the gateway.
 
-1. As a control, a signed form upload must store its object while the bucket has
-   no policy.
-2. The bucket gets a policy that lets everybody read its objects. As a control, a
-   PUT of the owner must still succeed.
-3. The trigger is the same form for another key.
-4. The test then reads the state and the log of the gateway container and gets
-   the object.
+1. As the control, a signed form upload must store its object while the bucket has no
+   policy.
+2. The trigger is the same form for a bucket with a policy that lets everybody read its
+   objects.
+
+Before the form a PUT of the owner must succeed, also with the policy. After it the
+test reads the state and the log of the gateway container and gets the object.
 
 ## Result
 

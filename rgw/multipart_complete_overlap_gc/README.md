@@ -27,16 +27,21 @@ Reef 18.2.8, Squid 19.2.9 and Tentacle 20.2.6.
 ./experiment run rgw/multipart_complete_overlap_gc
 ```
 
-One cluster with two OSDs and one gateway. The pool of the bucket index is alone on one
-OSD. The lock of a completion expires after two minutes, the least that Umbrella accepts.
-Each upload has two parts of 5 MiB. The test collects all garbage before it reads an
-object.
+The test completes an upload while an OSD is paused, once and twice. Each of the two
+cases starts a cluster with two OSDs and one gateway, because it pauses a daemon. The
+pool of the bucket index is alone on one OSD. The lock of a completion expires after two
+minutes, the least that Umbrella accepts. Each upload has two parts of 5 MiB. The test
+collects all garbage before it reads an object.
 
-1. As controls, an upload that is completed without a pause must be readable, and also one
-   that is completed once during a pause of the OSD of a little more than two minutes.
-2. The trigger is a pause of the same length in which the test sends the completion of an
-   upload twice, the second time after the lock of the first has expired. The pause goes
-   on until the second request has an answer, or for 15 seconds more.
+1. In both cases, an upload that is completed without a pause must be readable.
+2. The OSD with the index is paused for a little more than two minutes, and the test
+   sends the completion of another upload at the start of the pause. As the control, one
+   completion is all, and the object must be readable.
+3. The trigger is a second completion of the same upload after the lock of the first has
+   expired. The pause goes on until the second request has an answer, or for 15 seconds
+   more.
+
+The first completion must not end during the pause.
 
 ## Result
 

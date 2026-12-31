@@ -67,7 +67,7 @@ type Option func(*startConfig)
 type startConfig struct{ network string }
 
 // OnNetwork selects the "bridge" or the "host" network, which also names the
-// variant that Report prints.
+// variant that a result names.
 func OnNetwork(network string) Option {
 	return func(c *startConfig) { c.network = network }
 }
@@ -87,7 +87,8 @@ func Start(t *testing.T, opts ...Option) *Lab {
 	for _, opt := range opts {
 		opt(&config)
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), time.Duration(setup.Timeout))
+	deadline, limited := t.Deadline()
+	ctx, cancel := context.WithTimeout(t.Context(), timeLeft(time.Duration(setup.Timeout), deadline, limited))
 	t.Cleanup(cancel)
 	l := &Lab{T: t, Ctx: ctx, Image: image, Setup: setup, variant: config.network, sites: map[string]Site{}}
 	t.Logf("image: %s", image)
@@ -108,6 +109,20 @@ func Start(t *testing.T, opts ...Option) *Lab {
 		l.startRBDMirror(*setup.RBDMirror)
 	}
 	return l
+}
+
+// cleanupTime is what Start leaves for the cleanup before go test ends the
+// process, which would leave the containers behind: the diagnostics and the
+// release of a cluster.
+const cleanupTime = 3 * time.Minute
+
+// timeLeft shortens the timeout of a test if the deadline of the whole run is
+// closer, such as after other cases with clusters of their own.
+func timeLeft(timeout time.Duration, deadline time.Time, limited bool) time.Duration {
+	if !limited {
+		return timeout
+	}
+	return min(timeout, time.Until(deadline)-cleanupTime)
 }
 
 // On returns the cluster that setup.yaml calls name.
@@ -263,22 +278,16 @@ func Decode[T any](t *testing.T, document string) T {
 	return value
 }
 
-// PythonLimits bounds one Python program. Zero fields have the defaults of
-// RunPython.
+// PythonLimits bounds one Python program. Zero fields are three minutes, 256
+// KiB of standard output and 16 KiB of standard error.
 type PythonLimits struct {
 	Timeout              time.Duration
 	MaxStdout, MaxStderr int
 }
 
-// RunPython runs a Python program in the client of the cluster for at
-// most three minutes, under a supervisor that also ends it in the container,
-// and decodes the JSON document that it prints. It returns the document as
-// well. Cleanups use it with a context of their own, because Ctx has ended.
-func (l *Lab) RunPython(ctx context.Context, into any, program string, args ...string) (string, error) {
-	return l.RunPythonLimited(ctx, PythonLimits{}, into, program, args...)
-}
-
-// RunPythonLimited is RunPython with other limits. Output beyond a limit is an
+// RunPythonLimited runs a Python program in the client of the cluster, under a
+// supervisor that also ends it in the container, and decodes the JSON document
+// that it prints. It returns the document as well. Output beyond a limit is an
 // error.
 func (l *Lab) RunPythonLimited(ctx context.Context, limits PythonLimits, into any, program string, args ...string) (string, error) {
 	result, err := l.Cluster.RunNativeCommand(ctx, l.Client, ceph.NativeCommand{
@@ -296,7 +305,7 @@ func (l *Lab) RunPythonLimited(ctx context.Context, limits PythonLimits, into an
 	return out, nil
 }
 
-// Defect returns the Lab whose Report is about the named defect of
+// Defect returns the Lab whose result is about the named defect of
 // experiment.json.
 func (l *Lab) Defect(name string) *Lab {
 	named := *l
@@ -304,17 +313,24 @@ func (l *Lab) Defect(name string) *Lab {
 	return &named
 }
 
-// Report prints the result that a judgement returned: REPRODUCED with
-// symptoms and NOT_REPRODUCED without. An error of the judgement means that
-// the observations do not answer the question, which fails the test. So does
-// everything that failed before; then there is no result.
-func (l *Lab) Report(symptoms []string, err error) {
+// Reproduced prints that the defect showed the symptom, unless something
+// failed before.
+func (l *Lab) Reproduced(symptom string) {
 	l.T.Helper()
-	if err != nil {
-		l.T.Fatal(err)
-	}
+	l.report(symptom)
+}
+
+// NotReproduced prints that every condition held and the defect did not show,
+// unless something failed before.
+func (l *Lab) NotReproduced() {
+	l.T.Helper()
+	l.report()
+}
+
+func (l *Lab) report(symptoms ...string) {
+	l.T.Helper()
 	if !l.T.Failed() {
-		experiment.ReportVariant(l.T, l.Image, l.defect, l.variant, symptoms)
+		experiment.Report(l.T, l.Image, l.defect, l.variant, symptoms)
 	}
 }
 

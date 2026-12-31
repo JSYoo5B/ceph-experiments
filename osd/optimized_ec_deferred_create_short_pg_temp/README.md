@@ -27,8 +27,8 @@ Releases up to Squid do not have the optimizations.
 ./experiment run osd/optimized_ec_deferred_create_short_pg_temp
 ```
 
-One cluster with four OSDs. The test does the following with an EC pool of two data
-shards and one coding shard:
+Each case has a cluster of its own with four OSDs. The test does the following with an EC
+pool of two data shards and one coding shard:
 
 1. A replicated pool with 64 groups fills the OSDs. Then the limit of `osd.0` is set to
    24 groups, which is less than it has.
@@ -36,8 +36,8 @@ shards and one coding shard:
    withholds some of them.
 3. The replicated pool is deleted, so that `osd.0` has room again.
 
-As the control, the pool has no optimizations at first. All its groups must become
-active, and all daemons must run. The trigger is the same with a pool that has them.
+As the control, the pool has no optimizations. All its groups must become active, and all
+daemons must run. The trigger is the same with a pool that has them.
 
 ## Result
 

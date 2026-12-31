@@ -23,19 +23,20 @@ Quincy has no correction. Reef is corrected in 18.2.5 and Squid in 19.2.4.
 ./experiment run cephfs/snap_schedule_ignores_mds_snap_limit
 ```
 
-One cluster with one OSD, one MDS, one filesystem and the module `snap_schedule`. For each
-of three directories the test creates 130 snapshots with the names of old scheduled ones.
-It adds a schedule for every minute with a retention and waits for the second new
-snapshot. The module makes this one after the first pass of the retention.
+Each case has a cluster of its own with one OSD, one MDS, one filesystem and the module
+`snap_schedule`, because the option differs. `mds_max_snaps_per_dir` is 200. A directory
+gets 130 snapshots with the names of old scheduled ones and then a schedule for every
+minute with a retention. The test waits for the second new snapshot, which the module makes
+after the first pass of the retention.
 
-1. As the first control, a retention of 10 snapshots must delete the surplus. The limit is
-   200 in the section `global`, which the manager also reads.
-2. As the second control, a retention of 150 snapshots must leave all old ones with the
-   same limit.
-3. The trigger is a retention of 150 snapshots with the limit only in the section `mds`.
+- As the first control, the limit is in the section `global`, which the manager also reads,
+  and the retention is 10 snapshots. It must delete the surplus.
+- As the second control, the retention is 150 snapshots with the same limit. It must leave
+  all old ones.
+- The trigger is a retention of 150 snapshots with the limit in the section `mds`.
 
-The test asks the MDS and the active manager for their own limit before each step. The one
-of the manager must be 200 for the controls and 100, the default, for the trigger.
+The test asks the MDS and the active manager for their own limit before. The one of the
+manager must be 200 in the controls and 100, the default, with the trigger.
 
 ## Result
 

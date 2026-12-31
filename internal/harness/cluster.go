@@ -1,6 +1,6 @@
 // Package harness starts the fixture that an experiment's setup.yaml describes
 // and removes it. It also has the few helpers without which the steps of
-// several tests would be hard to follow. Triggers, conditions and judgements
+// several tests would be hard to follow. Triggers, conditions and the result
 // stay in the experiments.
 package harness
 

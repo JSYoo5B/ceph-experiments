@@ -23,16 +23,16 @@ Quincy and Reef have no correction. Squid is corrected in 19.2.9 and Tentacle in
 ./experiment run rgw/over_1024_persistent_topics_stall_notifications
 ```
 
-One cluster with one OSD, one gateway and two buckets. The uploads to one bucket
-go to a persistent topic, and those to the other one to a topic that is not. The
-endpoint of all topics is a small HTTP server in the client container.
+Each case has a cluster with one OSD, one gateway and two buckets. The uploads to one
+bucket go to a persistent topic, and those to the other one to a topic that is not. The
+endpoint of all topics is a small HTTP server in the client container
+([log_bucket_events.py](log_bucket_events.py)).
 
-1. As a control, the test restarts the gateway and uploads an object to each
-   bucket. Both events must arrive.
-2. The test creates more persistent topics, 1025 in total.
-3. The trigger is another restart of the gateway, followed by an upload to each
-   bucket. The events get four minutes, because a new gateway waits up to 90
-   seconds for the queues of the old one.
+1. The control has one persistent topic. The case with the trigger has 1025, of which the
+   buckets use one.
+2. The test restarts the gateway and uploads an object to each bucket. The events get four
+   minutes, because a new gateway waits up to 90 seconds for the queues of the old one.
+3. In the control both events must arrive.
 
 ## Result
 

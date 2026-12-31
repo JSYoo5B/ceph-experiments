@@ -23,7 +23,7 @@ Umbrella has them from 21.2.1. The older series do not have them up to Quincy 17
 ```
 
 One cluster with one monitor and one manager. The test starts two more managers, which
-become standbys.
+become standbys. All formats are read from this cluster.
 
 1. As the control, the plain status must have the same names as `ceph mgr dump`.
 2. The trigger is `ceph status` in the formats `json`, `json-pretty` and `xml`.
@@ -33,7 +33,7 @@ become standbys.
 - `REPRODUCED`: all three formats have the number of standbys, but no name and no time.
 - `NOT_REPRODUCED`: all three have the names of the plain status, and a time for the
   active manager.
-- Any other result fails the run.
+- Any other result fails the run, also if only some of the formats lack the names.
 
 ## Not covered
 

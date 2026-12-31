@@ -24,13 +24,14 @@ release.
 ./experiment run rgw/admin_object_put_versioned_overwrite
 ```
 
-One cluster with one OSD and one gateway. A bucket has versioning.
+One cluster with one OSD and one gateway. A bucket has versioning. The cases share it,
+because each has a key of its own. The first version of each key is uploaded with S3.
 
-1. As the control, three uploads of a key with S3 must give three versions with their data.
-2. The trigger is an upload of another key with S3 and then two of the same key with
-   `radosgw-admin object put`. The test lists the versions after each of these two and
-   reads each version by its ID. The data of the second upload must be stored before the
-   third.
+1. As the control, two more uploads with S3 must give three versions with their data.
+2. The trigger is that the two uploads are done with `radosgw-admin object put`.
+
+The test lists the versions after each of the two uploads and reads each version by its
+ID. The data of the second upload must be stored before the third.
 
 ## Result
 

@@ -23,9 +23,9 @@ import (
 
 const usage = `usage:
   ./experiment list [-q] [filters] [NAME...]
-  ./experiment run [-n] [-record] [-only NAME] [filters] [-image IMAGE] [NAME...]
+  ./experiment run [-n] [-record DIR] [-only NAMES] [filters] [-image IMAGE] [NAME...]
   ./experiment report [filters] [NAME...]
-  ./experiment import RUN
+  ./experiment import DIR
   ./experiment index
 
 NAME is an experiment as <service>/<case>. The filters narrow the selection:
@@ -36,23 +36,28 @@ NAME is an experiment as <service>/<case>. The filters narrow the selection:
   -status before|affected|fixed            what the version is to a defect
 
 list prints the known versions of each defect and observation, or with -q only
-the names of the experiments. index prints all experiments as
-Markdown tables.
+the names of the experiments.
 
-run needs a filter or a name. It runs each selected experiment on its selected
-versions. With -version it also runs experiments that do not know the version
-yet and prints their results without judging them, unless -status is given.
-An observation is compared with the last record of the same version or, without
-one, of the closest earlier version. A difference does not fail the run.
--image runs any image in place of the versions, without judging it. -n prints
-the experiments and images without running them. -only NAME keeps one of the
-selected experiments, for running each on its own machine.
+run needs a filter, a name, -since or -pending. It runs each selected
+experiment on its selected versions. With -version it also runs experiments
+that do not know the version yet and prints their results without judging
+them, unless -status is given. An observation is compared with the last record
+of the same version or, without one, of the closest earlier version. A
+difference does not fail the run. -image runs any image in place of the
+versions, without judging it.
+  -since COMMIT   only experiments whose code differs from the one at COMMIT, and
+                  versions that experiment.json did not list there
+  -pending        only versions without a record of the present code
+  -only NAMES     only these of the selected experiments, separated by commas
+  -n              print the experiments and images without running them
+The code of an experiment is everything in its directory except README.md,
+experiment.json and results.jsonl.
 
--record appends every run that passed to the results.jsonl of its experiment,
-also when its result is not the required one. It needs a commit without local
-changes. import adds the records of a run of the Experiment workflow, given by
-its ID, that results.jsonl does not have yet. report prints what was recorded for each defect, observation and
-version.
+-record writes a record of every run that passed below DIR, also when its
+result is not the required one. It needs a commit without local changes. import
+adds the records below DIR to the results.jsonl of the experiments. report
+prints what was recorded for each defect, observation and version. index prints
+INDEX.md. The Experiment workflow does all of this on the main branch.
 `
 
 func main() {
@@ -67,8 +72,8 @@ func execute(args []string) error {
 		return errors.New(usage)
 	}
 	var filter experiment.Filter
-	var image, only string
-	var quiet, dry, record bool
+	var image, only, since, record string
+	var quiet, dry, pending bool
 	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	flags.Usage = func() { fmt.Fprint(os.Stderr, usage) }
 	flags.StringVar((*string)(&filter.Kind), "kind", "", "")
@@ -81,16 +86,18 @@ func execute(args []string) error {
 		flags.StringVar(&image, "image", "", "")
 		flags.BoolVar(&dry, "n", false, "")
 		flags.StringVar(&only, "only", "", "")
-		flags.BoolVar(&record, "record", false, "")
+		flags.StringVar(&since, "since", "", "")
+		flags.BoolVar(&pending, "pending", false, "")
+		flags.StringVar(&record, "record", "", "")
 	case "list":
 		flags.BoolVar(&quiet, "q", false, "")
 	}
 	if err := flags.Parse(args[1:]); err != nil {
 		return err
 	}
-	var runs []string
+	var dirs []string
 	if args[0] == "import" {
-		runs = flags.Args()
+		dirs = flags.Args()
 	} else {
 		filter.Names = flags.Args()
 	}
@@ -117,32 +124,36 @@ func execute(args []string) error {
 	case "report":
 		return report(os.Stdout, ".", cases, filter)
 	case "import":
-		if flags.NFlag() > 0 || len(runs) != 1 {
-			return errors.New("import takes one run ID")
+		if flags.NFlag() > 0 || len(dirs) != 1 {
+			return errors.New("import takes one directory")
 		}
-		dir, err := download(runs[0])
-		if err != nil {
-			return err
-		}
-		return errors.Join(importRecords(os.Stdout, ".", dir, cases), os.RemoveAll(dir))
+		return importRecords(os.Stdout, ".", dirs[0], cases)
 	case "index":
 		if flags.NFlag() > 0 || flags.NArg() > 0 {
 			return errors.New("index takes no arguments")
 		}
-		return index(os.Stdout, cases)
+		return index(os.Stdout, ".", cases, gitHistory())
 	}
-	if filter.Kind == "" && filter.Service == "" && filter.Tracker == 0 && filter.Version == "" && filter.Status == "" && len(filter.Names) == 0 {
+	if filter.Kind == "" && filter.Service == "" && filter.Tracker == 0 && filter.Version == "" && filter.Status == "" && len(filter.Names) == 0 && since == "" && !pending {
 		return errors.New(usage)
 	}
-	if image != "" && (filter.Version != "" || filter.Status != "") {
-		return errors.New("-image replaces -version and -status")
+	if image != "" && (filter.Version != "" || filter.Status != "" || pending) {
+		return errors.New("-image replaces -version, -status and -pending")
 	}
 	jobs := plan(cases, filter, image)
 	if only != "" {
-		jobs = slices.DeleteFunc(jobs, func(j job) bool { return j.ID != only })
+		names := strings.Split(only, ",")
+		jobs = slices.DeleteFunc(jobs, func(j job) bool { return !slices.Contains(names, j.ID) })
 	}
 	if len(jobs) == 0 {
 		return errors.New("nothing matches")
+	}
+	if jobs, err = due(jobs, ".", gitHistory(), since, pending); err != nil {
+		return err
+	}
+	if len(jobs) == 0 {
+		fmt.Fprintln(os.Stderr, "nothing to run")
+		return nil
 	}
 	if dry {
 		for _, j := range jobs {
@@ -150,14 +161,14 @@ func execute(args []string) error {
 		}
 		return nil
 	}
-	if !record {
-		return run(jobs, nil)
+	if record == "" {
+		return run(jobs, nil, "")
 	}
 	host, err := inspectHost()
 	if err != nil {
 		return err
 	}
-	return run(jobs, host)
+	return run(jobs, host, record)
 }
 
 // list prints one line for each defect with the selected versions by status,
@@ -208,43 +219,6 @@ func byKind(cases []experiment.Case) []experiment.Case {
 	return slices.SortedStableFunc(slices.Values(cases), func(a, b experiment.Case) int {
 		return cmp.Compare(slices.Index(experiment.Kinds, a.Kind()), slices.Index(experiment.Kinds, b.Kind()))
 	})
-}
-
-// index prints the catalogue of the experiments by kind.
-func index(w io.Writer, cases []experiment.Case) error {
-	lines := []string{
-		"# Experiments",
-	}
-	about := map[experiment.Kind]string{
-		experiment.KindDefect:      "## Defects\n\nEach decides which versions have a defect.",
-		experiment.KindObservation: "## Observations\n\nEach records how versions behave, without a known defect.",
-	}
-	var last experiment.Kind
-	for _, c := range byKind(cases) {
-		if c.Kind() != last {
-			last = c.Kind()
-			lines = append(lines, "", about[last], "", "| Experiment | Subject | Ceph Tracker |", "| --- | --- | --- |")
-		}
-		var numbers []string
-		for _, refs := range append([][]experiment.Ref{c.Refs}, defectRefs(c)...) {
-			for _, ref := range refs {
-				if number := fmt.Sprint(ref.Tracker); ref.Relation != "backport" && !slices.Contains(numbers, number) {
-					numbers = append(numbers, number)
-				}
-			}
-		}
-		lines = append(lines, fmt.Sprintf("| [`%s`](%s/) | %s | %s |", c.ID, c.ID, c.Title, strings.Join(numbers, ", ")))
-	}
-	_, err := fmt.Fprintln(w, strings.Join(lines, "\n"))
-	return err
-}
-
-func defectRefs(c experiment.Case) [][]experiment.Ref {
-	var refs [][]experiment.Ref
-	for _, d := range c.Defects {
-		refs = append(refs, d.Refs)
-	}
-	return refs
 }
 
 func trackers(refs []experiment.Ref) string {
@@ -315,8 +289,42 @@ func plan(cases []experiment.Case, filter experiment.Filter, image string) []job
 	return jobs
 }
 
-// run runs the jobs one after another and records them if host is given.
-func run(jobs []job, host *host) error {
+// due returns the jobs whose code has changed since the commit or whose version
+// was not listed there, unless the commit is empty, and with pending only those
+// without a record of the present code.
+func due(jobs []job, root string, h *history, since string, pending bool) ([]job, error) {
+	var left []job
+	for _, j := range jobs {
+		if since != "" {
+			changed, err := h.changed(since, j.ID)
+			if err != nil {
+				return nil, err
+			}
+			if !changed {
+				if listed, err := h.listed(since, j.ID, j.version); err != nil {
+					return nil, err
+				} else if listed {
+					continue
+				}
+			}
+		}
+		if pending {
+			records, err := experiment.LoadRecords(recordsPath(root, j.ID))
+			if err != nil {
+				return nil, err
+			}
+			if h.current(records, j.ID, j.version) != nil {
+				continue
+			}
+		}
+		left = append(left, j)
+	}
+	return left, nil
+}
+
+// run runs the jobs one after another and, if host is given, writes their
+// records below dir.
+func run(jobs []job, host *host, dir string) error {
 	rows := []string{"| Experiment | Image | Results | Verdict | Time |", "| --- | --- | --- | --- | --- |"}
 	failed := 0
 	for _, j := range jobs {
@@ -330,7 +338,7 @@ func run(jobs []job, host *host) error {
 			reasons = append(reasons, err.Error())
 		}
 		if host != nil && passed(log, testErr) {
-			if err := host.record(j, start, took, findings, observations); err != nil {
+			if err := host.record(dir, j, start, took, findings, observations); err != nil {
 				reasons = append(reasons, "not recorded: "+err.Error())
 			}
 		}
@@ -358,13 +366,17 @@ func goTest(j job) (string, error) {
 	return log.String(), err
 }
 
-// passed reports whether every condition of the run held.
+// passed reports whether every condition of the run held and its results can be
+// read. Cases that contradict each other leave no result.
 func passed(log string, testErr error) bool {
-	return testErr == nil && !strings.Contains(log, "--- SKIP:")
+	_, findingsErr := experiment.ParseFindings(log)
+	_, observationsErr := experiment.ParseObservations(log)
+	return testErr == nil && !strings.Contains(log, "--- SKIP:") && findingsErr == nil && observationsErr == nil
 }
 
-// judge returns what one run printed and why it is not the required outcome. A failed or skipped test never counts, whatever it printed: its
-// conditions did not all hold.
+// judge returns what one run printed and why it is not the required outcome. A
+// failed or skipped test never counts, whatever it printed: its conditions did
+// not all hold.
 func judge(j job, log string, testErr error) ([]experiment.Finding, []experiment.Observation, []string) {
 	var reasons []string
 	if testErr != nil {
