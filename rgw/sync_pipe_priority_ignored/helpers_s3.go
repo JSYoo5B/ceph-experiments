@@ -29,6 +29,8 @@ func content(object string) []byte {
 	return bytes.Repeat([]byte("content of "+object+"\n"), 2048)
 }
 
+// createUser creates the user at the source, which is the metadata master, and waits until the
+// destination knows it too.
 func createUser(lab *harness.Lab, id string) user {
 	lab.T.Helper()
 	created, err := lab.Realm.Source.CreateUser(lab.Ctx, rgw.UserConfig{ID: id})
@@ -44,7 +46,24 @@ func createUser(lab *harness.Lab, id string) user {
 		c.AccessKey, c.SecretKey, c.Region = access, secret, lab.Realm.Source.Region
 		return c
 	}
-	return user{client(lab.Realm.Source), client(lab.Realm.Destination)}
+	u := user{client(lab.Realm.Source), client(lab.Realm.Destination)}
+	waitForUser(lab, u)
+	return u
+}
+
+// waitForUser waits up to two minutes until the destination lists the buckets of the user. It
+// refuses the access key until then.
+func waitForUser(lab *harness.Lab, u user) {
+	lab.T.Helper()
+	for deadline := time.Now().Add(2 * time.Minute); ; time.Sleep(time.Second) {
+		r := harness.S3Do(lab.T, lab.Ctx, u.atDestination, "s3", http.MethodGet, "/", nil, nil)
+		if r.Code == http.StatusOK {
+			return
+		}
+		if time.Now().After(deadline) {
+			lab.T.Fatalf("condition not established: the destination does not know the user: status %d, code %q", r.Code, harness.S3ErrorCode(r.Body))
+		}
+	}
 }
 
 // createBucket creates the bucket at the source, which is the metadata master.
